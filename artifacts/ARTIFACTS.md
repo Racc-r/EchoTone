@@ -2,7 +2,7 @@
 
 ## APK 清单
 
-> 本次 `BETA-0.1.0.0-7.0.1` 已在本地构建 Debug APK；APK 未上传 GitHub，普通 Git 树中不保存 APK 文件。
+> 本次 `BETA-0.1.0.0-7.0.1` Debug APK 已上传对应 GitHub Release；普通 Git 树中不保存 APK 文件。
 
 | 类型 | 文件 | versionCode | versionName | 大小（字节） | SHA-256 |
 | --- | --- | --- | --- | --- | --- |
