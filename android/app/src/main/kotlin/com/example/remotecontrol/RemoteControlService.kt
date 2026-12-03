@@ -103,10 +103,12 @@ class RemoteControlService : Service() {
             )
         }
         return Notification.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_echotone)
             .setContentTitle("同频 EchoTone 正在保持后台分享")
             .setContentText("局域网配对、消息与文件传输会话运行中")
             .setOngoing(true)
+            .setCategory(Notification.CATEGORY_SERVICE)
+            .setPriority(Notification.PRIORITY_LOW)
             .setContentIntent(contentIntent)
             .build()
     }

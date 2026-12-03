@@ -1,7 +1,7 @@
 # 同频 EchoTone Android 应用
 
 ## 版本
-- Release：versionName `ALPHA-0.0.2.2-261203.0.1`，versionCode `22`
+- Release：versionName `ALPHA-0.0.2.3-261203.0.1`，versionCode `23`
 - 本仓库仅保存 Release 版本；Debug 版本位于私有仓库 `Racc-r/EchoTone_debug`。
 - UI：按 `flutter_miuix` / Miuix Skill 的 HyperOS 风格组件组织；本地 Skill 指南位于 `.claude/skills/flutter-miuix/`。
 
@@ -30,17 +30,39 @@
 ## 当前构建状态
 - Flutter 3.50.1 stable、Dart 3.14.0、Rust 1.100.1 已在本环境安装验证；Rust Android cdylib 已随 APK 打包到 arm64-v8a 与 armeabi-v7a。
 - 0.0.1.7 起使用 release 构建；APK 使用独立 `android/app/release.jks` 签名。
-- Release APK 元数据：applicationId `com.example.remotecontrol`；versionCode `22`；versionName `ALPHA-0.0.2.2-261203.0.1`；minSdk 24；targetSdk 35；ABI `arm64-v8a`、`armeabi-v7a`。
+- Release 构建配置：applicationId `com.example.remotecontrol`；versionCode `23`；versionName `ALPHA-0.0.2.3-261203.0.1`；minSdk 24；targetSdk 35；ABI `arm64-v8a`、`armeabi-v7a`。
 - 本仓库不保存 Debug APK；Debug 产物与对应配置以 `EchoTone_debug` 仓库为准。
 
-## 小米开放平台适配（本版已合入代码与清单配置）
-- 入口：https://dev.mi.com/xiaomihyperos/app-develop ；文档中心：https://dev.mi.com/xiaomihyperos/documentation
-- 权限按需申请：定位、蓝牙连接、蓝牙扫描只在配对/连接操作触发；通知权限只在开启后台分享时触发；拒绝后保留系统设置入口和用途说明。
-- 通知渠道与前台服务：`RemoteControlService` 建立 `echotone_remote_control` 后台分享通知；`echotone_share_messages` 渠道在应用后台时推送收到的文本或文件消息；MediaProjection 令牌与真实投屏采集仍待后续接入。
-- 大屏/多窗口连续性：`resizeableActivity`、完整 `configChanges`、`alwaysRetainTaskState` 与 `allow_multiple_resumed_activities`，保证旋转、分屏和多任务切换不重建界面状态。
-- 刘海/水滴/挖孔安全区：Activity 使用 `windowLayoutInDisplayCutoutMode="shortEdges"`，内容沿挖孔区域布局；页面层沿用 `SafeArea` 处理系统边距。
+## 小米澎湃OS 适配（对照开放平台官方标准实现）
+- 官方入口：https://dev.mi.com/xiaomihyperos/app-develop ；文档中心：https://dev.mi.com/xiaomihyperos/documentation
+- 适配依据：
+  - 大屏应用 UX 体验标准：https://dev.mi.com/xiaomihyperos/documentation/detail?pId=2040
+  - 大屏适配技术指南：https://dev.mi.com/xiaomihyperos/documentation/detail?pId=2043
+  - 平板适配说明：https://dev.mi.com/xiaomihyperos/documentation/detail?pId=1287
+  - Activity Embedding 适配：https://dev.mi.com/xiaomihyperos/documentation/detail?pId=1613
+
+### 多窗口、旋转与运行连续性
+- `resizeableActivity=true`；`configChanges` 覆盖 `orientation`、`screenSize`、`smallestScreenSize`、`screenLayout`、`density`、`uiMode` 等配置；配置变更由 Activity/Flutter 承接，不重建 Activity。
+- 布局只读取当前窗口的 `MediaQuery`/`LayoutBuilder` 约束和宽高，不按屏幕整体尺寸或 rotation 状态判断；验证码、会话、消息列表、输入内容和选中页由 State/IndexedStack 保留。
+- 分屏、浮窗、横竖屏切换保持页面状态和浏览点位；当前为单 Activity 应用，未接入 Activity Embedding 双 Activity 分屏；如后续需要平板横屏/折叠双窗，再按 pId=1613 引入 Jetpack WindowManager。
+
+### 平板、字体与触控密度
+- 页面按窗口宽度断点设置左右边距和内容最大宽度；按钮、卡片、输入框、消息气泡和弹窗不横向拉伸占满屏幕。
+- 系统字体缩放限制在安全区间；图标按钮最小触控目标 48dp；聊天输入区在小窗和分屏下保留最大宽度约束。
+- 官方 L2 建议平板横屏使用侧边导航替代底部导航；本版仍沿用底部导航，侧边导航作为后续平板布局优化项。
+
+### 挖孔、系统栏与暗色模式
+- `windowLayoutInDisplayCutoutMode="shortEdges"` 配合 `SafeArea`/`MediaQuery` 的系统边距和挖孔内边距；横屏左右侧挖孔区域由安全区避让，避免内容被遮挡或操作不可触发。
+- 应用以 edge-to-edge 方式承接系统状态栏/导航栏边距；主题跟随系统明暗，暗色模式由 MIUIX/Material 主题切换。
+
+### 通知、外设与厂商规范
+- 前台服务通知为 ongoing、service 类别、低优先级；分享消息通知为 message 类别、默认优先级、BigText、自动取消；通知小图标使用白色剪影矢量图。
+- 定位、蓝牙连接、蓝牙扫描只在配对/发现操作申请；通知权限只在后台分享场景申请；拒绝后保留系统设置入口和用途说明。
+- 物理键盘输入由 Flutter 文本框承接，回车发送消息；鼠标/触摸板点击与滚轮滚动使用 Flutter 默认组件能力；遥控器焦点态、手写笔压感等 L2/L1 能力待真机和后续专项补充。
 - 桌面部件：`ShareAppWidgetProvider` 点击回到应用分享入口，配套 `res/xml/share_app_widget.xml` 与 `res/layout/share_app_widget.xml`；实时会话状态刷新仍待后续接入。
-- 待真机补充：分屏拖拽、旋转连续性、状态栏通知展示、平板字体与触控密度、挖孔横屏避让、硬件外设与厂商使用规范走查。
+
+### 真机复核项（代码已提供基线，需在 HyperOS 设备上确认表现）
+- 分屏拖拽与窗口尺寸连续变化、旋转后页面状态和浏览点位、通知栏前台/消息通知展示、平板字体档位与触控密度、横屏挖孔避让、厂商 ROM 后台留存/电池策略和外设连接行为。
 
 ## 权限说明（当前包）
 - 已声明 WiFi/网络状态、定位（局域网发现辅助）、蓝牙连接与扫描、通知权限、前台服务、MediaProjection。

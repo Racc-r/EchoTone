@@ -3,7 +3,9 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
+import 'core/adaptive_layout.dart';
 import 'core/announcement_store.dart';
 import 'core/bug_report.dart';
 import 'core/notification_controller.dart';
@@ -17,6 +19,8 @@ import 'network/share_message.dart';
 import 'network/share_session.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   final report = BugReportController.instance;
 
   // 顶层异常兜底：权限插件或初始化异常不能直接把主流程拖成闪退。
@@ -103,13 +107,16 @@ class RemoteControlApp extends StatelessWidget {
     return MiuixSystemTheme(
       child: Builder(
         builder: (context) {
-          return MaterialApp(
-            title: '同频 EchoTone',
-            debugShowCheckedModeBanner: false,
-            theme: _materialTheme(MiuixThemeData.light()),
-            darkTheme: _materialTheme(MiuixThemeData.dark()),
-            themeMode: ThemeMode.system,
-            home: const HomePage(),
+          return MediaQuery(
+            data: AdaptiveLayout.mediaQuery(context),
+            child: MaterialApp(
+              title: '同频 EchoTone',
+              debugShowCheckedModeBanner: false,
+              theme: _materialTheme(MiuixThemeData.light()),
+              darkTheme: _materialTheme(MiuixThemeData.dark()),
+              themeMode: ThemeMode.system,
+              home: const HomePage(),
+            ),
           );
         },
       ),
@@ -366,99 +373,108 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     final miuixTheme = MiuixTheme.of(context);
     final colors = miuixTheme.colors;
-    final width = MediaQuery.sizeOf(context).width;
     final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
-    final contentMaxWidth = width > 520 ? 520.0 : double.infinity;
 
-    return MiuixScaffold(
-      topBar: const MiuixSmallTopAppBar(title: '同频 EchoTone'),
-      snackbarHost: MiuixSnackbarHost(state: _snackbarHostState),
-      bottomBar: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: MiuixText(
-                '开发中版本，可能有异常问题，请及时反馈',
-                color: colors.onSurfaceVariantSummary,
-                fontSize: 12,
-                decoration: TextDecoration.none,
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(left: 28, right: 28, bottom: 24),
-            child: MiuixGlassNavigationBar(
-              items: [
-                MiuixGlassNavigationItem(
-                  icon: const MiuixIcon(icon: Icons.touch_app_outlined),
-                  label: '控制',
-                  contentDescription: '控制',
-                ),
-                MiuixGlassNavigationItem(
-                  icon: const MiuixIcon(icon: Icons.screen_share_outlined),
-                  label: '分享',
-                  contentDescription: '分享',
-                ),
-                MiuixGlassNavigationItem(
-                  icon: const MiuixIcon(icon: Icons.person_outline),
-                  label: '我的',
-                  contentDescription: '我的',
-                ),
-              ],
-              selectedIndex: _bottomIndex,
-              onSelect: (index) => setState(() => _bottomIndex = index),
-            ),
-          ),
-        ],
-      ),
-      content: (padding) {
-        final effectivePadding = keyboardInset > 0
-            ? EdgeInsets.fromLTRB(padding.left, padding.top, padding.right, 0)
-            : padding;
-        return SafeArea(
-          top: false,
-          child: Material(
-            type: MaterialType.transparency,
-            child: Padding(
-              padding: effectivePadding +
-                  EdgeInsets.fromLTRB(20, 0, 20, keyboardInset > 0 ? 0 : 32),
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: SizedBox(
-                  width: contentMaxWidth,
-                  child: IndexedStack(
-                    index: _bottomIndex,
-                    children: [
-                      _ControlPanel(
-                        roleIndex: _roleIndex,
-                        onRoleChanged: (index) =>
-                            setState(() => _roleIndex = index),
-                        master: MasterTab(
-                          permissionsReady: _discoveryReady,
-                          status: _status,
-                          codeController: _codeController,
-                          onConnect: _connectRemote,
-                          onOpenSettings: _permissions.openSettingsIfNeeded,
-                        ),
-                        host: HostTab(
-                          permissionsReady: _discoveryReady,
-                          pairingCode: _pair.activeCode,
-                          codeExpired: _pair.codeExpired,
-                          connected: _hostConnected,
-                          onStart: _startHost,
-                        ),
-                      ),
-                      const ShareTab(),
-                      const ProfileTab(),
-                    ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final horizontalPadding = AdaptiveLayout.horizontalPadding(constraints);
+        final contentMaxWidth = AdaptiveLayout.contentMaxWidth(constraints);
+        final bottomBarPadding = AdaptiveLayout.bottomBarPadding(constraints);
+
+        return MiuixScaffold(
+          topBar: const MiuixSmallTopAppBar(title: '同频 EchoTone'),
+          snackbarHost: MiuixSnackbarHost(state: _snackbarHostState),
+          bottomBar: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: EdgeInsets.fromLTRB(horizontalPadding, 0, horizontalPadding, 6),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: MiuixText(
+                    '开发中版本，可能有异常问题，请及时反馈',
+                    color: colors.onSurfaceVariantSummary,
+                    fontSize: 12,
+                    decoration: TextDecoration.none,
                   ),
                 ),
               ),
-            ),
+              Padding(
+                padding: bottomBarPadding,
+                child: MiuixGlassNavigationBar(
+                  items: [
+                    MiuixGlassNavigationItem(
+                      icon: const MiuixIcon(icon: Icons.touch_app_outlined),
+                      label: '控制',
+                      contentDescription: '控制',
+                    ),
+                    MiuixGlassNavigationItem(
+                      icon: const MiuixIcon(icon: Icons.screen_share_outlined),
+                      label: '分享',
+                      contentDescription: '分享',
+                    ),
+                    MiuixGlassNavigationItem(
+                      icon: const MiuixIcon(icon: Icons.person_outline),
+                      label: '我的',
+                      contentDescription: '我的',
+                    ),
+                  ],
+                  selectedIndex: _bottomIndex,
+                  onSelect: (index) => setState(() => _bottomIndex = index),
+                ),
+              ),
+            ],
           ),
+          content: (padding) {
+            final effectivePadding = keyboardInset > 0
+                ? EdgeInsets.fromLTRB(padding.left, padding.top, padding.right, 0)
+                : padding;
+            return SafeArea(
+              top: false,
+              left: true,
+              right: true,
+              bottom: true,
+              child: Material(
+                type: MaterialType.transparency,
+                child: Padding(
+                  padding: effectivePadding +
+                      EdgeInsets.fromLTRB(horizontalPadding, 0, horizontalPadding, keyboardInset > 0 ? 0 : 32),
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    child: SizedBox(
+                      width: contentMaxWidth,
+                      child: IndexedStack(
+                        index: _bottomIndex,
+                        children: [
+                          _ControlPanel(
+                            roleIndex: _roleIndex,
+                            onRoleChanged: (index) =>
+                                setState(() => _roleIndex = index),
+                            master: MasterTab(
+                              permissionsReady: _discoveryReady,
+                              status: _status,
+                              codeController: _codeController,
+                              onConnect: _connectRemote,
+                              onOpenSettings: _permissions.openSettingsIfNeeded,
+                            ),
+                            host: HostTab(
+                              permissionsReady: _discoveryReady,
+                              pairingCode: _pair.activeCode,
+                              codeExpired: _pair.codeExpired,
+                              connected: _hostConnected,
+                              onStart: _startHost,
+                            ),
+                          ),
+                          const ShareTab(),
+                          const ProfileTab(),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
         );
       },
     );
@@ -918,12 +934,15 @@ class _MessagePanelState extends State<_MessagePanel> {
   @override
   Widget build(BuildContext context) {
     final colors = MiuixTheme.of(context).colors;
-    final screenWidth = MediaQuery.sizeOf(context).width;
     final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
-    final emptyHintFontSize = screenWidth < 360 ? 10.0 : 10.5;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final bubbleMaxWidth = AdaptiveLayout.bubbleMaxWidth(constraints);
+        final emptyHintFontSize = constraints.maxWidth < 360 ? 10.0 : 10.5;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
         Expanded(
           child: widget.session.messages.isEmpty
               ? Padding(
@@ -948,6 +967,7 @@ class _MessagePanelState extends State<_MessagePanel> {
                     return _ShareBubble(
                       message: message,
                       sizeLabel: _formatSize(message.fileSize),
+                      maxBubbleWidth: bubbleMaxWidth,
                     );
                   },
                 ),
@@ -959,8 +979,8 @@ class _MessagePanelState extends State<_MessagePanel> {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
             child: Center(
-              child: FractionallySizedBox(
-                widthFactor: 0.84,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 480),
                 child: MiuixCard(
                   insideMargin:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -994,13 +1014,25 @@ class _MessagePanelState extends State<_MessagePanel> {
                       onSubmitted: (_) => _sendMessage(),
                     ),
                   ),
-                  MiuixIconButton(
-                    onPressed: _pickAndSendFile,
-                    child: const MiuixIcon(icon: Icons.attach_file),
+                  Semantics(
+                    label: '选择要发送的文件',
+                    button: true,
+                    child: MiuixIconButton(
+                      minWidth: AdaptiveLayout.minTouchTarget,
+                      minHeight: AdaptiveLayout.minTouchTarget,
+                      onPressed: _pickAndSendFile,
+                      child: const MiuixIcon(icon: Icons.attach_file),
+                    ),
                   ),
-                  MiuixIconButton(
-                    onPressed: widget.session.isConnected ? _sendMessage : null,
-                    child: const MiuixIcon(icon: Icons.send),
+                  Semantics(
+                    label: '发送消息',
+                    button: true,
+                    child: MiuixIconButton(
+                      minWidth: AdaptiveLayout.minTouchTarget,
+                      minHeight: AdaptiveLayout.minTouchTarget,
+                      onPressed: widget.session.isConnected ? _sendMessage : null,
+                      child: const MiuixIcon(icon: Icons.send),
+                    ),
                   ),
                 ],
               ),
@@ -1009,7 +1041,9 @@ class _MessagePanelState extends State<_MessagePanel> {
             ),
           ),
         ),
-      ],
+          ],
+        );
+      },
     );
   }
 }
@@ -1028,37 +1062,50 @@ class _ShareWorkspacePageState extends State<_ShareWorkspacePage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('设备与消息')),
-      body: SafeArea(
-        child: IndexedStack(
-          index: _sectionIndex,
-          children: [
-            _PeerPanel(session: widget.session),
-            _MessagePanel(session: widget.session),
-          ],
-        ),
-      ),
-      bottomNavigationBar: Padding(
-        padding: const EdgeInsets.only(left: 28, right: 28, bottom: 24),
-        child: MiuixGlassNavigationBar(
-          height: 54,
-          items: [
-            MiuixGlassNavigationItem(
-              icon: const MiuixIcon(icon: Icons.devices_outlined),
-              label: '设备',
-              contentDescription: '设备',
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final contentMaxWidth = AdaptiveLayout.contentMaxWidth(constraints);
+        final bottomBarPadding = AdaptiveLayout.bottomBarPadding(constraints);
+
+        return Scaffold(
+          appBar: AppBar(title: const Text('设备与消息')),
+          body: SafeArea(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: contentMaxWidth),
+                child: IndexedStack(
+                  index: _sectionIndex,
+                  children: [
+                    _PeerPanel(session: widget.session),
+                    _MessagePanel(session: widget.session),
+                  ],
+                ),
+              ),
             ),
-            MiuixGlassNavigationItem(
-              icon: const MiuixIcon(icon: Icons.chat_bubble_outline),
-              label: '消息',
-              contentDescription: '消息',
+          ),
+          bottomNavigationBar: Padding(
+            padding: bottomBarPadding,
+            child: MiuixGlassNavigationBar(
+              height: 54,
+              items: [
+                MiuixGlassNavigationItem(
+                  icon: const MiuixIcon(icon: Icons.devices_outlined),
+                  label: '设备',
+                  contentDescription: '设备',
+                ),
+                MiuixGlassNavigationItem(
+                  icon: const MiuixIcon(icon: Icons.chat_bubble_outline),
+                  label: '消息',
+                  contentDescription: '消息',
+                ),
+              ],
+              selectedIndex: _sectionIndex,
+              onSelect: (index) => setState(() => _sectionIndex = index),
             ),
-          ],
-          selectedIndex: _sectionIndex,
-          onSelect: (index) => setState(() => _sectionIndex = index),
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 }
@@ -1066,10 +1113,12 @@ class _ShareWorkspacePageState extends State<_ShareWorkspacePage> {
 class _ShareBubble extends StatelessWidget {
   final ShareMessage message;
   final String sizeLabel;
+  final double maxBubbleWidth;
 
   const _ShareBubble({
     required this.message,
     required this.sizeLabel,
+    required this.maxBubbleWidth,
   });
 
   @override
@@ -1087,7 +1136,7 @@ class _ShareBubble extends StatelessWidget {
       alignment: message.mine ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
         constraints: BoxConstraints(
-          maxWidth: MediaQuery.sizeOf(context).width * 0.72,
+          maxWidth: maxBubbleWidth,
         ),
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
@@ -1578,14 +1627,20 @@ class _ProfileTabState extends State<ProfileTab> {
                   padding: EdgeInsets.only(left: 12, right: 10),
                   child: MiuixIcon(icon: Icons.lock_outline),
                 ),
-                trailingIcon: MiuixIconButton(
-                  onPressed: () => setState(
-                    () => _obscurePassword = !_obscurePassword,
-                  ),
-                  child: MiuixIcon(
-                    icon: _obscurePassword
-                        ? Icons.visibility_outlined
-                        : Icons.visibility_off_outlined,
+                trailingIcon: Semantics(
+                  label: _obscurePassword ? '显示密码' : '隐藏密码',
+                  button: true,
+                  child: MiuixIconButton(
+                    minWidth: AdaptiveLayout.minTouchTarget,
+                    minHeight: AdaptiveLayout.minTouchTarget,
+                    onPressed: () => setState(
+                      () => _obscurePassword = !_obscurePassword,
+                    ),
+                    child: MiuixIcon(
+                      icon: _obscurePassword
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                    ),
                   ),
                 ),
                 singleLine: true,
