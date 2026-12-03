@@ -40,11 +40,17 @@ class ScreenMediaController extends ChangeNotifier {
     _session = session;
   }
 
-  Future<void> requestProjection() async {
-    if (!Platform.isAndroid) return;
+  Future<bool> requestProjection() async {
+    if (!Platform.isAndroid) return false;
     _error = null;
     try {
-      await _channel.invokeMethod<void>('requestProjection');
+      final granted =
+          await _channel.invokeMethod<bool>('requestProjection') ?? false;
+      if (!granted) {
+        _error = null;
+        notifyListeners();
+      }
+      return granted;
     } catch (error) {
       _error = error.toString();
       notifyListeners();

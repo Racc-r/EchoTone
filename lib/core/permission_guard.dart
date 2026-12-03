@@ -11,11 +11,22 @@ class PermissionGuard {
     Permission.bluetoothScan,
   ];
 
+  static Future<void>? _requestQueue;
+
+  Future<T> _serialize<T>(Future<T> Function() action) {
+    final previous = _requestQueue;
+    final next = previous == null
+        ? action()
+        : previous.then((_) => action());
+    _requestQueue = next.then((_) {}, onError: (_) {});
+    return next;
+  }
+
   Future<Map<Permission, PermissionStatus>> requestDiscovery() =>
-      _discoveryPermissions.request();
+      _serialize(() => _discoveryPermissions.request());
 
   Future<Map<Permission, PermissionStatus>> requestNotifications() =>
-      <Permission>[Permission.notification].request();
+      _serialize(() => <Permission>[Permission.notification].request());
 
   Future<bool> checkDiscovery() async {
     final statuses = await Future.wait(
