@@ -19,25 +19,22 @@ import 'network/share_message.dart';
 import 'network/share_session.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   final report = BugReportController.instance;
 
+  // 顶层异常兜底：权限插件或初始化异常不能直接把主流程拖成闪退。
+  FlutterError.onError = (details) {
+    report.recordError(
+      details.exception,
+      details.stack,
+      context: 'FlutterError',
+    );
+    debugPrint('FlutterError: ${details.exception}');
+  };
+
   runZonedGuarded(
-    () {
-      WidgetsFlutterBinding.ensureInitialized();
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-
-      // 顶层异常兜底：权限插件或初始化异常不能直接把主流程拖成闪退。
-      FlutterError.onError = (details) {
-        report.recordError(
-          details.exception,
-          details.stack,
-          context: 'FlutterError',
-        );
-        debugPrint('FlutterError: ${details.exception}');
-      };
-
-      runApp(const RemoteControlApp());
-    },
+    () => runApp(const RemoteControlApp()),
     (error, stack) => report.recordError(error, stack, context: 'Zone'),
   );
 }
