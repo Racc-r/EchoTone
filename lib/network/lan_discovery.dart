@@ -1,0 +1,174 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/widgets.dart';
+
+import '../core/bug_report.dart';
+import '../core/device_info.dart';
+import '../core/wifi_multicast_controller.dart';
+import 'lan_endpoint.dart';
+
+class LanDiscovery with WidgetsBindingObserver {
+  static const int defaultServicePort = 47821;
+  static const int discoveryPort = 47822;
+
+  ServerSocket? _server;
+  RawDatagramSocket? _datagram;
+  RawDatagramSocket? _sender;
+  Timer? _advertiseTimer;
+  final StreamController<LanEndpoint> _found =
+      StreamController<LanEndpoint>.broadcast();
+  Future<bool> Function(Socket socket, LanEndpoint endpoint)? confirmIncoming;
+  void Function(LanEndpoint endpoint)? onPeerClosed;
+  final WifiMulticastController _multicast = WifiMulticastController.instance;
+
+  LanDiscovery() {
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  Stream<LanEndpoint> get found => _found.stream;
+
+  Future<LanEndpoint> startHost({
+    required String pairingCode,
+    int port = defaultServicePort,
+  }) async {
+    _server = await ServerSocket.bind(InternetAddress.anyIPv4, port);
+    final localIp = await _localIPv4();
+    final identity = await DeviceInfoController.instance.getIdentity();
+    final endpoint = LanEndpoint(
+      host: localIp ?? '0.0.0.0',
+      port: _server!.port,
+      pairingCode: pairingCode,
+      model: identity.model,
+      deviceId: identity.deviceId,
+      androidId: identity.androidId,
+      imei: identity.imei,
+      isLocal: true,
+    );
+    _server!.listen((socket) async {
+      final remote = LanEndpoint(
+        host: socket.remoteAddress.address,
+        port: socket.remotePort,
+        pairingCode: pairingCode,
+      );
+      final allowed = await confirmIncoming?.call(socket, remote) ?? true;
+      if (!allowed) {
+        unawaited(socket.close());
+        return;
+      }
+      var closed = false;
+      void notifyClosed() {
+        if (closed) return;
+        closed = true;
+        onPeerClosed?.call(remote);
+      }
+      socket.listen((_) {}, onDone: notifyClosed, onError: (_) => notifyClosed());
+      _found.add(remote);
+    });
+    await _startAdvertiser(endpoint);
+    return endpoint;
+  }
+
+  Future<void> startDiscovery({bool rebind = false}) async {
+    if (rebind) {
+      _datagram?.close();
+      _datagram = null;
+    }
+    if (_datagram != null) return;
+    try {
+      _datagram = await RawDatagramSocket.bind(InternetAddress.anyIPv4, discoveryPort);
+    } catch (_) {
+      _datagram = null;
+      return;
+    }
+    if (_datagram == null) return;
+    _datagram!.broadcastEnabled = true;
+    try {
+      _sender ??= await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+      _sender!.broadcastEnabled = true;
+    } catch (_) {
+      _sender = null;
+    }
+    if (_datagram == null) return;
+    await _multicast.acquire();
+    if (_datagram == null) return;
+    _datagram!.listen((event) {
+      if (event != RawSocketEvent.read) return;
+      final datagram = _datagram?.receive();
+      if (datagram == null) return;
+      try {
+        final map = jsonDecode(utf8.decode(datagram.data)) as Map<String, dynamic>;
+        _found.add(LanEndpoint.fromMap(map));
+      } catch (_) {}
+    });
+  }
+
+  Future<void> _startAdvertiser(LanEndpoint endpoint) async {
+    await startDiscovery();
+    _advertiseTimer ??= Timer.periodic(const Duration(seconds: 2), (_) async {
+      final datagram = _datagram;
+      if (datagram == null) return;
+      final payload = utf8.encode(jsonEncode(endpoint.toMap()));
+      final sender = _sender ?? _datagram;
+      if (sender == null) return;
+      final targets = await _broadcastAddresses();
+      for (final target in targets) {
+        try {
+          sender.send(payload, target, discoveryPort);
+        } on SocketException catch (error) {
+          BugReportController.instance.log('配对 UDP 广播失败：$error');
+        }
+      }
+    });
+  }
+
+  Future<List<InternetAddress>> _broadcastAddresses() async {
+    final addresses = <InternetAddress>[];
+    try {
+      final interfaces = await NetworkInterface.list();
+      for (final interface in interfaces) {
+        for (final address in interface.addresses) {
+          if (address.type != InternetAddressType.IPv4 || address.isLoopback) continue;
+          final octets = address.address.split('.').map(int.parse).toList();
+          final broadcast = '${octets[0]}.${octets[1]}.${octets[2]}.255';
+          final broadcastAddress = InternetAddress(broadcast);
+          if (!addresses.contains(broadcastAddress)) addresses.add(broadcastAddress);
+        }
+      }
+    } catch (_) {}
+    if (addresses.isEmpty) addresses.add(InternetAddress('255.255.255.255'));
+    return addresses;
+  }
+
+  Future<String?> _localIPv4() async {
+    final interfaces = await NetworkInterface.list();
+    for (final interface in interfaces) {
+      for (final address in interface.addresses) {
+        if (address.type == InternetAddressType.IPv4 && !address.isLoopback) return address.address;
+      }
+    }
+    return null;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _server != null) {
+      unawaited(startDiscovery(rebind: true));
+    }
+  }
+
+  Future<void> stop() async {
+    WidgetsBinding.instance.removeObserver(this);
+    _advertiseTimer?.cancel();
+    _advertiseTimer = null;
+    await _server?.close();
+    _server = null;
+    _datagram?.close();
+    _datagram = null;
+    _sender?.close();
+    _sender = null;
+    unawaited(_multicast.release());
+    await _found.close();
+  }
+}
