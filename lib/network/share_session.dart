@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -29,6 +30,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   RawDatagramSocket? _datagram;
   RawDatagramSocket? _sender;
   Timer? _advertiseTimer;
+  Timer? _reconnectTimer;
   StreamSubscription<List<int>>? _socketSubscription;
 
   static const int _maxMessages = 300;
@@ -46,6 +48,15 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   String? _currentPairingCode;
   AppLifecycleState? _lifecycleState;
 
+  bool _authenticated = false;
+  bool _authFailed = false;
+  bool _disposed = false;
+  String? _pendingNonce;
+  String? _pendingMessageId;
+  LanEndpoint? _reconnectPeer;
+  int _reconnectAttempts = 0;
+  Completer<void>? _authCompleter;
+
   ShareSession() {
     WidgetsBinding.instance.addObserver(this);
     unawaited(startDiscovery());
@@ -57,6 +68,8 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   Directory? _receivedDirectory;
 
   bool get isConnected => _socket != null;
+  bool get isAuthenticated => _authenticated;
+  bool get isReconnecting => _reconnectTimer != null;
   bool get isHosting => _server != null;
   bool get isActive => isHosting || isConnected;
 
@@ -80,6 +93,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     );
     localEndpoint = endpoint;
     peers.removeWhere(isSelfEndpoint);
+    _resetConnectionFlags();
     _advertiseTimer?.cancel();
     _advertiseTimer = Timer.periodic(const Duration(seconds: 2), (_) {
       _broadcastEndpoint(endpoint);
@@ -210,9 +224,9 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     if (hasSamePairingCode(peer)) {
       throw StateError('不能连接自己：主控端和被控端不能是同一台手机');
     }
+    _reconnectPeer = peer;
     final socket = await Socket.connect(peer.host, peer.port);
-    _attachSocket(socket);
-    unawaited(_startBackgroundService());
+    await _attachClientSocket(socket, peer);
     status = '已连接 ${peer.host}:${peer.port}';
     notifyListeners();
   }
@@ -233,6 +247,8 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> stopHost() async {
     _advertiseTimer?.cancel();
     _advertiseTimer = null;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
     _socketSubscription?.cancel();
     _socketSubscription = null;
     await _socket?.close();
@@ -243,7 +259,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     _datagram = null;
     _sender?.close();
     _sender = null;
-    unawaited(_multicast.release());
+    _resetConnectionFlags();
     peers.clear();
     _nativeQueue.clearPeers();
     localEndpoint = null;
@@ -258,7 +274,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> sendText(String text) async {
     final trimmed = text.trim();
-    if (trimmed.isEmpty || !isConnected) return;
+    if (trimmed.isEmpty || !isConnected || !_authenticated) return;
     final message = ShareMessage(
       id: _nextId(),
       mine: true,
@@ -277,8 +293,8 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> sendFile(File file) async {
-    if (!isConnected) return;
-    final bytes = await file.readAsBytes();
+    if (!isConnected || !_authenticated) return;
+    final length = await file.length();
     final name = file.uri.pathSegments.last;
     final message = ShareMessage(
       id: _nextId(),
@@ -286,18 +302,30 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       time: DateTime.now(),
       type: 'file',
       fileName: name,
-      fileSize: bytes.length,
+      fileSize: length,
       localPath: file.path,
+      progress: 0,
     );
     _appendMessage(message);
     notifyListeners();
 
-    final header = utf8.encode(
-      '${jsonEncode({'type': 'file', 'fileName': name, 'size': bytes.length})}\n',
-    );
-    _socket?.add(header);
-    _socket?.add(bytes);
-    await _socket?.flush();
+    final header = <String, dynamic>{
+      'type': 'file',
+      'fileName': name,
+      'size': length,
+      'messageId': message.id,
+    };
+    _socket?.add(utf8.encode('${jsonEncode(header)}\n'));
+
+    var sentBytes = 0;
+    await for (final chunk in file.openRead()) {
+      _socket?.add(chunk);
+      await _socket?.flush();
+      sentBytes += chunk.length;
+      final progress = length <= 0 ? 1.0 : sentBytes / length;
+      _replaceMessage(message.id, message.copyWith(progress: progress));
+      notifyListeners();
+    }
   }
 
   void _onIncomingSocket(Socket socket) async {
@@ -322,21 +350,53 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       unawaited(socket.close());
       return;
     }
-    _attachSocket(socket);
-    status = '对端已接入 $remoteAddress';
+    _attachHostSocket(socket);
+    status = '等待对端认证…';
     notifyListeners();
   }
 
-  void _attachSocket(Socket socket) {
+  Future<void> _attachClientSocket(Socket socket, LanEndpoint peer) async {
     _socketSubscription?.cancel();
-    _socket?.close();
+    await _socket?.close();
     _socket = socket;
-    _clearReceiveBuffer();
+    _resetConnectionFlags();
+    _reconnectPeer = peer;
     _socketSubscription = socket.listen(
       _onSocketData,
       onError: (_) => _handleDisconnect(),
       onDone: _handleDisconnect,
     );
+    await _clientHandshake(socket);
+    _authenticated = true;
+    _reconnectAttempts = 0;
+  }
+
+  void _attachHostSocket(Socket socket) {
+    _socketSubscription?.cancel();
+    unawaited(_socket?.close());
+    _socket = socket;
+    _resetConnectionFlags();
+    _socketSubscription = socket.listen(
+      _onSocketData,
+      onError: (_) => _handleDisconnect(),
+      onDone: _handleDisconnect,
+    );
+  }
+
+  Future<void> _clientHandshake(Socket socket) async {
+    final identity = _localIdentity;
+    final peerCode = _normalizePairingCode(_reconnectPeer?.pairingCode);
+    final localCode = _normalizePairingCode(_currentPairingCode);
+    final code = peerCode.isNotEmpty ? peerCode : localCode;
+    _sendJson(socket, <String, dynamic>{
+      'type': 'hello',
+      'role': 'client',
+      'deviceId': identity?.deviceId,
+      'model': identity?.model,
+      'pairingCode': code,
+    });
+    _authCompleter = Completer<void>();
+    await _authCompleter!.future;
   }
 
   void _onSocketData(List<int> data) {
@@ -349,6 +409,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     final bytes = _buffer.toBytes();
     var offset = 0;
     var appended = false;
+    var progressUpdated = false;
 
     while (offset < bytes.length) {
       if (_pendingHeader != null) {
@@ -361,6 +422,8 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
         final take = math.min(remaining, bytes.length - offset);
         _pendingFile.add(bytes.sublist(offset, offset + take));
         offset += take;
+        _updatePendingFileProgress();
+        progressUpdated = true;
         if (_pendingFile.length >= total) {
           _finishPendingFile();
         }
@@ -386,6 +449,13 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
         continue;
       }
 
+      const handshakeTypes = {'hello', 'challenge', 'auth', 'auth_ok', 'auth_fail'};
+      if (handshakeTypes.contains(header['type'])) {
+        _handleHandshake(header);
+        continue;
+      }
+      if (!_authenticated) continue;
+
       if (header['type'] == 'text') {
         final message = ShareMessage(
           id: _nextId(),
@@ -400,6 +470,20 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       } else if (header['type'] == 'file') {
         _pendingHeader = header;
         _pendingFile.clear();
+        final messageId = header['messageId'] as String? ?? _nextId();
+        _pendingMessageId = messageId;
+        final size = (header['size'] as num? ?? 0).toInt();
+        final placeholder = ShareMessage(
+          id: messageId,
+          mine: false,
+          time: DateTime.now(),
+          type: 'file',
+          fileName: header['fileName'] as String?,
+          fileSize: size,
+          progress: 0,
+        );
+        _appendMessage(placeholder);
+        appended = true;
       }
     }
 
@@ -408,7 +492,107 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       _buffer.clear();
       _buffer.add(leftover);
     }
-    return appended;
+    return appended || progressUpdated;
+  }
+
+  void _handleHandshake(Map<String, dynamic> header) {
+    switch (header['type']) {
+      case 'hello':
+        _onHello(header);
+      case 'challenge':
+        _onChallenge(header);
+      case 'auth':
+        _onHostAuth(header);
+      case 'auth_ok':
+        _onAuthOk(header);
+      case 'auth_fail':
+        _onAuthFail(header);
+    }
+  }
+
+  void _onHello(Map<String, dynamic> header) {
+    final remoteCode = _normalizePairingCode(header['pairingCode'] as String?);
+    final hostCode = _normalizePairingCode(_currentPairingCode);
+    if (hostCode.isEmpty || remoteCode != hostCode) {
+      _failAuth('验证码不匹配');
+      return;
+    }
+    final nonce = _randomNonce();
+    _pendingNonce = nonce;
+    _sendJson(_socket, <String, dynamic>{'type': 'challenge', 'nonce': nonce});
+  }
+
+  void _onChallenge(Map<String, dynamic> header) {
+    final nonce = header['nonce'] as String? ?? '';
+    final peerCode = _normalizePairingCode(_reconnectPeer?.pairingCode);
+    final localCode = _normalizePairingCode(_currentPairingCode);
+    final code = peerCode.isNotEmpty ? peerCode : localCode;
+    final response = authResponse(code, nonce);
+    _sendJson(_socket, <String, dynamic>{
+      'type': 'auth',
+      'deviceId': _localIdentity?.deviceId,
+      'model': _localIdentity?.model,
+      'pairingCode': code,
+      'response': response,
+    });
+  }
+
+  void _onHostAuth(Map<String, dynamic> header) {
+    final nonce = _pendingNonce ?? '';
+    final hostCode = _normalizePairingCode(_currentPairingCode);
+    final remoteCode = _normalizePairingCode(header['pairingCode'] as String?);
+    final response = header['response'];
+    if (remoteCode != hostCode || response != authResponse(hostCode, nonce)) {
+      _failAuth('认证失败');
+      return;
+    }
+    _authenticated = true;
+    _sendJson(_socket, <String, dynamic>{
+      'type': 'auth_ok',
+      'deviceId': _localIdentity?.deviceId,
+      'model': _localIdentity?.model,
+      'pairingCode': hostCode,
+    });
+    status = '对端已接入 ${_socket?.remoteAddress.address ?? ''}';
+    notifyListeners();
+  }
+
+  void _onAuthOk(Map<String, dynamic> header) {
+    final remoteCode = _normalizePairingCode(header['pairingCode'] as String?);
+    final expectedCode = _normalizePairingCode(_reconnectPeer?.pairingCode);
+    if (expectedCode.isNotEmpty && remoteCode != expectedCode) {
+      _failAuth('对端身份校验失败');
+      return;
+    }
+    _authenticated = true;
+    final completer = _authCompleter;
+    _authCompleter = null;
+    completer?.complete();
+  }
+
+  void _onAuthFail(Map<String, dynamic> header) {
+    _failAuth(header['reason'] as String? ?? '认证失败');
+  }
+
+  void _failAuth(String reason) {
+    _authFailed = true;
+    _authenticated = false;
+    _sendJson(_socket, <String, dynamic>{'type': 'auth_fail', 'reason': reason});
+    final completer = _authCompleter;
+    _authCompleter = null;
+    completer?.completeError(StateError(reason));
+    unawaited(_socket?.close());
+  }
+
+  static String authResponse(String code, String nonce) {
+    final hmac = Hmac(sha256, utf8.encode(code));
+    return hmac.convert(utf8.encode(nonce)).toString();
+  }
+
+  String _randomNonce() {
+    final random = math.Random.secure();
+    final bytes = List.generate(16, (_) => random.nextInt(256));
+    return bytes.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
   }
 
   void _appendMessage(ShareMessage message) {
@@ -418,11 +602,31 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  void _replaceMessage(String id, ShareMessage message) {
+    final index = messages.indexWhere((item) => item.id == id);
+    if (index >= 0) messages[index] = message;
+  }
+
+  void _updatePendingFileProgress() {
+    final messageId = _pendingMessageId;
+    final header = _pendingHeader;
+    if (messageId == null || header == null) return;
+    final total = (header['size'] as num? ?? 0).toInt();
+    final received = _pendingFile.length;
+    final progress = total <= 0 ? 1.0 : received / total;
+    final index = messages.indexWhere((item) => item.id == messageId);
+    if (index >= 0) {
+      messages[index] = messages[index].copyWith(progress: progress);
+    }
+  }
+
   Future<void> _finishPendingFile() async {
     final header = _pendingHeader;
     final fileBytes = _pendingFile.toBytes();
+    final messageId = _pendingMessageId;
     _pendingHeader = null;
     _pendingFile.clear();
+    _pendingMessageId = null;
     if (header == null) return;
 
     _receivedDirectory ??= Directory(
@@ -436,33 +640,82 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     );
     await savedFile.writeAsBytes(fileBytes);
 
-    final message = ShareMessage(
-      id: _nextId(),
+    final completed = ShareMessage(
+      id: messageId ?? _nextId(),
       mine: false,
       time: DateTime.now(),
       type: 'file',
       fileName: header['fileName'] as String?,
       fileSize: fileBytes.length,
       localPath: savedFile.path,
+      progress: 1,
     );
-    _appendMessage(message);
-    _notifyReceivedMessage(message);
+    final index = messages.indexWhere((item) => item.id == completed.id);
+    if (index >= 0) {
+      messages[index] = completed;
+    } else {
+      _appendMessage(completed);
+    }
+    _notifyReceivedMessage(completed);
     notifyListeners();
   }
 
   void _handleDisconnect() {
+    final wasAuthenticated = _authenticated;
     _socketSubscription?.cancel();
-    _socket?.close();
+    unawaited(_socket?.close());
     _socket = null;
     _clearReceiveBuffer();
-    status = '连接已断开';
+
+    final peer = _reconnectPeer;
+    if (wasAuthenticated && peer != null && !_authFailed) {
+      _reconnectAttempts++;
+      final seconds = math.min(10, 1 << (_reconnectAttempts - 1));
+      _reconnectTimer = Timer(
+        Duration(seconds: seconds),
+        () => _reconnect(peer),
+      );
+      status = '连接已断开，正在重连…';
+    } else {
+      status = _authFailed ? '认证失败，连接已断开' : '连接已断开';
+    }
     notifyListeners();
+  }
+
+  Future<void> _reconnect(LanEndpoint peer) async {
+    if (_disposed) return;
+    try {
+      final socket = await Socket.connect(peer.host, peer.port);
+      await _attachClientSocket(socket, peer);
+      _reconnectAttempts = 0;
+      _reconnectTimer = null;
+      status = '重连成功 ${peer.host}:${peer.port}';
+    } catch (_) {
+      _reconnectAttempts++;
+      final seconds = math.min(10, 1 << (_reconnectAttempts - 1));
+      _reconnectTimer = Timer(
+        Duration(seconds: seconds),
+        () => _reconnect(peer),
+      );
+      status = '连接已断开，正在重连…';
+    }
+    notifyListeners();
+  }
+
+  void _resetConnectionFlags() {
+    _authenticated = false;
+    _authFailed = false;
+    _pendingNonce = null;
+    final completer = _authCompleter;
+    _authCompleter = null;
+    completer?.completeError(StateError('会话已重置'));
   }
 
   void _clearReceiveBuffer() {
     _buffer.clear();
     _pendingHeader = null;
     _pendingFile.clear();
+    _pendingMessageId = null;
   }
 
   Future<void> _broadcastEndpoint(LanEndpoint endpoint) async {
@@ -523,6 +776,10 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     return null;
   }
 
+  void _sendJson(Socket? socket, Map<String, dynamic> payload) {
+    socket?.add(utf8.encode('${jsonEncode(payload)}\n'));
+  }
+
   void _notifyReceivedMessage(ShareMessage message) {
     if (message.mine) return;
     if (_lifecycleState == AppLifecycleState.resumed) return;
@@ -551,8 +808,10 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _disposed = true;
     WidgetsBinding.instance.removeObserver(this);
     _advertiseTimer?.cancel();
+    _reconnectTimer?.cancel();
     _socketSubscription?.cancel();
     _socket?.close();
     _server?.close();

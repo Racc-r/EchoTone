@@ -1270,6 +1270,12 @@ class _ShareBubble extends StatelessWidget {
                             color: foreground,
                             fontSize: 12,
                           ),
+                        if (message.progress < 1)
+                          MiuixText(
+                            '传输中 ${(message.progress * 100).toStringAsFixed(0)}%',
+                            color: foreground,
+                            fontSize: 12,
+                          ),
                       ],
                     ),
                   ),

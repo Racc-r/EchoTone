@@ -87,4 +87,29 @@ void main() {
     expect(session.hasSamePairingCode(selfPeer), isTrue);
     expect(() => session.connect(selfPeer), throwsStateError);
   });
+
+  test('握手响应可复现，并随随机数变化', () {
+    const code = '123456';
+    final same = ShareSession.authResponse(code, 'nonce-a');
+    final repeated = ShareSession.authResponse(code, 'nonce-a');
+    final differentNonce = ShareSession.authResponse(code, 'nonce-b');
+
+    expect(same, repeated);
+    expect(same, isNot(differentNonce));
+  });
+
+  test('文件消息进度可更新且原消息保持不变', () {
+    final message = ShareMessage(
+      id: 'file-1',
+      mine: true,
+      time: DateTime.now(),
+      type: 'file',
+      fileSize: 10,
+      progress: 0,
+    );
+
+    final updated = message.copyWith(progress: 0.5);
+    expect(updated.progress, closeTo(0.5, 1e-9));
+    expect(message.progress, 0);
+  });
 }
