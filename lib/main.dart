@@ -365,7 +365,13 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _startScreenCapture() async {
-    await _screenMedia.requestProjection();
+    bool granted = false;
+    try {
+      granted = await _screenMedia.requestProjection();
+    } catch (_) {
+      return;
+    }
+    if (!granted) return;
     await _screenMedia.startCapture(
       width: 1280,
       height: 720,
@@ -392,7 +398,6 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     final miuixTheme = MiuixTheme.of(context);
     final colors = miuixTheme.colors;
-    final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -454,10 +459,6 @@ class _HomePageState extends State<HomePage> {
                   AdaptiveLayout.horizontalPadding(bodyConstraints);
               final bodyMaxWidth =
                   AdaptiveLayout.contentMaxWidth(bodyConstraints);
-              final effectivePadding = keyboardInset > 0
-                  ? EdgeInsets.fromLTRB(
-                      padding.left, padding.top, padding.right, 0)
-                  : padding;
               return SafeArea(
                 top: false,
                 left: true,
@@ -466,9 +467,8 @@ class _HomePageState extends State<HomePage> {
                 child: Material(
                   type: MaterialType.transparency,
                   child: Padding(
-                    padding: effectivePadding +
-                        EdgeInsets.fromLTRB(bodyPadding, 0, bodyPadding,
-                            keyboardInset > 0 ? 0 : 32),
+                    padding: padding +
+                        EdgeInsets.fromLTRB(bodyPadding, 0, bodyPadding, 32),
                     child: Align(
                       alignment: Alignment.topCenter,
                       child: SizedBox(
@@ -564,7 +564,7 @@ class _PageTitle extends StatelessWidget {
     final miuixTheme = MiuixTheme.of(context);
     final colors = miuixTheme.colors;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: EchoUiSpec.sectionTitleGap),
       child: Row(
         children: [
           MiuixIcon(icon: Icons.screen_share_outlined, tint: colors.primary),
@@ -604,7 +604,7 @@ class _ControlPanel extends StatelessWidget {
           selectedTabIndex: roleIndex,
           onTabSelected: onRoleChanged,
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: EchoUiSpec.cardGap),
         Expanded(
           child: SingleChildScrollView(
             child: IndexedStack(
@@ -614,6 +614,24 @@ class _ControlPanel extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// 把输入法 inset 的监听限制在独立组件内，避免键盘弹起时整页卡片和会话树跟随重建。
+class _KeyboardInsetPadding extends StatelessWidget {
+  const _KeyboardInsetPadding({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final inset = MediaQuery.viewInsetsOf(context).bottom;
+    return AnimatedContainer(
+      duration: EchoMotion.standard,
+      curve: EchoMotion.effects,
+      padding: EdgeInsets.only(bottom: inset),
+      child: child,
     );
   }
 }
@@ -637,7 +655,6 @@ class _ShareTabState extends State<ShareTab> {
     unawaited(_pair.init().then((_) {
       if (mounted) setState(() {});
     }));
-    unawaited(_permissions.ensureNotifications());
   }
 
   Future<bool> _confirmIncoming(String remoteAddress, String? model) async {
@@ -689,11 +706,7 @@ class _ShareTabState extends State<ShareTab> {
   Widget build(BuildContext context) {
     final miuixTheme = MiuixTheme.of(context);
     final colors = miuixTheme.colors;
-    final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
-    return AnimatedContainer(
-      duration: EchoMotion.standard,
-      curve: EchoMotion.effects,
-      padding: EdgeInsets.only(bottom: keyboardInset),
+    return _KeyboardInsetPadding(
       child: ListenableBuilder(
         listenable: _session,
         builder: (context, _) {
@@ -701,6 +714,7 @@ class _ShareTabState extends State<ShareTab> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const _PageTitle(title: '分享'),
+              const SizedBox(height: EchoUiSpec.cardGap),
               EchoCard(
                 padding: const EdgeInsets.all(18),
                 child: Column(
@@ -1022,7 +1036,6 @@ class _MessagePanelState extends State<_MessagePanel> {
   @override
   Widget build(BuildContext context) {
     final colors = MiuixTheme.of(context).colors;
-    final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -1061,13 +1074,9 @@ class _MessagePanelState extends State<_MessagePanel> {
                       },
                     ),
             ),
-            AnimatedSlide(
-              duration: EchoMotion.standard,
-              curve: EchoMotion.effects,
-              offset: Offset(0, keyboardInset > 0 ? -0.05 : 0),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
-                child: Center(
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
+              child: Center(
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 480),
                     child: EchoGlassPanel(
@@ -1129,7 +1138,6 @@ class _MessagePanelState extends State<_MessagePanel> {
                   ),
                 ),
               ),
-            ),
           ],
         );
       },
