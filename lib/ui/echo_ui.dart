@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import '../network/share_message.dart';
@@ -7,7 +6,7 @@ import '../network/share_message.dart';
 /// HyperOS / MIUI 风格在 Flutter 层的统一规格。
 ///
 /// 这里只复刻规范中 Compose 专属机制的 Flutter 对应实现：卡片层级与阴影、玻璃表面、
-/// 气泡、动效曲线、触感反馈和列表稳定标识。模糊、描边、折射材质直接复用
+/// 气泡、动效曲线和列表稳定标识。模糊、描边、折射材质直接复用
 /// `flutter_miuix` 已提供的 `MiuixGlass*` / `MiuixCard`，不重复实现着色器。
 class EchoUiSpec {
   EchoUiSpec._();
@@ -17,6 +16,12 @@ class EchoUiSpec {
 
   /// 分组卡片内边距。
   static const EdgeInsets cardPadding = EdgeInsets.all(18);
+
+  /// 页面标题到下方标签栏 / 卡片的间距。
+  static const double sectionTitleGap = 16;
+
+  /// 相邻分组卡片之间的间距。
+  static const double cardGap = 16;
 
   /// 常规卡片圆角。
   static const double cardCornerRadius = 20;
@@ -37,21 +42,6 @@ class EchoMotion {
 
   /// 尺寸、位置、缩放等空间类动画。
   static const Curve spatialCurve = Curves.easeInOutCubic;
-}
-
-/// Compose `HapticFeedbackType` 在 Flutter 中的对应触感入口。
-class EchoHaptic {
-  EchoHaptic._();
-
-  static VoidCallback? tapGuard(VoidCallback? onPressed) {
-    if (onPressed == null) return null;
-    return () {
-      HapticFeedback.selectionClick();
-      onPressed();
-    };
-  }
-
-  static void longPress() => HapticFeedback.mediumImpact();
 }
 
 /// 规范分组卡片： squircle 圆角、浅色主题阴影、深色主题关闭阴影。
@@ -127,7 +117,7 @@ class EchoGlassPanel extends StatelessWidget {
   }
 }
 
-/// 统一按钮：接入规范触感反馈，并保留 Miuix 按钮样式。
+/// 统一按钮：保留 Miuix 按钮样式，不接入点按触感反馈。
 class EchoButton extends StatelessWidget {
   const EchoButton({
     super.key,
@@ -145,7 +135,7 @@ class EchoButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MiuixButton(
-      onPressed: EchoHaptic.tapGuard(onPressed),
+      onPressed: onPressed,
       colors: colors ??
           (primary ? MiuixButtonDefaults.buttonColorsPrimary(context) : null),
       child: child,
@@ -175,8 +165,7 @@ class EchoBubble extends StatelessWidget {
             colors.onSurfaceVariantSummary.withOpacity(0.08),
             colors.surface,
           );
-    final foreground = message.mine ? colors.onPrimary : colors.onSurface;
-
+    final foreground = message.mine ? colors.onPrimary : colors.onSurface;\n
     return Align(
       alignment: message.mine ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
