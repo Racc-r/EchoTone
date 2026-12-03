@@ -31,8 +31,11 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   Timer? _advertiseTimer;
   StreamSubscription<List<int>>? _socketSubscription;
 
+  static const int _maxMessages = 300;
+
   final List<LanEndpoint> peers = [];
   final List<ShareMessage> messages = [];
+  List<InternetAddress>? _cachedBroadcastAddresses;
   LanEndpoint? localEndpoint;
   String status = '尚未开启分享';
   Future<bool> Function(String remoteAddress, String? model)? confirmIncoming;
@@ -223,6 +226,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _reconnectDiscovery() async {
+    _cachedBroadcastAddresses = null;
     await startDiscovery(rebind: true);
   }
 
@@ -244,6 +248,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     _nativeQueue.clearPeers();
     localEndpoint = null;
     _currentPairingCode = null;
+    _cachedBroadcastAddresses = null;
     messages.clear();
     _clearReceiveBuffer();
     await _stopBackgroundService();
@@ -261,7 +266,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       type: 'text',
       text: trimmed,
     );
-    messages.add(message);
+    _appendMessage(message);
     notifyListeners();
 
     final payload = utf8.encode(
@@ -284,7 +289,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       fileSize: bytes.length,
       localPath: file.path,
     );
-    messages.add(message);
+    _appendMessage(message);
     notifyListeners();
 
     final header = utf8.encode(
@@ -336,13 +341,14 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
 
   void _onSocketData(List<int> data) {
     _buffer.add(data);
-    _drainBuffer();
-    notifyListeners();
+    final appended = _drainBuffer();
+    if (appended) notifyListeners();
   }
 
-  void _drainBuffer() {
+  bool _drainBuffer() {
     final bytes = _buffer.toBytes();
     var offset = 0;
+    var appended = false;
 
     while (offset < bytes.length) {
       if (_pendingHeader != null) {
@@ -388,7 +394,8 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
           type: 'text',
           text: header['text'] as String? ?? '',
         );
-        messages.add(message);
+        _appendMessage(message);
+        appended = true;
         _notifyReceivedMessage(message);
       } else if (header['type'] == 'file') {
         _pendingHeader = header;
@@ -400,6 +407,14 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       final leftover = bytes.sublist(offset);
       _buffer.clear();
       _buffer.add(leftover);
+    }
+    return appended;
+  }
+
+  void _appendMessage(ShareMessage message) {
+    messages.add(message);
+    if (messages.length > _maxMessages) {
+      messages.removeRange(0, messages.length - _maxMessages);
     }
   }
 
@@ -430,7 +445,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       fileSize: fileBytes.length,
       localPath: savedFile.path,
     );
-    messages.add(message);
+    _appendMessage(message);
     _notifyReceivedMessage(message);
     notifyListeners();
   }
@@ -466,6 +481,9 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<List<InternetAddress>> _broadcastAddresses() async {
+    final cached = _cachedBroadcastAddresses;
+    if (cached != null) return cached;
+
     final addresses = <InternetAddress>[];
     try {
       final interfaces = await NetworkInterface.list();
@@ -489,6 +507,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     if (addresses.isEmpty) {
       addresses.add(InternetAddress('255.255.255.255'));
     }
+    _cachedBroadcastAddresses = addresses;
     return addresses;
   }
 
@@ -540,6 +559,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     _datagram?.close();
     _sender?.close();
     _sender = null;
+    _cachedBroadcastAddresses = null;
     peers.clear();
     messages.clear();
     unawaited(_multicast.release());

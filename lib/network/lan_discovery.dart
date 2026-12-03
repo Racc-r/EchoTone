@@ -20,6 +20,7 @@ class LanDiscovery with WidgetsBindingObserver {
   ServerSocket? _server;
   RawDatagramSocket? _datagram;
   RawDatagramSocket? _sender;
+  List<InternetAddress>? _cachedBroadcastAddresses;
   Timer? _advertiseTimer;
   final StreamController<LanEndpoint> _found =
       StreamController<LanEndpoint>.broadcast();
@@ -140,6 +141,9 @@ class LanDiscovery with WidgetsBindingObserver {
   }
 
   Future<List<InternetAddress>> _broadcastAddresses() async {
+    final cached = _cachedBroadcastAddresses;
+    if (cached != null) return cached;
+
     final addresses = <InternetAddress>[];
     try {
       final interfaces = await NetworkInterface.list();
@@ -163,6 +167,7 @@ class LanDiscovery with WidgetsBindingObserver {
     if (addresses.isEmpty) {
       addresses.add(InternetAddress('255.255.255.255'));
     }
+    _cachedBroadcastAddresses = addresses;
     return addresses;
   }
 
@@ -181,6 +186,7 @@ class LanDiscovery with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && _server != null) {
+      _cachedBroadcastAddresses = null;
       unawaited(startDiscovery(rebind: true));
     }
   }
@@ -195,6 +201,7 @@ class LanDiscovery with WidgetsBindingObserver {
     _datagram = null;
     _sender?.close();
     _sender = null;
+    _cachedBroadcastAddresses = null;
     unawaited(_multicast.release());
     await _found.close();
   }

@@ -407,19 +407,19 @@ class _HomePageState extends State<HomePage> {
                     Padding(
                       padding: bottomBarPadding,
                       child: MiuixGlassNavigationBar(
-                        items: [
+                        items: const [
                           MiuixGlassNavigationItem(
-                            icon: const MiuixIcon(icon: Icons.touch_app_outlined),
+                            icon: MiuixIcon(icon: Icons.touch_app_outlined),
                             label: '控制',
                             contentDescription: '控制',
                           ),
                           MiuixGlassNavigationItem(
-                            icon: const MiuixIcon(icon: Icons.screen_share_outlined),
+                            icon: MiuixIcon(icon: Icons.screen_share_outlined),
                             label: '分享',
                             contentDescription: '分享',
                           ),
                           MiuixGlassNavigationItem(
-                            icon: const MiuixIcon(icon: Icons.person_outline),
+                            icon: MiuixIcon(icon: Icons.person_outline),
                             label: '我的',
                             contentDescription: '我的',
                           ),
@@ -861,26 +861,36 @@ class _PeerPanelState extends State<_PeerPanel> {
         .toList();
     final localEndpoint = widget.session.localEndpoint;
 
-    return ListView(
+    final hasLocal = localEndpoint != null;
+    final itemCount =
+        (hasLocal ? 1 : 0) + (peers.isEmpty ? 1 : peers.length);
+
+    return ListView.builder(
       padding: const EdgeInsets.all(16),
-      children: [
-        if (localEndpoint != null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: Row(
-              children: [
-                Expanded(
-                  child: MiuixText(
-                    '${localEndpoint.host}:${localEndpoint.port}（本机）',
-                    color: colors.onSurfaceVariantSummary,
-                    fontSize: 12,
+      itemCount: itemCount,
+      itemBuilder: (context, index) {
+        var localIndex = 0;
+        if (hasLocal) {
+          if (index == 0) {
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: MiuixText(
+                      '${localEndpoint.host}:${localEndpoint.port}（本机）',
+                      color: colors.onSurfaceVariantSummary,
+                      fontSize: 12,
+                    ),
                   ),
-                ),
-              ],
-            ),
-          ),
-        if (peers.isEmpty)
-          Padding(
+                ],
+              ),
+            );
+          }
+          localIndex = 1;
+        }
+        if (peers.isEmpty) {
+          return Padding(
             padding: const EdgeInsets.symmetric(vertical: 40),
             child: Center(
               child: MiuixText(
@@ -888,27 +898,28 @@ class _PeerPanelState extends State<_PeerPanel> {
                 color: colors.onSurfaceVariantSummary,
               ),
             ),
-          )
-        else
-          ...peers.map((peer) => Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: MiuixText(
-                        peer.model == null
-                            ? '${peer.host}:${peer.port}'
-                            : '${peer.host}:${peer.port}（${peer.model}）',
-                      ),
-                    ),
-                    MiuixTextButton(
-                      '连接',
-                      onPressed: () => _connect(peer),
-                    ),
-                  ],
+          );
+        }
+        final peer = peers[index - localIndex];
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: MiuixText(
+                  peer.model == null
+                      ? '${peer.host}:${peer.port}'
+                      : '${peer.host}:${peer.port}（${peer.model}）',
                 ),
-              )),
-      ],
+              ),
+              MiuixTextButton(
+                '连接',
+                onPressed: () => _connect(peer),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
@@ -1168,14 +1179,14 @@ class _ShareWorkspacePageState extends State<_ShareWorkspacePage> {
                   padding: bottomBarPadding,
                   child: MiuixGlassNavigationBar(
                     height: 54,
-                    items: [
+                    items: const [
                       MiuixGlassNavigationItem(
-                        icon: const MiuixIcon(icon: Icons.devices_outlined),
+                        icon: MiuixIcon(icon: Icons.devices_outlined),
                         label: '设备',
                         contentDescription: '设备',
                       ),
                       MiuixGlassNavigationItem(
-                        icon: const MiuixIcon(icon: Icons.chat_bubble_outline),
+                        icon: MiuixIcon(icon: Icons.chat_bubble_outline),
                         label: '消息',
                         contentDescription: '消息',
                       ),
@@ -1621,15 +1632,10 @@ class ProfileTab extends StatefulWidget {
 
 class _ProfileTabState extends State<ProfileTab> {
   final ScrollController _scrollController = ScrollController();
-  final TextEditingController _usernameController = TextEditingController();
-  final TextEditingController _passwordController = TextEditingController();
-  bool _obscurePassword = true;
 
   @override
   void dispose() {
     _scrollController.dispose();
-    _usernameController.dispose();
-    _passwordController.dispose();
     super.dispose();
   }
 
@@ -1659,43 +1665,25 @@ class _ProfileTabState extends State<ProfileTab> {
                 ],
               ),
               const SizedBox(height: 16),
-              MiuixTextField(
-                controller: _usernameController,
+              const MiuixTextField(
                 enabled: false,
                 keyboardType: TextInputType.name,
                 label: '用户名（暂不支持）',
-                leadingIcon: const Padding(
+                leadingIcon: Padding(
                   padding: EdgeInsets.only(left: 12, right: 10),
                   child: MiuixIcon(icon: Icons.account_circle_outlined),
                 ),
                 singleLine: true,
               ),
               const SizedBox(height: 16),
-              MiuixTextField(
-                controller: _passwordController,
+              const MiuixTextField(
                 enabled: false,
-                obscureText: _obscurePassword,
+                obscureText: true,
                 keyboardType: TextInputType.visiblePassword,
                 label: '密码（暂不支持）',
-                leadingIcon: const Padding(
+                leadingIcon: Padding(
                   padding: EdgeInsets.only(left: 12, right: 10),
                   child: MiuixIcon(icon: Icons.lock_outline),
-                ),
-                trailingIcon: Semantics(
-                  label: _obscurePassword ? '显示密码' : '隐藏密码',
-                  button: true,
-                  child: MiuixIconButton(
-                    minWidth: AdaptiveLayout.minTouchTarget,
-                    minHeight: AdaptiveLayout.minTouchTarget,
-                    onPressed: () => setState(
-                      () => _obscurePassword = !_obscurePassword,
-                    ),
-                    child: MiuixIcon(
-                      icon: _obscurePassword
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
-                    ),
-                  ),
                 ),
                 singleLine: true,
               ),
