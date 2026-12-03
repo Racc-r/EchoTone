@@ -1,0 +1,64 @@
+import 'dart:io';
+
+class LanEndpoint {
+  final String host;
+  final int port;
+  final String? deviceName;
+  final String? pairingCode;
+  final String? model;
+  final String? deviceId;
+  final String? androidId;
+  final String? imei;
+  final bool isLocal;
+  Socket? _socket;
+
+  LanEndpoint({
+    required this.host,
+    required this.port,
+    this.deviceName,
+    this.pairingCode,
+    this.model,
+    this.deviceId,
+    this.androidId,
+    this.imei,
+    this.isLocal = false,
+  });
+
+  bool get isValid => host.isNotEmpty && port > 0 && port < 65536;
+
+  Future<void> connect() async {
+    if (!isValid) throw StateError('局域网端点地址不合法');
+    _socket = await Socket.connect(host, port);
+  }
+
+  Socket? get socket => _socket;
+
+  Future<void> close() async {
+    await _socket?.close();
+    _socket = null;
+  }
+
+  Map<String, dynamic> toMap() => {
+        'host': host,
+        'port': port,
+        'deviceName': deviceName,
+        'pairingCode': pairingCode,
+        'model': model,
+        'deviceId': deviceId,
+        'androidId': androidId,
+        'imei': imei,
+        'isLocal': isLocal,
+      };
+
+  factory LanEndpoint.fromMap(Map<String, dynamic> map) => LanEndpoint(
+        host: map['host'] as String? ?? '',
+        port: (map['port'] as num? ?? 0).toInt(),
+        deviceName: map['deviceName'] as String?,
+        pairingCode: map['pairingCode'] as String?,
+        model: map['model'] as String?,
+        deviceId: map['deviceId'] as String?,
+        androidId: map['androidId'] as String?,
+        imei: map['imei'] as String?,
+        isLocal: false,
+      );
+}
