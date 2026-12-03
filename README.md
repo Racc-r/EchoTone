@@ -2,7 +2,7 @@
 
 ## 版本
 - Release：versionName `ALPHA-0.0.2.3-261203.0.1`，versionCode `23`
-- Debug：versionName `BETA-0.1.0.0-7.0.1`，versionCode `7`
+- Debug：versionName `BETA-0.1.0.0-8.0.1`，versionCode `8`
 - UI：按 `flutter_miuix` / Miuix Skill 的 HyperOS 风格组件组织；本地 Skill 指南位于 `.claude/skills/flutter-miuix/`。
 
 ## 技术栈
@@ -31,7 +31,7 @@
 - Flutter 3.50.1 stable、Dart 3.14.0、Rust 1.100.1 已在本环境安装验证；Rust Android cdylib 已随 APK 打包到 arm64-v8a 与 armeabi-v7a。
 - 0.0.1.7 起使用 release 构建；APK 使用独立 `android/app/release.jks` 签名。
 - Release 构建配置：applicationId `com.qikexing.echotone`；versionCode `23`；versionName `ALPHA-0.0.2.3-261203.0.1`；minSdk 24；targetSdk 35；ABI `arm64-v8a`、`armeabi-v7a`。
-- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `7`；versionName `BETA-0.1.0.0-7.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
+- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `8`；versionName `BETA-0.1.0.0-8.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
 
 ## 小米澎湃OS 适配（对照开放平台官方标准实现）
 - 官方入口：https://dev.mi.com/xiaomihyperos/app-develop ；文档中心：https://dev.mi.com/xiaomihyperos/documentation
