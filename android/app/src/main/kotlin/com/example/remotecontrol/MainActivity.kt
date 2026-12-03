@@ -194,12 +194,13 @@ class MainActivity : FlutterActivity() {
         }
 
         val notification = Notification.Builder(this, MESSAGE_CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_echotone)
             .setContentTitle("来自 $safePeer 的分享消息")
             .setContentText(safePreview)
             .setStyle(Notification.BigTextStyle().bigText(safePreview))
             .setAutoCancel(true)
             .setCategory(Notification.CATEGORY_MESSAGE)
+            .setPriority(Notification.PRIORITY_DEFAULT)
             .setContentIntent(contentIntent)
             .build()
 
