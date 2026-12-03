@@ -14,6 +14,7 @@ import '../core/native_frame_queue.dart';
 import '../core/notification_controller.dart';
 import '../core/remote_service_controller.dart';
 import '../core/wifi_multicast_controller.dart';
+import '../remote/screen_frame.dart';
 import 'lan_endpoint.dart';
 import 'share_message.dart';
 
@@ -37,6 +38,11 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
 
   final List<LanEndpoint> peers = [];
   final List<ShareMessage> messages = [];
+  final List<ScreenFrame> screenFrames = [];
+  final ScreenFramePacketizer _framePacketizer = ScreenFramePacketizer();
+  final ScreenFrameReassembler _frameReassembler = ScreenFrameReassembler();
+  Map<String, dynamic>? _pendingFrameHeader;
+  final BytesBuilder _pendingFramePayload = BytesBuilder();
   List<InternetAddress>? _cachedBroadcastAddresses;
   LanEndpoint? localEndpoint;
   String status = '尚未开启分享';
@@ -266,6 +272,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     _currentPairingCode = null;
     _cachedBroadcastAddresses = null;
     messages.clear();
+    screenFrames.clear();
     _clearReceiveBuffer();
     await _stopBackgroundService();
     status = '尚未开启分享';
@@ -326,6 +333,16 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       _replaceMessage(message.id, message.copyWith(progress: progress));
       notifyListeners();
     }
+  }
+
+  /// 发送一屏编码码流。分片头使用 JSON，分片载荷沿用文件帧的原始二进制格式。
+  Future<void> sendScreenFrame(ScreenFrame frame) async {
+    if (!isConnected || !_authenticated) return;
+    for (final packet in _framePacketizer.split(frame)) {
+      _socket?.add(utf8.encode('${jsonEncode(packet.toHeader())}\n'));
+      _socket?.add(packet.payload);
+    }
+    await _socket?.flush();
   }
 
   void _onIncomingSocket(Socket socket) async {
@@ -412,6 +429,24 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     var progressUpdated = false;
 
     while (offset < bytes.length) {
+      if (_pendingFrameHeader != null) {
+        final frameTotal =
+            (_pendingFrameHeader!['payloadSize'] as num? ?? 0).toInt();
+        final frameRemaining = frameTotal - _pendingFramePayload.length;
+        if (frameRemaining <= 0) {
+          if (_finishPendingFrame()) appended = true;
+          continue;
+        }
+        final frameTake = math.min(frameRemaining, bytes.length - offset);
+        _pendingFramePayload.add(bytes.sublist(offset, offset + frameTake));
+        offset += frameTake;
+        progressUpdated = true;
+        if (_pendingFramePayload.length >= frameTotal) {
+          if (_finishPendingFrame()) appended = true;
+        }
+        continue;
+      }
+
       if (_pendingHeader != null) {
         final total = _pendingHeader!['size'] as int? ?? 0;
         final remaining = total - _pendingFile.length;
@@ -484,6 +519,21 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
         );
         _appendMessage(placeholder);
         appended = true;
+      } else if (header['type'] == 'frame') {
+        final payloadSize = (header['payloadSize'] as num? ?? 0).toInt();
+        if (payloadSize == 0) {
+          if (_finishFramePacket(header, Uint8List(0))) appended = true;
+          continue;
+        }
+        _pendingFrameHeader = header;
+        _pendingFramePayload.clear();
+        final frameTake = math.min(payloadSize, bytes.length - offset);
+        _pendingFramePayload.add(bytes.sublist(offset, offset + frameTake));
+        offset += frameTake;
+        progressUpdated = true;
+        if (_pendingFramePayload.length >= payloadSize) {
+          if (_finishPendingFrame()) appended = true;
+        }
       }
     }
 
@@ -620,6 +670,37 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  bool _finishPendingFrame() {
+    final header = _pendingFrameHeader;
+    final payload = _pendingFramePayload.toBytes();
+    _pendingFrameHeader = null;
+    _pendingFramePayload.clear();
+    return _finishFramePacket(header, payload);
+  }
+
+  bool _finishFramePacket(
+      Map<String, dynamic>? header, Uint8List payload) {
+    if (header == null) return false;
+    final packet = ScreenFramePacket(
+      sequence: (header['sequence'] as num? ?? 0).toInt(),
+      partIndex: (header['partIndex'] as num? ?? 0).toInt(),
+      partCount: (header['partCount'] as num? ?? 1).toInt(),
+      width: (header['width'] as num? ?? 0).toInt(),
+      height: (header['height'] as num? ?? 0).toInt(),
+      codec: codecFromWire(header['codec'] as String?),
+      payload: payload,
+    );
+    final frame = _frameReassembler.add(packet);
+    if (frame != null) {
+      screenFrames.add(frame);
+      if (screenFrames.length > 120) {
+        screenFrames.removeRange(0, screenFrames.length - 120);
+      }
+      return true;
+    }
+    return false;
+  }
+
   Future<void> _finishPendingFile() async {
     final header = _pendingHeader;
     final fileBytes = _pendingFile.toBytes();
@@ -716,6 +797,9 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     _pendingHeader = null;
     _pendingFile.clear();
     _pendingMessageId = null;
+    _pendingFrameHeader = null;
+    _pendingFramePayload.clear();
+    _frameReassembler.reset();
   }
 
   Future<void> _broadcastEndpoint(LanEndpoint endpoint) async {

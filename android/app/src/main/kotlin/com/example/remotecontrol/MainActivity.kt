@@ -26,6 +26,7 @@ class MainActivity : FlutterActivity() {
         const val DEVICE_CHANNEL = "com.example.remotecontrol/device_info"
         const val NOTIFICATION_CHANNEL = "com.example.remotecontrol/notification"
         const val WIFI_CHANNEL = "com.example.remotecontrol/wifi_multicast"
+        const val SCREEN_MEDIA_CHANNEL = "com.example.remotecontrol/screen_media"
         const val MESSAGE_CHANNEL_ID = "echotone_share_messages"
         const val MESSAGE_NOTIFICATION_ID_BASE = 2002
         const val OPEN_SHARE_EXTRA = "open_share"
@@ -34,6 +35,7 @@ class MainActivity : FlutterActivity() {
 
     private var messageNotificationId = 0
     private var multicastLock: WifiManager.MulticastLock? = null
+    private val screenMediaCodec = ScreenMediaCodecController(this)
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
@@ -126,6 +128,29 @@ class MainActivity : FlutterActivity() {
                 }
                 "initialOpenShare" -> {
                     result.success(intent?.getBooleanExtra(OPEN_SHARE_EXTRA, false) == true)
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        MethodChannel(engine.dartExecutor.binaryMessenger, SCREEN_MEDIA_CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "startCapture" -> {
+                    val width = call.argument<Int>("width") ?: 1280
+                    val height = call.argument<Int>("height") ?: 720
+                    val fps = call.argument<Int>("fps") ?: 30
+                    val bitrate = call.argument<Int>("bitrate") ?: 4_000_000
+                    screenMediaCodec.prepareEncoder(width, height, fps, bitrate)
+                    result.success(true)
+                }
+                "stopCapture" -> {
+                    screenMediaCodec.stopEncoder()
+                    result.success(true)
+                }
+                "prepareDecoder" -> result.success(true)
+                "releaseDecoder" -> {
+                    screenMediaCodec.releaseDecoder()
+                    result.success(true)
                 }
                 else -> result.notImplemented()
             }

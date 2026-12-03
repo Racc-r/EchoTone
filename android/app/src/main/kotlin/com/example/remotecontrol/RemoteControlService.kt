@@ -11,8 +11,8 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 
-/// 前台服务骨架：承载屏幕采集、帧缓冲与后台连接保活。
-/// 真实 MediaProjection、编码与网络收发在后续版本接入；当前维持服务生命周期与状态通知。
+/// 前台服务骨架：承载屏幕采集、MediaCodec 帧缓冲与后台连接保活。
+/// MediaProjection 授权桥接、编码码流 Socket 发送与解码纹理渲染在后续版本接入；当前维持服务生命周期与状态通知。
 class RemoteControlService : Service() {
     private var wifiLock: WifiManager.WifiLock? = null
 
