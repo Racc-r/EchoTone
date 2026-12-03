@@ -173,10 +173,10 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "requestProjection" -> {
                         pendingProjectionResult = result
-                        startActivityForResult(
-                            projectionManager.createScreenCaptureIntent(),
-                            PROJECTION_REQUEST_CODE,
-                        )
+        startActivityForResult(
+            projectionManager.createScreenCaptureIntent(),
+            PROJECTION_REQUEST_CODE,
+        )
                     }
                     "startCapture" -> try {
                         val width = call.argument<Int>("width") ?: 1280
@@ -190,9 +190,11 @@ class MainActivity : FlutterActivity() {
                     } catch (error: Exception) {
                         result.error("SCREEN_CAPTURE_FAILED", error.message, null)
                     }
-                    "stopCapture" -> {
+                    "stopCapture" -> try {
                         screenMediaCodec.stopEncoder()
                         result.success(true)
+                    } catch (error: Exception) {
+                        result.error("SCREEN_CAPTURE_STOP_FAILED", error.message, null)
                     }
                     "createDecoderTexture" -> try {
                         val entry = decoderTextureEntry
@@ -211,14 +213,18 @@ class MainActivity : FlutterActivity() {
                     } catch (error: Exception) {
                         result.error("DECODER_PREPARE_FAILED", error.message, null)
                     }
-                    "decodeFrame" -> {
+                    "decodeFrame" -> try {
                         val payload = call.argument<String>("payload").orEmpty()
                         screenMediaCodec.decodeFrame(Base64.decode(payload, Base64.NO_WRAP))
                         result.success(true)
+                    } catch (error: Exception) {
+                        result.error("DECODE_FRAME_FAILED", error.message, null)
                     }
-                    "releaseDecoder" -> {
+                    "releaseDecoder" -> try {
                         screenMediaCodec.releaseDecoder()
                         result.success(true)
+                    } catch (error: Exception) {
+                        result.error("DECODER_RELEASE_FAILED", error.message, null)
                     }
                     else -> result.notImplemented()
                 }
