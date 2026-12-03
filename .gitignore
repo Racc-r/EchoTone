@@ -53,5 +53,8 @@ android/.gradle/
 rust/target/
 android/build/
 
+# Built APKs stay local unless explicitly requested for upload.
+/artifacts/apks/
+
 # Widget Preview related
 .widget_preview/
