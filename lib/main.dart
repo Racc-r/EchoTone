@@ -1626,6 +1626,7 @@ class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
                                 ? '我知道了'
                                 : '请继续阅读至底部';
                     return EchoButton(
+                      hapticFeedback: false,
                       onPressed: _canConfirm ? _confirm : null,
                       colors: MiuixButtonDefaults.buttonColorsPrimary(context),
                       child: Row(
