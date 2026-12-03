@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import '../network/share_message.dart';
@@ -42,6 +43,21 @@ class EchoMotion {
 
   /// 尺寸、位置、缩放等空间类动画。
   static const Curve spatialCurve = Curves.easeInOutCubic;
+}
+
+/// Compose `HapticFeedbackType` 在 Flutter 中的对应触感入口。
+class EchoHaptic {
+  EchoHaptic._();
+
+  static VoidCallback? tapGuard(VoidCallback? onPressed) {
+    if (onPressed == null) return null;
+    return () {
+      HapticFeedback.selectionClick();
+      onPressed();
+    };
+  }
+
+  static void longPress() => HapticFeedback.mediumImpact();
 }
 
 /// 规范分组卡片： squircle 圆角、浅色主题阴影、深色主题关闭阴影。
@@ -117,25 +133,27 @@ class EchoGlassPanel extends StatelessWidget {
   }
 }
 
-/// 统一按钮：保留 Miuix 按钮样式，不接入点按触感反馈。
+/// 统一按钮：默认保留规范点按触感；需要时可为单个按钮关闭触感。
 class EchoButton extends StatelessWidget {
   const EchoButton({
     super.key,
     this.onPressed,
     this.primary = false,
     this.colors,
+    this.hapticFeedback = true,
     required this.child,
   });
 
   final VoidCallback? onPressed;
   final bool primary;
   final MiuixButtonColors? colors;
+  final bool hapticFeedback;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     return MiuixButton(
-      onPressed: onPressed,
+      onPressed: hapticFeedback ? EchoHaptic.tapGuard(onPressed) : onPressed,
       colors: colors ??
           (primary ? MiuixButtonDefaults.buttonColorsPrimary(context) : null),
       child: child,
@@ -165,7 +183,8 @@ class EchoBubble extends StatelessWidget {
             colors.onSurfaceVariantSummary.withOpacity(0.08),
             colors.surface,
           );
-    final foreground = message.mine ? colors.onPrimary : colors.onSurface;\n
+    final foreground = message.mine ? colors.onPrimary : colors.onSurface;
+
     return Align(
       alignment: message.mine ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
