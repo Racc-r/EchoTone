@@ -1,0 +1,37 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:remote_control_app/pair/pair_controller.dart';
+
+void main() {
+  test('未连接时再次生成受 15 分钟冷却约束', () {
+    final pair = PairController();
+    expect(pair.startHost().ok, isTrue);
+    expect(pair.startHost().ok, isFalse);
+  });
+
+  test('连接结束导致失效后，再次生成冷却为 2 分钟', () {
+    var now = DateTime(2026, 12, 3, 12, 0);
+    final pair = PairController(clock: () => now);
+    expect(pair.startHost().ok, isTrue);
+
+    pair.markConnectionClosed();
+    expect(pair.codeExpired, isTrue);
+    expect(pair.activeCode, isNull);
+    expect(pair.startHost().ok, isFalse);
+    expect(pair.refreshLockDescription, '2 分钟内');
+
+    now = now.add(const Duration(minutes: 2, seconds: 1));
+    expect(pair.isRefreshLocked, isFalse);
+    expect(pair.refreshLockDescription, '已可重新生成');
+    expect(pair.startHost().ok, isTrue);
+  });
+
+  test('本机失效状态不会导致对端验证码被误判过期', () {
+    final pair = PairController();
+    pair.startHost();
+    pair.markConnectionClosed();
+
+    pair.acceptPeerCode('123456');
+    expect(pair.verifyCode('123456'), PairVerdict.ok);
+    expect(pair.verifyCode('654321'), PairVerdict.mismatch);
+  });
+}
