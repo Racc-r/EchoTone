@@ -393,7 +393,8 @@ class _HomePageState extends State<HomePage> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Padding(
-                      padding: EdgeInsets.fromLTRB(horizontalPadding, 0, horizontalPadding, 6),
+                      padding: EdgeInsets.fromLTRB(
+                          horizontalPadding, 0, horizontalPadding, 6),
                       child: Align(
                         alignment: Alignment.centerLeft,
                         child: MiuixText(
@@ -425,17 +426,21 @@ class _HomePageState extends State<HomePage> {
                           ),
                         ],
                         selectedIndex: _bottomIndex,
-                        onSelect: (index) => setState(() => _bottomIndex = index),
+                        onSelect: (index) =>
+                            setState(() => _bottomIndex = index),
                       ),
                     ),
                   ],
                 ),
           content: (padding) {
             Widget buildBody(BoxConstraints bodyConstraints) {
-              final bodyPadding = AdaptiveLayout.horizontalPadding(bodyConstraints);
-              final bodyMaxWidth = AdaptiveLayout.contentMaxWidth(bodyConstraints);
+              final bodyPadding =
+                  AdaptiveLayout.horizontalPadding(bodyConstraints);
+              final bodyMaxWidth =
+                  AdaptiveLayout.contentMaxWidth(bodyConstraints);
               final effectivePadding = keyboardInset > 0
-                  ? EdgeInsets.fromLTRB(padding.left, padding.top, padding.right, 0)
+                  ? EdgeInsets.fromLTRB(
+                      padding.left, padding.top, padding.right, 0)
                   : padding;
               return SafeArea(
                 top: false,
@@ -446,7 +451,8 @@ class _HomePageState extends State<HomePage> {
                   type: MaterialType.transparency,
                   child: Padding(
                     padding: effectivePadding +
-                        EdgeInsets.fromLTRB(bodyPadding, 0, bodyPadding, keyboardInset > 0 ? 0 : 32),
+                        EdgeInsets.fromLTRB(bodyPadding, 0, bodyPadding,
+                            keyboardInset > 0 ? 0 : 32),
                     child: Align(
                       alignment: Alignment.topCenter,
                       child: SizedBox(
@@ -463,7 +469,8 @@ class _HomePageState extends State<HomePage> {
                                 status: _status,
                                 codeController: _codeController,
                                 onConnect: _connectRemote,
-                                onOpenSettings: _permissions.openSettingsIfNeeded,
+                                onOpenSettings:
+                                    _permissions.openSettingsIfNeeded,
                               ),
                               host: HostTab(
                                 permissionsReady: _discoveryReady,
@@ -515,7 +522,8 @@ class _HomePageState extends State<HomePage> {
                 ),
                 Expanded(
                   child: LayoutBuilder(
-                    builder: (context, innerConstraints) => buildBody(innerConstraints),
+                    builder: (context, innerConstraints) =>
+                        buildBody(innerConstraints),
                   ),
                 ),
               ],
@@ -761,7 +769,6 @@ class _ShareTabState extends State<ShareTab> {
   }
 }
 
-
 class _PeerPanel extends StatefulWidget {
   final ShareSession session;
 
@@ -862,8 +869,7 @@ class _PeerPanelState extends State<_PeerPanel> {
     final localEndpoint = widget.session.localEndpoint;
 
     final hasLocal = localEndpoint != null;
-    final itemCount =
-        (hasLocal ? 1 : 0) + (peers.isEmpty ? 1 : peers.length);
+    final itemCount = (hasLocal ? 1 : 0) + (peers.isEmpty ? 1 : peers.length);
 
     return ListView.builder(
       padding: const EdgeInsets.all(16),
@@ -923,7 +929,6 @@ class _PeerPanelState extends State<_PeerPanel> {
     );
   }
 }
-
 
 class _MessagePanel extends StatefulWidget {
   final ShareSession session;
@@ -1000,104 +1005,106 @@ class _MessagePanelState extends State<_MessagePanel> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-        Expanded(
-          child: widget.session.messages.isEmpty
-              ? Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: Center(
-                    child: MiuixText(
-                      '连接同一Wi-Fi下的设备后，可在此收发消息与文件。',
-                      color: colors.onSurfaceVariantSummary,
-                      fontSize: emptyHintFontSize,
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                )
-              : ListView.separated(
-                  controller: _scrollController,
-                  padding: const EdgeInsets.all(16),
-                  itemCount: widget.session.messages.length,
-                  separatorBuilder: (context, index) =>
-                      const SizedBox(height: 10),
-                  itemBuilder: (context, index) {
-                    final message = widget.session.messages[index];
-                    return _ShareBubble(
-                      message: message,
-                      sizeLabel: _formatSize(message.fileSize),
-                      maxBubbleWidth: bubbleMaxWidth,
-                    );
-                  },
-                ),
-        ),
-        AnimatedSlide(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOut,
-          offset: Offset(0, keyboardInset > 0 ? -0.05 : 0),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 480),
-                child: MiuixCard(
-                  insideMargin:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _inputController,
-                      style: TextStyle(
-                        color: colors.onBackground,
-                        fontSize: 17,
-                        height: 1.2,
-                      ),
-                      decoration: InputDecoration(
-                        hintText: '输入消息…',
-                        hintStyle: TextStyle(
+            Expanded(
+              child: widget.session.messages.isEmpty
+                  ? Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: Center(
+                        child: MiuixText(
+                          '连接同一Wi-Fi下的设备后，可在此收发消息与文件。',
                           color: colors.onSurfaceVariantSummary,
-                          fontSize: 17,
-                          height: 1.2,
+                          fontSize: emptyHintFontSize,
+                          textAlign: TextAlign.center,
                         ),
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        disabledBorder: InputBorder.none,
-                        isDense: true,
-                        contentPadding: EdgeInsets.zero,
                       ),
-                      minLines: 1,
-                      maxLines: 1,
-                      textInputAction: TextInputAction.send,
-                      onSubmitted: (_) => _sendMessage(),
+                    )
+                  : ListView.separated(
+                      controller: _scrollController,
+                      padding: const EdgeInsets.all(16),
+                      itemCount: widget.session.messages.length,
+                      separatorBuilder: (context, index) =>
+                          const SizedBox(height: 10),
+                      itemBuilder: (context, index) {
+                        final message = widget.session.messages[index];
+                        return _ShareBubble(
+                          message: message,
+                          sizeLabel: _formatSize(message.fileSize),
+                          maxBubbleWidth: bubbleMaxWidth,
+                        );
+                      },
+                    ),
+            ),
+            AnimatedSlide(
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOut,
+              offset: Offset(0, keyboardInset > 0 ? -0.05 : 0),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 480),
+                    child: MiuixCard(
+                      insideMargin: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _inputController,
+                              style: TextStyle(
+                                color: colors.onBackground,
+                                fontSize: 17,
+                                height: 1.2,
+                              ),
+                              decoration: InputDecoration(
+                                hintText: '输入消息…',
+                                hintStyle: TextStyle(
+                                  color: colors.onSurfaceVariantSummary,
+                                  fontSize: 17,
+                                  height: 1.2,
+                                ),
+                                border: InputBorder.none,
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
+                                disabledBorder: InputBorder.none,
+                                isDense: true,
+                                contentPadding: EdgeInsets.zero,
+                              ),
+                              minLines: 1,
+                              maxLines: 1,
+                              textInputAction: TextInputAction.send,
+                              onSubmitted: (_) => _sendMessage(),
+                            ),
+                          ),
+                          Semantics(
+                            label: '选择要发送的文件',
+                            button: true,
+                            child: MiuixIconButton(
+                              minWidth: AdaptiveLayout.minTouchTarget,
+                              minHeight: AdaptiveLayout.minTouchTarget,
+                              onPressed: _pickAndSendFile,
+                              child: const MiuixIcon(icon: Icons.attach_file),
+                            ),
+                          ),
+                          Semantics(
+                            label: '发送消息',
+                            button: true,
+                            child: MiuixIconButton(
+                              minWidth: AdaptiveLayout.minTouchTarget,
+                              minHeight: AdaptiveLayout.minTouchTarget,
+                              onPressed: widget.session.isConnected
+                                  ? _sendMessage
+                                  : null,
+                              child: const MiuixIcon(icon: Icons.send),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                  Semantics(
-                    label: '选择要发送的文件',
-                    button: true,
-                    child: MiuixIconButton(
-                      minWidth: AdaptiveLayout.minTouchTarget,
-                      minHeight: AdaptiveLayout.minTouchTarget,
-                      onPressed: _pickAndSendFile,
-                      child: const MiuixIcon(icon: Icons.attach_file),
-                    ),
-                  ),
-                  Semantics(
-                    label: '发送消息',
-                    button: true,
-                    child: MiuixIconButton(
-                      minWidth: AdaptiveLayout.minTouchTarget,
-                      minHeight: AdaptiveLayout.minTouchTarget,
-                      onPressed: widget.session.isConnected ? _sendMessage : null,
-                      child: const MiuixIcon(icon: Icons.send),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
-            ),
-            ),
-          ),
-        ),
           ],
         );
       },
@@ -1159,14 +1166,16 @@ class _ShareWorkspacePageState extends State<_ShareWorkspacePage> {
                           MiuixNavigationRailItem(
                             selected: _sectionIndex == 1,
                             onPressed: () => setState(() => _sectionIndex = 1),
-                            icon: const MiuixIcon(icon: Icons.chat_bubble_outline),
+                            icon: const MiuixIcon(
+                                icon: Icons.chat_bubble_outline),
                             label: '消息',
                           ),
                         ],
                       ),
                       Expanded(
                         child: LayoutBuilder(
-                          builder: (context, innerConstraints) => buildBody(innerConstraints),
+                          builder: (context, innerConstraints) =>
+                              buildBody(innerConstraints),
                         ),
                       ),
                     ],
@@ -1523,9 +1532,8 @@ class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
     }
   }
 
-  bool get _canConfirm => widget.enforceReading
-      ? _reachedBottom && _remainingSeconds == 0
-      : true;
+  bool get _canConfirm =>
+      widget.enforceReading ? _reachedBottom && _remainingSeconds == 0 : true;
 
   Future<void> _confirm() async {
     if (!_canConfirm) return;
@@ -1543,68 +1551,69 @@ class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
         insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: 420,
-          maxHeight: size.height * 0.72,
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  MiuixIcon(icon: Icons.campaign_outlined, tint: colors.primary),
-                  const SizedBox(width: 10),
-                  const Expanded(
-                    child: MiuixText(
-                      '更新公告',
-                      fontSize: 18,
-                      fontWeight: FontWeight.w600,
+          constraints: BoxConstraints(
+            maxWidth: 420,
+            maxHeight: size.height * 0.72,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    MiuixIcon(
+                        icon: Icons.campaign_outlined, tint: colors.primary),
+                    const SizedBox(width: 10),
+                    const Expanded(
+                      child: MiuixText(
+                        '更新公告',
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Flexible(
-                child: Scrollbar(
-                  controller: _scrollController,
-                  thumbVisibility: true,
-                  child: SingleChildScrollView(
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Flexible(
+                  child: Scrollbar(
                     controller: _scrollController,
-                    child: MiuixText(
-                      UpdateAnnouncementDialog.announcementBody,
-                      color: colors.onSurfaceVariantSummary,
+                    thumbVisibility: true,
+                    child: SingleChildScrollView(
+                      controller: _scrollController,
+                      child: MiuixText(
+                        UpdateAnnouncementDialog.announcementBody,
+                        color: colors.onSurfaceVariantSummary,
+                      ),
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 16),
-              Builder(
-                builder: (context) {
-                  final buttonLabel = !widget.enforceReading
-                      ? '我知道了'
-                      : _remainingSeconds > 0
-                          ? '请阅读 $_remainingSeconds 秒'
-                          : _reachedBottom
-                              ? '我知道了'
-                              : '请继续阅读至底部';
-                  return MiuixButton(
-                    onPressed: _canConfirm ? _confirm : null,
-                    colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        MiuixText(buttonLabel),
-                      ],
-                    ),
-                  );
-                },
-              ),
-            ],
+                const SizedBox(height: 16),
+                Builder(
+                  builder: (context) {
+                    final buttonLabel = !widget.enforceReading
+                        ? '我知道了'
+                        : _remainingSeconds > 0
+                            ? '请阅读 $_remainingSeconds 秒'
+                            : _reachedBottom
+                                ? '我知道了'
+                                : '请继续阅读至底部';
+                    return MiuixButton(
+                      onPressed: _canConfirm ? _confirm : null,
+                      colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          MiuixText(buttonLabel),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
           ),
-        ),
         ),
       ),
     );
@@ -1618,8 +1627,7 @@ Future<void> showUpdateAnnouncement(
   return showDialog<void>(
     context: context,
     barrierDismissible: false,
-    builder: (_) =>
-        UpdateAnnouncementDialog(enforceReading: enforceReading),
+    builder: (_) => UpdateAnnouncementDialog(enforceReading: enforceReading),
   );
 }
 
@@ -1643,141 +1651,155 @@ class _ProfileTabState extends State<ProfileTab> {
   Widget build(BuildContext context) {
     final miuixTheme = MiuixTheme.of(context);
     final colors = miuixTheme.colors;
-    return ListView(
-      controller: _scrollController,
-      padding: const EdgeInsets.fromLTRB(0, 16, 0, 16),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const _PageTitle(title: '我的'),
-        const SizedBox(height: 16),
-            MiuixCard(
-          insideMargin: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        Expanded(
+          child: ListView(
+            controller: _scrollController,
+            padding: EdgeInsets.zero,
             children: [
-              Row(
-                children: [
-                  MiuixIcon(icon: Icons.person, tint: colors.primary),
-                  const SizedBox(width: 10),
-                  const Expanded(child: MiuixText('账号登录')),
-                  const SizedBox(width: 8),
-                  MiuixText('暂不支持',
-                      color: colors.onSurfaceVariantSummary, fontSize: 12),
-                ],
-              ),
               const SizedBox(height: 16),
-              const MiuixTextField(
-                enabled: false,
-                keyboardType: TextInputType.name,
-                label: '用户名（暂不支持）',
-                leadingIcon: Padding(
-                  padding: EdgeInsets.only(left: 12, right: 10),
-                  child: MiuixIcon(icon: Icons.account_circle_outlined),
-                ),
-                singleLine: true,
-              ),
-              const SizedBox(height: 16),
-              const MiuixTextField(
-                enabled: false,
-                obscureText: true,
-                keyboardType: TextInputType.visiblePassword,
-                label: '密码（暂不支持）',
-                leadingIcon: Padding(
-                  padding: EdgeInsets.only(left: 12, right: 10),
-                  child: MiuixIcon(icon: Icons.lock_outline),
-                ),
-                singleLine: true,
-              ),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                child: MiuixButton(
-                  onPressed: null,
-                  colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      MiuixIcon(icon: Icons.login, size: 20),
-                      SizedBox(width: 8),
-                      MiuixText('登录（暂不支持）'),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        MiuixCard(
-          insideMargin: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  MiuixIcon(icon: Icons.bug_report, tint: colors.primary),
-                  const SizedBox(width: 10),
-                  const Expanded(child: MiuixText('问题反馈')),
-                ],
-              ),
-              const SizedBox(height: 12),
-              MiuixText(
-                '遇到卡顿、闪退或异常时，可在这里打开原生反馈弹窗；运行日志会随反馈内容一并带出。',
-                color: colors.onSurfaceVariantSummary,
-              ),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                child: MiuixButton(
-                  onPressed: () => BugReportController.instance.showFeedback(
-                    message: '手动反馈：请描述遇到的现象、操作步骤和设备信息。',
-                  ),
-                  colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      MiuixIcon(icon: Icons.bug_report, size: 20),
-                      SizedBox(width: 8),
-                      MiuixText('反馈问题'),
-                    ],
-                  ),
+              MiuixCard(
+                insideMargin: const EdgeInsets.all(18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        MiuixIcon(icon: Icons.person, tint: colors.primary),
+                        const SizedBox(width: 10),
+                        const Expanded(child: MiuixText('账号登录')),
+                        const SizedBox(width: 8),
+                        MiuixText('暂不支持',
+                            color: colors.onSurfaceVariantSummary,
+                            fontSize: 12),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    const MiuixTextField(
+                      enabled: false,
+                      keyboardType: TextInputType.name,
+                      label: '用户名（暂不支持）',
+                      leadingIcon: Padding(
+                        padding: EdgeInsets.only(left: 12, right: 10),
+                        child: MiuixIcon(icon: Icons.account_circle_outlined),
+                      ),
+                      singleLine: true,
+                    ),
+                    const SizedBox(height: 16),
+                    const MiuixTextField(
+                      enabled: false,
+                      obscureText: true,
+                      keyboardType: TextInputType.visiblePassword,
+                      label: '密码（暂不支持）',
+                      leadingIcon: Padding(
+                        padding: EdgeInsets.only(left: 12, right: 10),
+                        child: MiuixIcon(icon: Icons.lock_outline),
+                      ),
+                      singleLine: true,
+                    ),
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      width: double.infinity,
+                      child: MiuixButton(
+                        onPressed: null,
+                        colors:
+                            MiuixButtonDefaults.buttonColorsPrimary(context),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            MiuixIcon(icon: Icons.login, size: 20),
+                            SizedBox(width: 8),
+                            MiuixText('登录（暂不支持）'),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        MiuixCard(
-          insideMargin: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  MiuixIcon(icon: Icons.campaign_outlined, tint: colors.primary),
-                  const SizedBox(width: 10),
-                  const Expanded(child: MiuixText('更新公告')),
-                ],
-              ),
-              const SizedBox(height: 12),
-              MiuixText(
-                '查看本次版本的更新说明。',
-                color: colors.onSurfaceVariantSummary,
+              const SizedBox(height: 16),
+              MiuixCard(
+                insideMargin: const EdgeInsets.all(18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        MiuixIcon(icon: Icons.bug_report, tint: colors.primary),
+                        const SizedBox(width: 10),
+                        const Expanded(child: MiuixText('问题反馈')),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    MiuixText(
+                      '遇到卡顿、闪退或异常时，可在这里打开原生反馈弹窗；运行日志会随反馈内容一并带出。',
+                      color: colors.onSurfaceVariantSummary,
+                    ),
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      width: double.infinity,
+                      child: MiuixButton(
+                        onPressed: () =>
+                            BugReportController.instance.showFeedback(
+                          message: '手动反馈：请描述遇到的现象、操作步骤和设备信息。',
+                        ),
+                        colors:
+                            MiuixButtonDefaults.buttonColorsPrimary(context),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            MiuixIcon(icon: Icons.bug_report, size: 20),
+                            SizedBox(width: 8),
+                            MiuixText('反馈问题'),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                child: MiuixButton(
-                  onPressed: () =>
-                      showUpdateAnnouncement(context, enforceReading: false),
-                  colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      MiuixIcon(icon: Icons.campaign_outlined, size: 20),
-                      SizedBox(width: 8),
-                      MiuixText('查看公告'),
-                    ],
-                  ),
+              MiuixCard(
+                insideMargin: const EdgeInsets.all(18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        MiuixIcon(
+                            icon: Icons.campaign_outlined,
+                            tint: colors.primary),
+                        const SizedBox(width: 10),
+                        const Expanded(child: MiuixText('更新公告')),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    MiuixText(
+                      '查看本次版本的更新说明。',
+                      color: colors.onSurfaceVariantSummary,
+                    ),
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      width: double.infinity,
+                      child: MiuixButton(
+                        onPressed: () => showUpdateAnnouncement(context,
+                            enforceReading: false),
+                        colors:
+                            MiuixButtonDefaults.buttonColorsPrimary(context),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            MiuixIcon(icon: Icons.campaign_outlined, size: 20),
+                            SizedBox(width: 8),
+                            MiuixText('查看公告'),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
