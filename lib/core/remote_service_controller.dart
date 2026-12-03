@@ -9,7 +9,7 @@ class RemoteServiceController {
   static final RemoteServiceController instance = RemoteServiceController._();
 
   static const MethodChannel _channel = MethodChannel(
-    'com.example.remotecontrol/service',
+    'com.qikexing.echotone/service',
   );
 
   Future<void> start() => _channel.invokeMethod<void>('startService');

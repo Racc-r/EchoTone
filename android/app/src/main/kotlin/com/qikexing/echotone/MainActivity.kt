@@ -1,4 +1,4 @@
-package com.example.remotecontrol
+package com.qikexing.echotone
 
 import android.app.AlertDialog
 import android.app.Notification
@@ -21,11 +21,11 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private companion object {
-        const val BUG_CHANNEL = "com.example.remotecontrol/bug_report"
-        const val SERVICE_CHANNEL = "com.example.remotecontrol/service"
-        const val DEVICE_CHANNEL = "com.example.remotecontrol/device_info"
-        const val NOTIFICATION_CHANNEL = "com.example.remotecontrol/notification"
-        const val WIFI_CHANNEL = "com.example.remotecontrol/wifi_multicast"
+        const val BUG_CHANNEL = "com.qikexing.echotone/bug_report"
+        const val SERVICE_CHANNEL = "com.qikexing.echotone/service"
+        const val DEVICE_CHANNEL = "com.qikexing.echotone/device_info"
+        const val NOTIFICATION_CHANNEL = "com.qikexing.echotone/notification"
+        const val WIFI_CHANNEL = "com.qikexing.echotone/wifi_multicast"
         const val MESSAGE_CHANNEL_ID = "echotone_share_messages"
         const val MESSAGE_NOTIFICATION_ID_BASE = 2002
         const val OPEN_SHARE_EXTRA = "open_share"

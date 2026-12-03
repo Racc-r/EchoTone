@@ -30,7 +30,7 @@
 ## 当前构建状态
 - Flutter 3.50.1 stable、Dart 3.14.0、Rust 1.100.1 已在本环境安装验证；Rust Android cdylib 已随 APK 打包到 arm64-v8a 与 armeabi-v7a。
 - 0.0.1.7 起使用 release 构建；APK 使用独立 `android/app/release.jks` 签名。
-- Release 构建配置：applicationId `com.example.remotecontrol`；versionCode `23`；versionName `ALPHA-0.0.2.3-261203.0.1`；minSdk 24；targetSdk 35；ABI `arm64-v8a`、`armeabi-v7a`。
+- Release 构建配置：applicationId `com.qikexing.echotone`；versionCode `23`；versionName `ALPHA-0.0.2.3-261203.0.1`；minSdk 24；targetSdk 35；ABI `arm64-v8a`、`armeabi-v7a`。
 - 本仓库不保存 Debug APK；Debug 产物与对应配置以 `EchoTone_debug` 仓库为准。
 
 ## 小米澎湃OS 适配（对照开放平台官方标准实现）
@@ -72,7 +72,7 @@
 - 0.0.2.0 / BETA 4.0.1：压缩控制页顶部留白；清除底栏标签残留下划线；修正输入框占位文字与已输入文字重叠；本机端点在分享列表置顶并标注“（本机）”且不可点按；远端端点显示机型；消息收发区分蓝色发出气泡与灰白接收气泡；消息列表随剩余空间自适应并跟随键盘上推；分享与控制建立连接前均需弹窗确认；本机读取机型、Android ID 与可获取的 IMEI 并组合稳定设备标识；验证码与生成时间持久化，后台被杀后 10 分钟内恢复显示，到期自动切换星号遮罩；未被连接时再次生成冷却 15 分钟，被连接导致失效后冷却 2 分钟；后台收到分享文本或文件消息时推送系统通知；Rust 承担底栏位置 EMA 平滑、Peer HashSet 去重与自增消息 ID。
 - 0.0.1.9 / BETA 3.0.1：底栏拖拽时胶囊实时跟随手指，新定位前清掉上一次弹簧残留速度，避免长按偶发直接跳到目标；松手归位使用和点按切换一致的弹簧速率，并按落点选中页面；反馈通道返回值按布尔类型解析，避免手动反馈触发类型转换报错；分享会话启动前台服务并持有 Wi-Fi 锁，让局域网分享在后台继续留存；MaterialApp 补齐浅色、深色主题与系统模式适配。
 - 0.0.1.8 / BETA 2.0.1：补齐按需权限申请、通知渠道与前台服务骨架、multi-resume 元数据、桌面部件点击入口与 HyperOS 适配核验清单；应用回到前台时重新绑定 UDP 发现端口，避免后台回收 socket 后广播报错。
-- 0.0.1.7：切换为 release 构建并配置独立 release keystore；本地路径相关标识统一为 `Qikexing/Xingchenwang/com.example.remotecontrol`；当前 debug 签名不沿用。
+- 0.0.1.7：切换为 release 构建并配置独立 release keystore；本地路径相关标识统一为 `Qikexing/Xingchenwang/com.qikexing.echotone`；当前 debug 签名不沿用。
 - 0.0.1.6：微调玻璃导航底栏的垂直位置并收窄底栏宽度；控制页标题改为“控制设备（暂不支持）”；分享页支持关闭本机分享并恢复初始状态；接入 MiSans，并将标题与验证码字重统一到 SemiBold。
 - 0.0.1.5：异常/崩溃运行日志环形缓冲；安卓原生 AlertDialog 反馈弹窗，支持复制日志与分享完整日志；“我的”页提供手动反馈入口。
 - 界面统一按 Miuix Skill 的 Flutter `flutter_miuix` 组件规范组织；底栏使用 `MiuixGlassNavigationBar` 玻璃悬浮导航组件，带选中指示胶囊。

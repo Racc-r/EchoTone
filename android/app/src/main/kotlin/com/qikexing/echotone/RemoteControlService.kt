@@ -1,4 +1,4 @@
-package com.example.remotecontrol
+package com.qikexing.echotone
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -19,8 +19,8 @@ class RemoteControlService : Service() {
     companion object {
         const val CHANNEL_ID = "echotone_remote_control"
         const val NOTIFICATION_ID = 1001
-        const val ACTION_START = "com.example.remotecontrol.action.START"
-        const val ACTION_STOP = "com.example.remotecontrol.action.STOP"
+        const val ACTION_START = "com.qikexing.echotone.action.START"
+        const val ACTION_STOP = "com.qikexing.echotone.action.STOP"
     }
 
     override fun onCreate() {
