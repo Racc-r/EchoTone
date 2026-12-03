@@ -36,7 +36,7 @@ class DeviceInfoController {
 
   static final DeviceInfoController instance = DeviceInfoController._();
   static const MethodChannel _channel = MethodChannel(
-    'com.example.remotecontrol/device_info',
+    'com.qikexing.echotone/device_info',
   );
 
   Future<DeviceIdentity> getIdentity() async {

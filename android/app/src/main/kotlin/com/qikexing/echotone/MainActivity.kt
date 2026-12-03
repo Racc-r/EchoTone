@@ -1,4 +1,4 @@
-package com.example.remotecontrol
+package com.qikexing.echotone
 
 import android.app.AlertDialog
 import android.app.Notification
@@ -12,33 +12,65 @@ import android.content.Intent
 import android.net.wifi.WifiManager
 import android.provider.Settings
 import android.telephony.TelephonyManager
+import android.view.Surface
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.util.Base64
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.view.TextureRegistry
 
 class MainActivity : FlutterActivity() {
     private companion object {
-        const val BUG_CHANNEL = "com.example.remotecontrol/bug_report"
-        const val SERVICE_CHANNEL = "com.example.remotecontrol/service"
-        const val DEVICE_CHANNEL = "com.example.remotecontrol/device_info"
-        const val NOTIFICATION_CHANNEL = "com.example.remotecontrol/notification"
-        const val WIFI_CHANNEL = "com.example.remotecontrol/wifi_multicast"
-        const val SCREEN_MEDIA_CHANNEL = "com.example.remotecontrol/screen_media"
+        const val BUG_CHANNEL = "com.qikexing.echotone/bug_report"
+        const val SERVICE_CHANNEL = "com.qikexing.echotone/service"
+        const val DEVICE_CHANNEL = "com.qikexing.echotone/device_info"
+        const val NOTIFICATION_CHANNEL = "com.qikexing.echotone/notification"
+        const val WIFI_CHANNEL = "com.qikexing.echotone/wifi_multicast"
+        const val SCREEN_MEDIA_CHANNEL = "com.qikexing.echotone/screen_media"
         const val MESSAGE_CHANNEL_ID = "echotone_share_messages"
         const val MESSAGE_NOTIFICATION_ID_BASE = 2002
         const val OPEN_SHARE_EXTRA = "open_share"
         const val DIALOG_LOG_LIMIT = 6000
+        const val PROJECTION_REQUEST_CODE = 1001
     }
 
     private var messageNotificationId = 0
     private var multicastLock: WifiManager.MulticastLock? = null
     private val screenMediaCodec = ScreenMediaCodecController(this)
+    private lateinit var flutterEngine: FlutterEngine
+    private var screenMediaChannel: MethodChannel? = null
+    private var decoderTextureEntry: TextureRegistry.SurfaceTextureEntry? = null
+    private var pendingProjection: MediaProjection? = null
+    private var pendingProjectionResult: MethodChannel.Result? = null
+
+    private val projectionManager: MediaProjectionManager by lazy {
+        getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+    }
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
+        flutterEngine = engine
+
+        screenMediaCodec.frameCallback = object : ScreenMediaCodecController.FrameCallback {
+            override fun onFrame(frame: ScreenMediaCodecController.EncodedFrame) {
+                runOnUiThread {
+                    screenMediaChannel?.invokeMethod(
+                        "onEncoderFrame",
+                        mapOf(
+                            "payload" to Base64.encodeToString(frame.bytes, Base64.NO_WRAP),
+                            "width" to frame.width,
+                            "height" to frame.height,
+                            "sequence" to frame.sequence,
+                        ),
+                    )
+                }
+            }
+        }
 
         MethodChannel(engine.dartExecutor.binaryMessenger, BUG_CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
@@ -133,28 +165,84 @@ class MainActivity : FlutterActivity() {
             }
         }
 
-        MethodChannel(engine.dartExecutor.binaryMessenger, SCREEN_MEDIA_CHANNEL).setMethodCallHandler { call, result ->
-            when (call.method) {
-                "startCapture" -> {
-                    val width = call.argument<Int>("width") ?: 1280
-                    val height = call.argument<Int>("height") ?: 720
-                    val fps = call.argument<Int>("fps") ?: 30
-                    val bitrate = call.argument<Int>("bitrate") ?: 4_000_000
-                    screenMediaCodec.prepareEncoder(width, height, fps, bitrate)
-                    result.success(true)
+        screenMediaChannel = MethodChannel(
+            engine.dartExecutor.binaryMessenger,
+            SCREEN_MEDIA_CHANNEL,
+        ).apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "requestProjection" -> {
+                        pendingProjectionResult = result
+        startActivityForResult(
+            projectionManager.createScreenCaptureIntent(),
+            PROJECTION_REQUEST_CODE,
+        )
+                    }
+                    "startCapture" -> {
+                        val width = call.argument<Int>("width") ?: 1280
+                        val height = call.argument<Int>("height") ?: 720
+                        val fps = call.argument<Int>("fps") ?: 30
+                        val bitrate = call.argument<Int>("bitrate") ?: 4_000_000
+                        screenMediaCodec.prepareEncoder(width, height, fps, bitrate)
+                        pendingProjection?.let { screenMediaCodec.attachProjection(it) }
+                        result.success(true)
+                    }
+                    "stopCapture" -> {
+                        screenMediaCodec.stopEncoder()
+                        result.success(true)
+                    }
+                    "createDecoderTexture" -> {
+                        val entry = decoderTextureEntry
+                            ?: flutterEngine.renderer.createSurfaceTexture()
+                        decoderTextureEntry = entry
+                        result.success(entry.id())
+                    }
+                    "prepareDecoder" -> {
+                        val width = call.argument<Int>("width") ?: 1280
+                        val height = call.argument<Int>("height") ?: 720
+                        val surface = decoderTextureEntry?.surfaceTexture()?.let { Surface(it) }
+                        screenMediaCodec.prepareDecoder(width, height, surface)
+                        result.success(true)
+                    }
+                    "decodeFrame" -> {
+                        val payload = call.argument<String>("payload").orEmpty()
+                        screenMediaCodec.decodeFrame(Base64.decode(payload, Base64.NO_WRAP))
+                        result.success(true)
+                    }
+                    "releaseDecoder" -> {
+                        screenMediaCodec.releaseDecoder()
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
                 }
-                "stopCapture" -> {
-                    screenMediaCodec.stopEncoder()
-                    result.success(true)
-                }
-                "prepareDecoder" -> result.success(true)
-                "releaseDecoder" -> {
-                    screenMediaCodec.releaseDecoder()
-                    result.success(true)
-                }
-                else -> result.notImplemented()
             }
         }
+    }
+
+    override fun onActivityResult(
+        requestCode: Int,
+        resultCode: Int,
+        data: Intent?,
+    ) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != PROJECTION_REQUEST_CODE) return
+
+        val projection = if (resultCode == RESULT_OK && data != null) {
+            projectionManager.getMediaProjection(resultCode, data)
+        } else {
+            null
+        }
+        pendingProjection = projection
+        if (projection != null) {
+            pendingProjectionResult?.success(true)
+        } else {
+            pendingProjectionResult?.error(
+                "PROJECTION_DENIED",
+                "用户拒绝屏幕采集授权",
+                null,
+            )
+        }
+        pendingProjectionResult = null
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

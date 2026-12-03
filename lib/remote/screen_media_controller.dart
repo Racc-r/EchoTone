@@ -1,28 +1,56 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-/// 投屏编码、采集与解码器的 Dart 侧状态桥。
+import '../network/share_session.dart';
+import 'screen_frame.dart';
+
+/// 投屏采集、MediaCodec 编解码与 Flutter 纹理 Surface 的 Dart 侧状态桥。
 ///
-/// 真实 MediaCodec 实例、VirtualDisplay 和解码 Surface 在 Android 原生侧维护；
-/// 这里只保存生命周期状态、最近一帧尺寸与错误信息，供控制页展示与后续调试。
+/// 原生侧持有编码器、解码器、VirtualDisplay 与解码 Surface；这里保存生命周期状态、
+/// 纹理 ID、帧计数，并把编码器输出帧转发给已认证的局域网分享会话。
 class ScreenMediaController extends ChangeNotifier {
   static const MethodChannel _channel = MethodChannel(
-    'com.example.remotecontrol/screen_media',
+    'com.qikexing.echotone/screen_media',
   );
 
+  ShareSession? _session;
   bool _captureActive = false;
   bool _decoderActive = false;
   int _frameCount = 0;
   int? _lastFrameBytes;
+  int? _textureId;
   String? _error;
+
+  ScreenMediaController() {
+    _channel.setMethodCallHandler(_handleNativeCall);
+  }
 
   bool get captureActive => _captureActive;
   bool get decoderActive => _decoderActive;
   int get frameCount => _frameCount;
   int? get lastFrameBytes => _lastFrameBytes;
+  int? get textureId => _textureId;
   String? get error => _error;
+
+  void attachSession(ShareSession? session) {
+    _session = session;
+  }
+
+  Future<void> requestProjection() async {
+    if (!Platform.isAndroid) return;
+    _error = null;
+    try {
+      await _channel.invokeMethod<void>('requestProjection');
+    } catch (error) {
+      _error = error.toString();
+      notifyListeners();
+      rethrow;
+    }
+  }
 
   Future<void> startCapture({
     required int width,
@@ -58,6 +86,14 @@ class ScreenMediaController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<int?> createDecoderTexture() async {
+    if (!Platform.isAndroid) return null;
+    final textureId = await _channel.invokeMethod<int>('createDecoderTexture');
+    _textureId = textureId;
+    notifyListeners();
+    return textureId;
+  }
+
   Future<void> prepareDecoder({
     required int width,
     required int height,
@@ -65,6 +101,7 @@ class ScreenMediaController extends ChangeNotifier {
     if (!Platform.isAndroid) return;
     _error = null;
     try {
+      await createDecoderTexture();
       await _channel.invokeMethod<void>('prepareDecoder', <String, dynamic>{
         'width': width,
         'height': height,
@@ -77,6 +114,18 @@ class ScreenMediaController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> decodeFrame(ScreenFrame frame) async {
+    if (!Platform.isAndroid) return;
+    await _channel.invokeMethod<void>('decodeFrame', <String, dynamic>{
+      'sequence': frame.sequence,
+      'width': frame.width,
+      'height': frame.height,
+      'codec': frame.codec.wireName,
+      'payload': base64Encode(frame.payload),
+    });
+    reportFrame(frame.payload.length);
+  }
+
   Future<void> releaseDecoder() async {
     if (!Platform.isAndroid) return;
     try {
@@ -85,10 +134,30 @@ class ScreenMediaController extends ChangeNotifier {
       _error = error.toString();
     }
     _decoderActive = false;
+    _textureId = null;
     notifyListeners();
   }
 
-  /// 原生解码器回调每帧尺寸时更新计数；未接入纹理渲染前先记录码流统计。
+  /// 原生编码器输出帧回调；Base64 解码后交给现有已认证 Socket 会话发送。
+  void handleEncoderFrame({
+    required String payload,
+    required int width,
+    required int height,
+    required int sequence,
+  }) {
+    final bytes = base64Decode(payload);
+    final frame = ScreenFrame(
+      sequence: sequence,
+      timestamp: DateTime.now(),
+      width: width,
+      height: height,
+      codec: ScreenCodec.h264,
+      payload: Uint8List.fromList(bytes),
+    );
+    unawaited(_session?.sendScreenFrame(frame));
+    reportFrame(bytes.length);
+  }
+
   void reportFrame(int bytes) {
     _frameCount++;
     _lastFrameBytes = bytes;
@@ -100,7 +169,21 @@ class ScreenMediaController extends ChangeNotifier {
     _decoderActive = false;
     _frameCount = 0;
     _lastFrameBytes = null;
+    _textureId = null;
     _error = null;
     notifyListeners();
+  }
+
+  Future<dynamic> _handleNativeCall(MethodCall call) async {
+    if (call.method == 'onEncoderFrame') {
+      final arguments = call.arguments as Map<dynamic, dynamic>;
+      handleEncoderFrame(
+        payload: arguments['payload'] as String,
+        width: arguments['width'] as int,
+        height: arguments['height'] as int,
+        sequence: arguments['sequence'] as int,
+      );
+    }
+    return null;
   }
 }

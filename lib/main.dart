@@ -17,6 +17,7 @@ import 'network/lan_endpoint.dart';
 import 'network/ble_pairing.dart';
 import 'network/share_message.dart';
 import 'network/share_session.dart';
+import 'remote/screen_media_controller.dart';
 
 void main() {
   final report = BugReportController.instance;
@@ -140,6 +141,7 @@ class _HomePageState extends State<HomePage> {
   final PermissionGuard _permissions = PermissionGuard();
   final LanDiscovery _lan = LanDiscovery();
   final BlePairing _ble = BlePairing();
+  final ScreenMediaController _screenMedia = ScreenMediaController();
   final TextEditingController _codeController = TextEditingController();
   final MiuixSnackbarHostState _snackbarHostState = MiuixSnackbarHostState();
   Timer? _uiRefreshTimer;
@@ -362,11 +364,25 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  Future<void> _startScreenCapture() async {
+    await _screenMedia.requestProjection();
+    await _screenMedia.startCapture(
+      width: 1280,
+      height: 720,
+      fps: 30,
+      bitrate: 4000000,
+    );
+  }
+
+  Future<void> _prepareScreenDecoder() =>
+      _screenMedia.prepareDecoder(width: 1280, height: 720);
+
   @override
   void dispose() {
     _uiRefreshTimer?.cancel();
     _ble.dispose();
     _lan.stop();
+    _screenMedia.dispose();
     _codeController.dispose();
     _snackbarHostState.dispose();
     super.dispose();
@@ -471,6 +487,8 @@ class _HomePageState extends State<HomePage> {
                                 onConnect: _connectRemote,
                                 onOpenSettings:
                                     _permissions.openSettingsIfNeeded,
+                                textureId: _screenMedia.textureId,
+                                onPrepareDecoder: _prepareScreenDecoder,
                               ),
                               host: HostTab(
                                 permissionsReady: _discoveryReady,
@@ -478,6 +496,7 @@ class _HomePageState extends State<HomePage> {
                                 codeExpired: _pair.codeExpired,
                                 connected: _hostConnected,
                                 onStart: _startHost,
+                                onStartCapture: _startScreenCapture,
                               ),
                             ),
                             const ShareTab(),
@@ -586,9 +605,13 @@ class _ControlPanel extends StatelessWidget {
           onTabSelected: onRoleChanged,
         ),
         const SizedBox(height: 8),
-        IndexedStack(
-          index: roleIndex,
-          children: [master, host],
+        Expanded(
+          child: SingleChildScrollView(
+            child: IndexedStack(
+              index: roleIndex,
+              children: [master, host],
+            ),
+          ),
         ),
       ],
     );
@@ -1293,6 +1316,8 @@ class MasterTab extends StatelessWidget {
   final TextEditingController codeController;
   final VoidCallback onConnect;
   final VoidCallback onOpenSettings;
+  final int? textureId;
+  final VoidCallback? onPrepareDecoder;
 
   const MasterTab({
     super.key,
@@ -1301,6 +1326,8 @@ class MasterTab extends StatelessWidget {
     required this.codeController,
     required this.onConnect,
     required this.onOpenSettings,
+    this.textureId,
+    this.onPrepareDecoder,
   });
 
   @override
@@ -1367,6 +1394,49 @@ class MasterTab extends StatelessWidget {
             ],
           ),
         ),
+        if (textureId != null || onPrepareDecoder != null) ...[
+          const SizedBox(height: 16),
+          MiuixCard(
+            insideMargin: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    MiuixIcon(icon: Icons.screen_share, tint: colors.primary),
+                    const SizedBox(width: 10),
+                    const MiuixText('投屏预览'),
+                  ],
+                ),
+                if (textureId != null) ...[
+                  const SizedBox(height: 12),
+                  AspectRatio(
+                    aspectRatio: 16 / 9,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: Texture(textureId: textureId!),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: MiuixButton(
+                    onPressed: onPrepareDecoder,
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        MiuixIcon(icon: Icons.videocam, size: 20),
+                        SizedBox(width: 8),
+                        MiuixText('准备接收投屏'),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
         if (!permissionsReady) ...[
           const SizedBox(height: 16),
           SizedBox(
@@ -1395,6 +1465,7 @@ class HostTab extends StatelessWidget {
   final bool codeExpired;
   final bool connected;
   final VoidCallback onStart;
+  final VoidCallback? onStartCapture;
 
   const HostTab({
     super.key,
@@ -1403,6 +1474,7 @@ class HostTab extends StatelessWidget {
     required this.codeExpired,
     required this.connected,
     required this.onStart,
+    this.onStartCapture,
   });
 
   @override
@@ -1464,6 +1536,21 @@ class HostTab extends StatelessWidget {
                       MiuixIcon(icon: Icons.qr_code_2, size: 20),
                       SizedBox(width: 8),
                       MiuixText('生成验证码'),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: MiuixButton(
+                  onPressed: onStartCapture,
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      MiuixIcon(icon: Icons.cast, size: 20),
+                      SizedBox(width: 8),
+                      MiuixText('授权并开始屏幕采集'),
                     ],
                   ),
                 ),

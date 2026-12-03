@@ -10,7 +10,7 @@ class BugReportController {
 
   static final BugReportController instance = BugReportController._();
 
-  static const String _channelName = 'com.example.remotecontrol/bug_report';
+  static const String _channelName = 'com.qikexing.echotone/bug_report';
   static const int _maxLogs = 200;
 
   final MethodChannel _channel = const MethodChannel(_channelName);

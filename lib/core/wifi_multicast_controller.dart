@@ -9,7 +9,7 @@ class WifiMulticastController {
   static final WifiMulticastController instance = WifiMulticastController._();
 
   static const MethodChannel _channel =
-      MethodChannel('com.example.remotecontrol/wifi_multicast');
+      MethodChannel('com.qikexing.echotone/wifi_multicast');
 
   bool _held = false;
 

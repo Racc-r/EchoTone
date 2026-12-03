@@ -22,7 +22,7 @@ val buildingDebug = gradle.startParameter.taskRequests.any { request ->
 }
 
 android {
-    namespace = "com.example.remotecontrol"
+    namespace = "com.qikexing.echotone"
     compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
@@ -41,7 +41,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.example.remotecontrol"
+        applicationId = "com.qikexing.echotone"
         minSdk = 24
         targetSdk = 35
         // versionCode 必须为纯整数；17 对应用户口头的 017。

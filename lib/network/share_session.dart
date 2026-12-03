@@ -15,6 +15,7 @@ import '../core/notification_controller.dart';
 import '../core/remote_service_controller.dart';
 import '../core/wifi_multicast_controller.dart';
 import '../remote/screen_frame.dart';
+import '../remote/screen_media_controller.dart';
 import 'lan_endpoint.dart';
 import 'share_message.dart';
 
@@ -43,6 +44,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   final ScreenFrameReassembler _frameReassembler = ScreenFrameReassembler();
   Map<String, dynamic>? _pendingFrameHeader;
   final BytesBuilder _pendingFramePayload = BytesBuilder();
+  ScreenMediaController? _mediaController;
   List<InternetAddress>? _cachedBroadcastAddresses;
   LanEndpoint? localEndpoint;
   String status = '尚未开启分享';
@@ -273,6 +275,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     _cachedBroadcastAddresses = null;
     messages.clear();
     screenFrames.clear();
+    _mediaController = null;
     _clearReceiveBuffer();
     await _stopBackgroundService();
     status = '尚未开启分享';
@@ -343,6 +346,12 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       _socket?.add(packet.payload);
     }
     await _socket?.flush();
+  }
+
+  /// 绑定投屏编解码控制器；收到重组完成的远端帧后交给解码器输出到纹理 Surface。
+  void attachMediaController(ScreenMediaController? controller) {
+    _mediaController = controller;
+    controller?.attachSession(this);
   }
 
   void _onIncomingSocket(Socket socket) async {
@@ -696,6 +705,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       if (screenFrames.length > 120) {
         screenFrames.removeRange(0, screenFrames.length - 120);
       }
+      _mediaController?.decodeFrame(frame);
       return true;
     }
     return false;

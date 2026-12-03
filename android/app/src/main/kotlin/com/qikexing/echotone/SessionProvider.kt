@@ -1,4 +1,4 @@
-package com.example.remotecontrol
+package com.qikexing.echotone
 
 import android.content.ContentProvider
 import android.content.ContentValues

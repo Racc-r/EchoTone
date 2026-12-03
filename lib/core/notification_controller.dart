@@ -10,7 +10,7 @@ class NotificationController {
   static final NotificationController instance = NotificationController._();
 
   static const MethodChannel _channel = MethodChannel(
-    'com.example.remotecontrol/notification',
+    'com.qikexing.echotone/notification',
   );
 
   Future<void> showShareMessage({
