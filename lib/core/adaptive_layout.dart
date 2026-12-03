@@ -44,13 +44,4 @@ class AdaptiveLayout {
     final side = constraints.maxWidth <= narrowBreakpoint ? 16.0 : 28.0;
     return EdgeInsets.only(left: side, right: side, bottom: 24);
   }
-
-  /// 平板横屏（宽屏断点且处于横屏）使用侧边导航栏；手机竖屏、窄分屏保留底部导航。
-  static bool useSideNavigation(
-    BuildContext context,
-    BoxConstraints constraints,
-  ) {
-    return MediaQuery.orientationOf(context) == Orientation.landscape &&
-        constraints.maxWidth >= tabletBreakpoint;
-  }
 }

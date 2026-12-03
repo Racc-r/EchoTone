@@ -377,145 +377,102 @@ class _HomePageState extends State<HomePage> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final useRail = AdaptiveLayout.useSideNavigation(context, constraints);
         final horizontalPadding = AdaptiveLayout.horizontalPadding(constraints);
+        final contentMaxWidth = AdaptiveLayout.contentMaxWidth(constraints);
         final bottomBarPadding = AdaptiveLayout.bottomBarPadding(constraints);
 
         return MiuixScaffold(
           topBar: const MiuixSmallTopAppBar(title: '同频 EchoTone'),
           snackbarHost: MiuixSnackbarHost(state: _snackbarHostState),
-          bottomBar: useRail
-              ? null
-              : Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(horizontalPadding, 0, horizontalPadding, 6),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: MiuixText(
-                          '开发中版本，可能有异常问题，请及时反馈',
-                          color: colors.onSurfaceVariantSummary,
-                          fontSize: 12,
-                          decoration: TextDecoration.none,
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: bottomBarPadding,
-                      child: MiuixGlassNavigationBar(
-                        items: [
-                          MiuixGlassNavigationItem(
-                            icon: const MiuixIcon(icon: Icons.touch_app_outlined),
-                            label: '控制',
-                            contentDescription: '控制',
-                          ),
-                          MiuixGlassNavigationItem(
-                            icon: const MiuixIcon(icon: Icons.screen_share_outlined),
-                            label: '分享',
-                            contentDescription: '分享',
-                          ),
-                          MiuixGlassNavigationItem(
-                            icon: const MiuixIcon(icon: Icons.person_outline),
-                            label: '我的',
-                            contentDescription: '我的',
-                          ),
-                        ],
-                        selectedIndex: _bottomIndex,
-                        onSelect: (index) => setState(() => _bottomIndex = index),
-                      ),
-                    ),
-                  ],
-                ),
-          content: (padding) {
-            Widget buildBody(BoxConstraints bodyConstraints) {
-              final bodyPadding = AdaptiveLayout.horizontalPadding(bodyConstraints);
-              final bodyMaxWidth = AdaptiveLayout.contentMaxWidth(bodyConstraints);
-              final effectivePadding = keyboardInset > 0
-                  ? EdgeInsets.fromLTRB(padding.left, padding.top, padding.right, 0)
-                  : padding;
-              return SafeArea(
-                top: false,
-                left: true,
-                right: true,
-                bottom: true,
-                child: Material(
-                  type: MaterialType.transparency,
-                  child: Padding(
-                    padding: effectivePadding +
-                        EdgeInsets.fromLTRB(bodyPadding, 0, bodyPadding, keyboardInset > 0 ? 0 : 32),
-                    child: Align(
-                      alignment: Alignment.topCenter,
-                      child: SizedBox(
-                        width: bodyMaxWidth,
-                        child: IndexedStack(
-                          index: _bottomIndex,
-                          children: [
-                            _ControlPanel(
-                              roleIndex: _roleIndex,
-                              onRoleChanged: (index) =>
-                                  setState(() => _roleIndex = index),
-                              master: MasterTab(
-                                permissionsReady: _discoveryReady,
-                                status: _status,
-                                codeController: _codeController,
-                                onConnect: _connectRemote,
-                                onOpenSettings: _permissions.openSettingsIfNeeded,
-                              ),
-                              host: HostTab(
-                                permissionsReady: _discoveryReady,
-                                pairingCode: _pair.activeCode,
-                                codeExpired: _pair.codeExpired,
-                                connected: _hostConnected,
-                                onStart: _startHost,
-                              ),
-                            ),
-                            const ShareTab(),
-                            const ProfileTab(),
-                          ],
-                        ),
-                      ),
-                    ),
+          bottomBar: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: EdgeInsets.fromLTRB(horizontalPadding, 0, horizontalPadding, 6),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: MiuixText(
+                    '开发中版本，可能有异常问题，请及时反馈',
+                    color: colors.onSurfaceVariantSummary,
+                    fontSize: 12,
+                    decoration: TextDecoration.none,
                   ),
                 ),
-              );
-            }
-
-            if (!useRail) {
-              return buildBody(constraints);
-            }
-
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                MiuixNavigationRail(
-                  children: [
-                    MiuixNavigationRailItem(
-                      selected: _bottomIndex == 0,
-                      onPressed: () => setState(() => _bottomIndex = 0),
+              ),
+              Padding(
+                padding: bottomBarPadding,
+                child: MiuixGlassNavigationBar(
+                  items: [
+                    MiuixGlassNavigationItem(
                       icon: const MiuixIcon(icon: Icons.touch_app_outlined),
                       label: '控制',
+                      contentDescription: '控制',
                     ),
-                    MiuixNavigationRailItem(
-                      selected: _bottomIndex == 1,
-                      onPressed: () => setState(() => _bottomIndex = 1),
+                    MiuixGlassNavigationItem(
                       icon: const MiuixIcon(icon: Icons.screen_share_outlined),
                       label: '分享',
+                      contentDescription: '分享',
                     ),
-                    MiuixNavigationRailItem(
-                      selected: _bottomIndex == 2,
-                      onPressed: () => setState(() => _bottomIndex = 2),
+                    MiuixGlassNavigationItem(
                       icon: const MiuixIcon(icon: Icons.person_outline),
                       label: '我的',
+                      contentDescription: '我的',
                     ),
                   ],
+                  selectedIndex: _bottomIndex,
+                  onSelect: (index) => setState(() => _bottomIndex = index),
                 ),
-                Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, innerConstraints) => buildBody(innerConstraints),
+              ),
+            ],
+          ),
+          content: (padding) {
+            final effectivePadding = keyboardInset > 0
+                ? EdgeInsets.fromLTRB(padding.left, padding.top, padding.right, 0)
+                : padding;
+            return SafeArea(
+              top: false,
+              left: true,
+              right: true,
+              bottom: true,
+              child: Material(
+                type: MaterialType.transparency,
+                child: Padding(
+                  padding: effectivePadding +
+                      EdgeInsets.fromLTRB(horizontalPadding, 0, horizontalPadding, keyboardInset > 0 ? 0 : 32),
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    child: SizedBox(
+                      width: contentMaxWidth,
+                      child: IndexedStack(
+                        index: _bottomIndex,
+                        children: [
+                          _ControlPanel(
+                            roleIndex: _roleIndex,
+                            onRoleChanged: (index) =>
+                                setState(() => _roleIndex = index),
+                            master: MasterTab(
+                              permissionsReady: _discoveryReady,
+                              status: _status,
+                              codeController: _codeController,
+                              onConnect: _connectRemote,
+                              onOpenSettings: _permissions.openSettingsIfNeeded,
+                            ),
+                            host: HostTab(
+                              permissionsReady: _discoveryReady,
+                              pairingCode: _pair.activeCode,
+                              codeExpired: _pair.codeExpired,
+                              connected: _hostConnected,
+                              onStart: _startHost,
+                            ),
+                          ),
+                          const ShareTab(),
+                          const ProfileTab(),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
-              ],
+              ),
             );
           },
         );
@@ -1107,80 +1064,46 @@ class _ShareWorkspacePageState extends State<_ShareWorkspacePage> {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final useRail = AdaptiveLayout.useSideNavigation(context, constraints);
+        final contentMaxWidth = AdaptiveLayout.contentMaxWidth(constraints);
         final bottomBarPadding = AdaptiveLayout.bottomBarPadding(constraints);
-
-        Widget buildBody(BoxConstraints bodyConstraints) {
-          final bodyMaxWidth = AdaptiveLayout.contentMaxWidth(bodyConstraints);
-          return Align(
-            alignment: Alignment.topCenter,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: bodyMaxWidth),
-              child: IndexedStack(
-                index: _sectionIndex,
-                children: [
-                  _PeerPanel(session: widget.session),
-                  _MessagePanel(session: widget.session),
-                ],
-              ),
-            ),
-          );
-        }
 
         return Scaffold(
           appBar: AppBar(title: const Text('设备与消息')),
           body: SafeArea(
-            child: useRail
-                ? Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      MiuixNavigationRail(
-                        children: [
-                          MiuixNavigationRailItem(
-                            selected: _sectionIndex == 0,
-                            onPressed: () => setState(() => _sectionIndex = 0),
-                            icon: const MiuixIcon(icon: Icons.devices_outlined),
-                            label: '设备',
-                          ),
-                          MiuixNavigationRailItem(
-                            selected: _sectionIndex == 1,
-                            onPressed: () => setState(() => _sectionIndex = 1),
-                            icon: const MiuixIcon(icon: Icons.chat_bubble_outline),
-                            label: '消息',
-                          ),
-                        ],
-                      ),
-                      Expanded(
-                        child: LayoutBuilder(
-                          builder: (context, innerConstraints) => buildBody(innerConstraints),
-                        ),
-                      ),
-                    ],
-                  )
-                : buildBody(constraints),
-          ),
-          bottomNavigationBar: useRail
-              ? null
-              : Padding(
-                  padding: bottomBarPadding,
-                  child: MiuixGlassNavigationBar(
-                    height: 54,
-                    items: [
-                      MiuixGlassNavigationItem(
-                        icon: const MiuixIcon(icon: Icons.devices_outlined),
-                        label: '设备',
-                        contentDescription: '设备',
-                      ),
-                      MiuixGlassNavigationItem(
-                        icon: const MiuixIcon(icon: Icons.chat_bubble_outline),
-                        label: '消息',
-                        contentDescription: '消息',
-                      ),
-                    ],
-                    selectedIndex: _sectionIndex,
-                    onSelect: (index) => setState(() => _sectionIndex = index),
-                  ),
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: contentMaxWidth),
+                child: IndexedStack(
+                  index: _sectionIndex,
+                  children: [
+                    _PeerPanel(session: widget.session),
+                    _MessagePanel(session: widget.session),
+                  ],
                 ),
+              ),
+            ),
+          ),
+          bottomNavigationBar: Padding(
+            padding: bottomBarPadding,
+            child: MiuixGlassNavigationBar(
+              height: 54,
+              items: [
+                MiuixGlassNavigationItem(
+                  icon: const MiuixIcon(icon: Icons.devices_outlined),
+                  label: '设备',
+                  contentDescription: '设备',
+                ),
+                MiuixGlassNavigationItem(
+                  icon: const MiuixIcon(icon: Icons.chat_bubble_outline),
+                  label: '消息',
+                  contentDescription: '消息',
+                ),
+              ],
+              selectedIndex: _sectionIndex,
+              onSelect: (index) => setState(() => _sectionIndex = index),
+            ),
+          ),
         );
       },
     );

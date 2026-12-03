@@ -3,22 +3,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:remote_control_app/main.dart';
 
 void main() {
-  testWidgets('平板横屏使用侧边导航，手机竖屏保留底部导航', (tester) async {
-    // 默认测试视口为 800×600 横屏，应切换为侧边导航栏。
+  testWidgets('应用首页可正常构建', (tester) async {
     await tester.pumpWidget(const RemoteControlApp());
     expect(find.text('分享'), findsOneWidget);
     expect(find.text('控制设备（暂不支持）'), findsOneWidget);
-    expect(find.text('我的'), findsOneWidget);
-    expect(find.text('开发中版本，可能有异常问题，请及时反馈'), findsNothing);
-
-    // 切换为竖屏窄窗口后，保留原有底部导航与开发提示。
-    tester.view.physicalSize = const Size(400, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    await tester.pumpWidget(const RemoteControlApp());
-    expect(find.text('分享'), findsOneWidget);
     expect(find.text('开发中版本，可能有异常问题，请及时反馈'), findsOneWidget);
   });
 
