@@ -2,18 +2,18 @@
 
 ## APK 清单
 
-> `ALPHA-0.0.2.3-261203.0.1` 与 `BETA-0.1.0.0-9.0.1` APK 已上传对应 GitHub Release；`BETA-0.1.0.0-10.0.1` Debug APK 已在本地构建，待更新日志和公告确认后上传；普通 Git 树中不保存 APK 文件。
+> `ALPHA-0.0.2.3-261203.0.1`、`BETA-0.1.0.0-9.0.1` 与 `BETA-0.1.0.0-10.0.1` APK 已分别上传对应 GitHub Release；普通 Git 树中不保存 APK 文件。
 
 | 类型 | 文件 | versionCode | versionName | 大小（字节） | SHA-256 |
 | --- | --- | --- | --- | --- | --- |
 | Release | `apks/同频-EchoTone-ALPHA-0.0.2.3-261203.0.1.apk` | 23 | `ALPHA-0.0.2.3-261203.0.1` | 66,844,266 | `86248fb85fb054c94c9f17faa1a387d74b4805d3751df4b40eb3e4a698e916bd` |
-| Debug | `apks/同频-EchoTone-BETA-0.1.0.0-8.0.1-debug.apk` | 8 | `BETA-0.1.0.0-8.0.1` | 182,021,885 | `0d8780189c8c3d369ddb20951c98116f620497d06f968fece445426071c401d2` |
+| Debug | `apks/同频-EchoTone-BETA-0.1.0.0-10.0.1-debug.apk` | 10 | `BETA-0.1.0.0-10.0.1` | 182,047,723 | `b0570362183e1b4f712882293ddea4e64987fd4059b4621de18ce668cf490fa0` |
 | Debug | `apks/同频-EchoTone-BETA-0.1.0.0-9.0.1-debug.apk` | 9 | `BETA-0.1.0.0-9.0.1` | 182,025,665 | `66abce78282a0464188ac0abc25428e27b7f9e92fb021cca128e87d51ca0dfe2` |
-| Debug | `apks/同频-EchoTone-BETA-0.1.0.0-10.0.1-debug.apk` | 10 | `BETA-0.1.0.0-10.0.1` | 182,047,723 | `577a350db5f54919ba57654cb4927e83e96b2c8c12b306ea32ca076c7f3e1772` |
+| Debug | `apks/同频-EchoTone-BETA-0.1.0.0-8.0.1-debug.apk` | 8 | `BETA-0.1.0.0-8.0.1` | 182,021,885 | `0d8780189c8c3d369ddb20951c98116f620497d06f968fece445426071c401d2` |
 
 ## 校验说明
 
 - Release APK 使用项目独立 Release 签名，证书 DN 为 `CN=EchoTone, OU=Mobile App, O=EchoTone, L=Shenyang, ST=Liaoning, C=CN`；Debug APK 使用 Android 默认 Debug 签名。
 - 两个 APK 均包含 `arm64-v8a`、`armeabi-v7a` 原生 Rust 库；`x86_64` 仅包含 Flutter 运行库。
 - 源码、测试与 Gradle/Rust 配置位于仓库根目录；本地 SDK 路径和签名凭据不纳入版本控制。
-- Release 源码同步到 `Racc-r/EchoTone`；Debug 源码同步到私有仓库 `Racc-r/EchoTone_debug`；本次 APK 仅保留在本地。
+- Release 源码同步到 `Racc-r/EchoTone`，Release APK 附在公开 Release；Debug 源码同步到私有仓库 `Racc-r/EchoTone_debug`，Debug APK 附在私有 Debug Release。
