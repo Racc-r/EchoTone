@@ -9,7 +9,7 @@
 | Release | `apks/同频-EchoTone-ALPHA-0.0.2.3-261203.0.1.apk` | 23 | `ALPHA-0.0.2.3-261203.0.1` | 66,844,266 | `86248fb85fb054c94c9f17faa1a387d74b4805d3751df4b40eb3e4a698e916bd` |
 | Debug | `apks/同频-EchoTone-BETA-0.1.0.0-8.0.1-debug.apk` | 8 | `BETA-0.1.0.0-8.0.1` | 182,021,885 | `0d8780189c8c3d369ddb20951c98116f620497d06f968fece445426071c401d2` |
 | Debug | `apks/同频-EchoTone-BETA-0.1.0.0-9.0.1-debug.apk` | 9 | `BETA-0.1.0.0-9.0.1` | 182,025,665 | `66abce78282a0464188ac0abc25428e27b7f9e92fb021cca128e87d51ca0dfe2` |
-| Debug | `apks/同频-EchoTone-BETA-0.1.0.0-10.0.1-debug.apk` | 10 | `BETA-0.1.0.0-10.0.1` | 182,026,365 | `4bc2b066568a5b644ab9becc1d1ebecea4be1a4a8cc904c7cd9b3f0e86ff4cef` |
+| Debug | `apks/同频-EchoTone-BETA-0.1.0.0-10.0.1-debug.apk` | 10 | `BETA-0.1.0.0-10.0.1` | 182,047,723 | `577a350db5f54919ba57654cb4927e83e96b2c8c12b306ea32ca076c7f3e1772` |
 
 ## 校验说明
 
