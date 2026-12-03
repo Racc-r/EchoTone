@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 
+/// 异常与运行日志收集，并通过安卓原生对话框承载反馈入口。
+///
+/// 日志保留最近一段环形缓冲；弹窗展示摘要，复制/分享时带出完整日志。
 class BugReportController {
   BugReportController._();
 
@@ -14,6 +17,7 @@ class BugReportController {
   final List<String> _logs = <String>[];
   bool _dialogShowing = false;
 
+  /// 记录一条普通运行日志。
   void log(String message) {
     final time = DateTime.now();
     _logs.add('${_formatTime(time)} $message');
@@ -22,6 +26,7 @@ class BugReportController {
     }
   }
 
+  /// 记录异常并弹出反馈对话框。
   void recordError(
     Object error,
     StackTrace? stack, {
@@ -32,11 +37,17 @@ class BugReportController {
     if (stack != null && stack.toString().trim().isNotEmpty) {
       log(stack.toString());
     }
-    unawaited(showFeedback(message: '应用遇到异常，运行日志已附带在反馈弹窗中。'));
+    unawaited(
+      showFeedback(
+        message: '应用遇到异常，运行日志已附带在反馈弹窗中。',
+      ),
+    );
   }
 
+  /// 最近日志文本，供复制、分享和原生弹窗使用。
   String get logs => _logs.join('\n');
 
+  /// 显示安卓原生反馈对话框。
   Future<void> showFeedback({
     String title = '遇到问题？',
     String message = '',
@@ -46,9 +57,14 @@ class BugReportController {
     try {
       await _channel.invokeMethod<bool>(
         'showFeedback',
-        <String, Object?>{'title': title, 'message': message, 'logs': logs},
+        <String, Object?>{
+          'title': title,
+          'message': message,
+          'logs': logs,
+        },
       );
     } on PlatformException {
+      // 测试环境、桌面环境或原生通道未就绪时，不阻断应用主流程。
     } on Object catch (error) {
       log('反馈弹窗通道异常：$error');
     } finally {

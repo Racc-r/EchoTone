@@ -16,6 +16,10 @@ import '../core/wifi_multicast_controller.dart';
 import 'lan_endpoint.dart';
 import 'share_message.dart';
 
+/// 局域网聊天与文件传输会话。
+///
+/// 同一 Wi-Fi 下：一方启动 TCP 监听并通过 UDP 广播端点；另一方发现端点后直连。
+/// 协议使用“JSON 头行 + 文件原始字节”的简单分帧，文本与文件消息复用同一条 Socket。
 class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   static const int servicePort = 47831;
   static const int discoveryPort = 47832;
@@ -119,6 +123,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     return localId != null && localId.isNotEmpty && peerId == localId;
   }
 
+  /// 主控端连接被控端前，只通过双方当前验证码判断是否为同一台本机。
   bool hasSamePairingCode(LanEndpoint endpoint) {
     final localCode = _normalizePairingCode(
       localEndpoint?.pairingCode ?? _currentPairingCode,
@@ -191,7 +196,9 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
             peers.add(endpoint);
             notifyListeners();
           }
-        } catch (_) {}
+        } catch (_) {
+          // 忽略损坏的发现广播。
+        }
       }();
     });
   }
@@ -452,6 +459,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       try {
         sender.send(payload, target, discoveryPort);
       } on SocketException catch (error) {
+        // 后台返回后系统可能回收 UDP socket；广播失败不阻断 TCP 会话，恢复前台时会重新绑定。
         BugReportController.instance.log('UDP 广播失败：$error');
       }
     }
@@ -475,7 +483,9 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
           }
         }
       }
-    } catch (_) {}
+    } catch (_) {
+      // 无法枚举网卡时退回受限广播地址。
+    }
     if (addresses.isEmpty) {
       addresses.add(InternetAddress('255.255.255.255'));
     }

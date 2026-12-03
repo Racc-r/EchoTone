@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
 
+/// 桌面分享入口小部件：点击回到应用分享页入口。
 class ShareAppWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(
         context: Context,
