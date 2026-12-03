@@ -1,0 +1,34 @@
+name: remote_control_app
+description: 局域网屏幕分享、聊天与文件传输应用，验证码配对直连。
+
+environment:
+  sdk: ">=3.0.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  ffi: ^2.1.2
+  permission_handler: ^11.3.1
+  file_picker: ^13.4.1
+  path_provider: ^2.1.6
+  flutter_miuix: ^1.4.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/fonts/MiSans-License.pdf
+    - assets/fonts/LICENSE-MiSans.txt
+  fonts:
+    - family: MiSans
+      fonts:
+        - asset: assets/fonts/MiSans-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/MiSans-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/MiSans-Semibold.ttf
+          weight: 600
