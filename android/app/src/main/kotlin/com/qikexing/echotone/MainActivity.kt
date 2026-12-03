@@ -173,36 +173,43 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "requestProjection" -> {
                         pendingProjectionResult = result
-        startActivityForResult(
-            projectionManager.createScreenCaptureIntent(),
-            PROJECTION_REQUEST_CODE,
-        )
+                        startActivityForResult(
+                            projectionManager.createScreenCaptureIntent(),
+                            PROJECTION_REQUEST_CODE,
+                        )
                     }
-                    "startCapture" -> {
+                    "startCapture" -> try {
                         val width = call.argument<Int>("width") ?: 1280
                         val height = call.argument<Int>("height") ?: 720
                         val fps = call.argument<Int>("fps") ?: 30
                         val bitrate = call.argument<Int>("bitrate") ?: 4_000_000
+                        startProjectionService()
                         screenMediaCodec.prepareEncoder(width, height, fps, bitrate)
                         pendingProjection?.let { screenMediaCodec.attachProjection(it) }
                         result.success(true)
+                    } catch (error: Exception) {
+                        result.error("SCREEN_CAPTURE_FAILED", error.message, null)
                     }
                     "stopCapture" -> {
                         screenMediaCodec.stopEncoder()
                         result.success(true)
                     }
-                    "createDecoderTexture" -> {
+                    "createDecoderTexture" -> try {
                         val entry = decoderTextureEntry
                             ?: flutterEngine.renderer.createSurfaceTexture()
                         decoderTextureEntry = entry
                         result.success(entry.id())
+                    } catch (error: Exception) {
+                        result.error("DECODER_TEXTURE_FAILED", error.message, null)
                     }
-                    "prepareDecoder" -> {
+                    "prepareDecoder" -> try {
                         val width = call.argument<Int>("width") ?: 1280
                         val height = call.argument<Int>("height") ?: 720
                         val surface = decoderTextureEntry?.surfaceTexture()?.let { Surface(it) }
                         screenMediaCodec.prepareDecoder(width, height, surface)
                         result.success(true)
+                    } catch (error: Exception) {
+                        result.error("DECODER_PREPARE_FAILED", error.message, null)
                     }
                     "decodeFrame" -> {
                         val payload = call.argument<String>("payload").orEmpty()
@@ -233,16 +240,19 @@ class MainActivity : FlutterActivity() {
             null
         }
         pendingProjection = projection
-        if (projection != null) {
-            pendingProjectionResult?.success(true)
-        } else {
-            pendingProjectionResult?.error(
-                "PROJECTION_DENIED",
-                "用户拒绝屏幕采集授权",
-                null,
-            )
-        }
+        pendingProjectionResult?.success(projection != null)
         pendingProjectionResult = null
+    }
+
+    private fun startProjectionService() {
+        val intent = Intent(this, RemoteControlService::class.java).apply {
+            action = RemoteControlService.ACTION_CAPTURE
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForegroundService(intent)
+        } else {
+            startService(intent)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
