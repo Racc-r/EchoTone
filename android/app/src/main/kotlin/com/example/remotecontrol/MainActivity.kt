@@ -140,6 +140,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        // Flutter 界面继续依据最新尺寸重建布局；这里保留原生生命周期钩子，供后续独占资源焦点切换使用。
     }
 
     private fun ensureNotificationChannel() {

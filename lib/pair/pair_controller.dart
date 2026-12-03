@@ -5,6 +5,12 @@ import 'dart:math';
 
 import 'package:path_provider/path_provider.dart';
 
+/// 验证码配对：被控端生成 6 位数字，主控端输入后校验。
+///
+/// 时效规则：
+/// - 验证码生成后 10 分钟内有效；杀掉后台再启动仍恢复显示，超过 10 分钟后界面自动恢复星号遮罩；
+/// - 未被连接过时，生成后 15 分钟内不允许再次生成；被连接导致失效后，冷却缩短为 2 分钟；
+/// - 验证码、失效时间与生成时间写入本地文件，应用进程被杀掉后再次启动仍受冷却与有效期约束。
 class PairController {
   static const Duration validWindow = Duration(minutes: 10);
   static const Duration refreshLockWindow = Duration(minutes: 15);
@@ -28,23 +34,32 @@ class PairController {
   bool get hasPeerCode => _peerCode != null;
   DateTime? get generatedAt => _generatedAt;
 
+  /// 仅在 10 分钟有效期内对外暴露验证码；过期后返回空，由界面显示遮罩。
   String? get activeCode {
     if (_code == null || codeExpired) return null;
     return _code;
   }
 
-  bool get codeExpired => _invalidated || (_generatedAt != null && _now.difference(_generatedAt!) > validWindow);
+  bool get codeExpired =>
+      _invalidated ||
+      (_generatedAt != null &&
+          _now.difference(_generatedAt!) > validWindow);
 
   bool get isRefreshLocked {
     final now = _now;
-    if (_invalidatedAt != null) return now.difference(_invalidatedAt!) < connectedRefreshLock;
-    return _generatedAt != null && now.difference(_generatedAt!) < refreshLockWindow;
+    if (_invalidatedAt != null) {
+      return now.difference(_invalidatedAt!) < connectedRefreshLock;
+    }
+    return _generatedAt != null &&
+        now.difference(_generatedAt!) < refreshLockWindow;
   }
 
   String get refreshLockDescription {
     final now = _now;
     if (_invalidatedAt != null) {
-      return now.difference(_invalidatedAt!) < connectedRefreshLock ? '2 分钟内' : '已可重新生成';
+      return now.difference(_invalidatedAt!) < connectedRefreshLock
+          ? '2 分钟内'
+          : '已可重新生成';
     }
     return '15 分钟内';
   }
@@ -55,21 +70,30 @@ class PairController {
       final dir = await getApplicationDocumentsDirectory();
       _stateFile = File('${dir.path}/pair_state.json');
       if (_stateFile!.existsSync()) {
-        final raw = jsonDecode(utf8.decode(_stateFile!.readAsBytesSync())) as Map<String, dynamic>;
+        final raw = jsonDecode(utf8.decode(_stateFile!.readAsBytesSync()))
+            as Map<String, dynamic>;
         final millis = raw['generatedAt'] as num?;
-        if (millis != null) _generatedAt = DateTime.fromMillisecondsSinceEpoch(millis.toInt());
+        if (millis != null) {
+          _generatedAt = DateTime.fromMillisecondsSinceEpoch(millis.toInt());
+        }
         final savedCode = raw['code'] as String?;
-        if (savedCode != null && savedCode.isNotEmpty) _code = savedCode;
+        if (savedCode != null && savedCode.isNotEmpty) {
+          _code = savedCode;
+        }
         _invalidated = raw['invalidated'] as bool? ?? false;
         final invalidatedMillis = raw['invalidatedAt'] as num?;
-        if (invalidatedMillis != null) _invalidatedAt = DateTime.fromMillisecondsSinceEpoch(invalidatedMillis.toInt());
+        if (invalidatedMillis != null) {
+          _invalidatedAt = DateTime.fromMillisecondsSinceEpoch(invalidatedMillis.toInt());
+        }
       }
     } catch (_) {
+      // 本地状态损坏时按全新会话处理，不阻断配对流程。
     } finally {
       _loaded = true;
     }
   }
 
+  /// 对端关闭连接后，验证码立即失效；再次生成冷却从连接结束时刻起算 2 分钟。
   void markConnectionClosed() {
     _invalidated = true;
     _invalidatedAt = _now;
@@ -77,10 +101,18 @@ class PairController {
     unawaited(_persistState());
   }
 
+  /// 生成新验证码；未连接过时距上次生成 15 分钟内拒绝，被连接失效后冷却 2 分钟。
   PairResult startHost() {
     final now = _now;
-    if (_invalidatedAt != null && now.difference(_invalidatedAt!) < connectedRefreshLock) return PairResult.rejected(currentCode: _code);
-    if (_invalidatedAt == null && _generatedAt != null && now.difference(_generatedAt!) < refreshLockWindow) return PairResult.rejected(currentCode: _code);
+    if (_invalidatedAt != null &&
+        now.difference(_invalidatedAt!) < connectedRefreshLock) {
+      return PairResult.rejected(currentCode: _code);
+    }
+    if (_invalidatedAt == null &&
+        _generatedAt != null &&
+        now.difference(_generatedAt!) < refreshLockWindow) {
+      return PairResult.rejected(currentCode: _code);
+    }
     _code = (100000 + _random.nextInt(900000)).toString();
     _generatedAt = now;
     _invalidated = false;
@@ -89,16 +121,23 @@ class PairController {
     return PairResult.ok(_code!);
   }
 
-  void acceptPeerCode(String code) => _peerCode = code.replaceAll(RegExp(r'\D'), '');
+  /// 主控端通过 BLE 广播读到被控端验证码后，登记到对端验证码槽位。
+  void acceptPeerCode(String code) =>
+      _peerCode = code.replaceAll(RegExp(r'\D'), '');
 
   PairVerdict verifyCode(String input) {
     final digits = input.replaceAll(RegExp(r'\D'), '');
     final verifyingPeerCode = _peerCode != null;
     final expected = _peerCode ?? _code;
     if (expected == null) return PairVerdict.missingPeer;
+
+    // 对端验证码只做本次配对数字匹配；本机被控端的失效/过期状态不能反向淘汰主控端收到的对端码。
     if (!verifyingPeerCode) {
       if (_invalidated) return PairVerdict.expired;
-      if (_generatedAt != null && _now.difference(_generatedAt!) > validWindow) return PairVerdict.expired;
+      if (_generatedAt != null) {
+        final expired = _now.difference(_generatedAt!) > validWindow;
+        if (expired) return PairVerdict.expired;
+      }
     }
     return expected == digits ? PairVerdict.ok : PairVerdict.mismatch;
   }
@@ -117,7 +156,9 @@ class PairController {
         }),
         flush: true,
       );
-    } catch (_) {}
+    } catch (_) {
+      // 写入失败不影响本次验证码使用；下次启动会重置冷却状态。
+    }
   }
 }
 
@@ -132,5 +173,6 @@ class PairResult {
 
   factory PairResult.ok(String code) => PairResult._(ok: true, code: code);
 
-  factory PairResult.rejected({String? currentCode}) => PairResult._(ok: false, currentCode: currentCode);
+  factory PairResult.rejected({String? currentCode}) =>
+      PairResult._(ok: false, currentCode: currentCode);
 }

@@ -1,5 +1,9 @@
 import 'package:permission_handler/permission_handler.dart';
 
+/// 按业务场景拆分权限申请。
+///
+/// 发现设备所需的定位、蓝牙权限只在用户进入配对/分享操作时申请；
+/// 通知权限只在需要后台分享状态提示时申请，避免启动时一揽子弹窗。
 class PermissionGuard {
   static const List<Permission> _discoveryPermissions = <Permission>[
     Permission.location,

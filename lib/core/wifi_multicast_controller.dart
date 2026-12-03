@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
+/// 持有 Android Wi-Fi 组播锁，保证局域网 UDP 发现包在息屏或电源优化下仍能被接收。
 class WifiMulticastController {
   WifiMulticastController._();
 
@@ -17,7 +18,9 @@ class WifiMulticastController {
     try {
       await _channel.invokeMethod<void>('acquire');
       _held = true;
-    } catch (_) {}
+    } catch (_) {
+      // 组播锁不可用时不阻断普通 UDP 发现流程。
+    }
   }
 
   Future<void> release() async {

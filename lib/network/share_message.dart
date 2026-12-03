@@ -1,8 +1,9 @@
+/// 局域网分享会话中的聊天/文件消息模型。
 class ShareMessage {
   final String id;
   final bool mine;
   final DateTime time;
-  final String type;
+  final String type; // text / file
   final String? text;
   final String? fileName;
   final int? fileSize;

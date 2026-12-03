@@ -4,6 +4,8 @@ use std::sync::Mutex;
 static FRAME_QUEUE: Mutex<Option<VecDeque<Vec<u8>>>> = Mutex::new(None);
 const MAX_FRAMES: usize = 30;
 
+/// 底栏胶囊拖动平滑状态。Rust 侧只保存上一次指针位置并做 EMA 平滑，
+/// Dart 每帧只取平滑后的坐标，避免在 UI 线程叠加额外三角函数或多次遍历。
 static NAV_STATE: Mutex<Option<NavState>> = Mutex::new(None);
 
 struct NavState {
@@ -80,6 +82,8 @@ fn queue() -> &'static Mutex<Option<VecDeque<Vec<u8>>>> {
     &FRAME_QUEUE
 }
 
+/// Flutter 通过 dart:ffi 调用 Rust 暴露的 C ABI 函数。
+/// FFI 只绑定静态导出的 C 符号；Rust 内部负责帧队列、后续编码辅助与缓冲压缩。
 #[no_mangle]
 pub extern "C" fn rc_push_frame(data: *const u8, len: usize) -> i32 {
     if data.is_null() || len == 0 {
@@ -103,6 +107,7 @@ pub extern "C" fn rc_frame_count() -> i32 {
     guard.as_ref().map(|d| d.len() as i32).unwrap_or(0)
 }
 
+/// 触控事件队列占位：后续把远端 MotionEvent 序列化后交给 Rust 做顺序与去重缓冲。
 static TOUCH_EVENTS: Mutex<VecDeque<TouchEvent>> = Mutex::new(VecDeque::new());
 const MAX_TOUCH_EVENTS: usize = 120;
 

@@ -9,6 +9,10 @@ import '../core/device_info.dart';
 import '../core/wifi_multicast_controller.dart';
 import 'lan_endpoint.dart';
 
+/// 局域网发现与 TCP 服务端点。
+///
+/// 被控端：绑定配对 TCP 端口，并周期性通过 UDP 广播本机端点；
+/// 主控端：监听 UDP 广播收集对端端点，验证码匹配后通过 TCP Socket 连接被控端。
 class LanDiscovery with WidgetsBindingObserver {
   static const int defaultServicePort = 47821;
   static const int discoveryPort = 47822;
@@ -29,6 +33,7 @@ class LanDiscovery with WidgetsBindingObserver {
 
   Stream<LanEndpoint> get found => _found.stream;
 
+  /// 被控端启动 TCP 监听并开始 UDP 端点广播。
   Future<LanEndpoint> startHost({
     required String pairingCode,
     int port = defaultServicePort,
@@ -63,13 +68,19 @@ class LanDiscovery with WidgetsBindingObserver {
         closed = true;
         onPeerClosed?.call(remote);
       }
-      socket.listen((_) {}, onDone: notifyClosed, onError: (_) => notifyClosed());
+
+      socket.listen(
+        (_) {},
+        onDone: notifyClosed,
+        onError: (_) => notifyClosed(),
+      );
       _found.add(remote);
     });
     await _startAdvertiser(endpoint);
     return endpoint;
   }
 
+  /// 主控端启动 UDP 端点监听。
   Future<void> startDiscovery({bool rebind = false}) async {
     if (rebind) {
       _datagram?.close();
@@ -77,7 +88,10 @@ class LanDiscovery with WidgetsBindingObserver {
     }
     if (_datagram != null) return;
     try {
-      _datagram = await RawDatagramSocket.bind(InternetAddress.anyIPv4, discoveryPort);
+      _datagram = await RawDatagramSocket.bind(
+        InternetAddress.anyIPv4,
+        discoveryPort,
+      );
     } catch (_) {
       _datagram = null;
       return;
@@ -100,7 +114,9 @@ class LanDiscovery with WidgetsBindingObserver {
       try {
         final map = jsonDecode(utf8.decode(datagram.data)) as Map<String, dynamic>;
         _found.add(LanEndpoint.fromMap(map));
-      } catch (_) {}
+      } catch (_) {
+        // 忽略损坏的发现广播包。
+      }
     });
   }
 
@@ -129,15 +145,24 @@ class LanDiscovery with WidgetsBindingObserver {
       final interfaces = await NetworkInterface.list();
       for (final interface in interfaces) {
         for (final address in interface.addresses) {
-          if (address.type != InternetAddressType.IPv4 || address.isLoopback) continue;
+          if (address.type != InternetAddressType.IPv4 || address.isLoopback) {
+            continue;
+          }
           final octets = address.address.split('.').map(int.parse).toList();
-          final broadcast = '${octets[0]}.${octets[1]}.${octets[2]}.255';
+          final broadcast =
+              '${octets[0]}.${octets[1]}.${octets[2]}.255';
           final broadcastAddress = InternetAddress(broadcast);
-          if (!addresses.contains(broadcastAddress)) addresses.add(broadcastAddress);
+          if (!addresses.contains(broadcastAddress)) {
+            addresses.add(broadcastAddress);
+          }
         }
       }
-    } catch (_) {}
-    if (addresses.isEmpty) addresses.add(InternetAddress('255.255.255.255'));
+    } catch (_) {
+      // 无法枚举网卡时退回受限广播地址。
+    }
+    if (addresses.isEmpty) {
+      addresses.add(InternetAddress('255.255.255.255'));
+    }
     return addresses;
   }
 
@@ -145,7 +170,9 @@ class LanDiscovery with WidgetsBindingObserver {
     final interfaces = await NetworkInterface.list();
     for (final interface in interfaces) {
       for (final address in interface.addresses) {
-        if (address.type == InternetAddressType.IPv4 && !address.isLoopback) return address.address;
+        if (address.type == InternetAddressType.IPv4 && !address.isLoopback) {
+          return address.address;
+        }
       }
     }
     return null;

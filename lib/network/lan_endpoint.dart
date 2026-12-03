@@ -1,5 +1,7 @@
 import 'dart:io';
 
+/// 局域网设备端点：配对成功后主控端按 IP:端口连接被控端。
+/// 发现阶段可用 UDP 广播；正式帧流与触控事件后续走 TCP Socket，避免 UDP 丢帧。
 class LanEndpoint {
   final String host;
   final int port;
@@ -59,6 +61,7 @@ class LanEndpoint {
         deviceId: map['deviceId'] as String?,
         androidId: map['androidId'] as String?,
         imei: map['imei'] as String?,
+        // 收到的广播一定是对端端点；发送端自身的 isLocal 标记不能带到本机解析结果里。
         isLocal: false,
       );
 }

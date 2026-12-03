@@ -3,6 +3,9 @@ import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
 
+/// 更新公告首次启动提示的本地状态。
+///
+/// 用户首次确认公告后写入本机；后续启动不再弹出。
 class AnnouncementStore {
   AnnouncementStore._();
 

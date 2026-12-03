@@ -1,5 +1,9 @@
 import 'package:flutter/services.dart';
 
+/// 本机机型与稳定设备标识。
+///
+/// Android 10 起普通应用通常无法读取 IMEI；这里优先读取系统允许的机型与 Android ID，
+/// IMEI 不可用时只保留空值，复合设备 ID 由可获取的标识组合生成。
 class DeviceIdentity {
   final String model;
   final String androidId;

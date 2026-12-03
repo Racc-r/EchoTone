@@ -1,0 +1,6 @@
+MiSans Font License Notice
+
+Copyright © 2020-2025 Beijing Xiaomi Mobile Software Co.,Ltd. All Rights Reserved.
+MiSans is provided under the MiSans Font Intellectual Property License Agreement.
+Source: https://hyperos.mi.com/font/
+The full official license agreement is retained in MiSans-License.pdf alongside these font files.
