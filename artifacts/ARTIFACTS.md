@@ -6,7 +6,7 @@
 
 | 类型 | 文件 | versionCode | versionName | 大小（字节） | SHA-256 |
 | --- | --- | --- | --- | --- | --- |
-| Release | `apks/同频-EchoTone-ALPHA-0.0.2.3-261203.0.1.apk` | 23 | `ALPHA-0.0.2.3-261203.0.1` | 66,844,258 | `0eac058d3a76ef8295f97f5e6559d7feafb602e42385ab29c516fcff80aef63d` |
+| Release | `apks/同频-EchoTone-ALPHA-0.0.2.3-261203.0.1.apk` | 23 | `ALPHA-0.0.2.3-261203.0.1` | 66,844,258 | `d3a0bbd7373335a09b4f2582140addd05d2b0ca91f0297da273897dbe3c25d3e` |
 
 ## 校验说明
 
