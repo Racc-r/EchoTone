@@ -15,9 +15,9 @@ import 'network/connection_session.dart';
 import 'network/lan_discovery.dart';
 import 'network/lan_endpoint.dart';
 import 'network/ble_pairing.dart';
-import 'network/share_message.dart';
 import 'network/share_session.dart';
 import 'remote/screen_media_controller.dart';
+import 'ui/echo_ui.dart';
 
 void main() {
   final report = BugReportController.instance;
@@ -691,8 +691,8 @@ class _ShareTabState extends State<ShareTab> {
     final colors = miuixTheme.colors;
     final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 180),
-      curve: Curves.easeOut,
+      duration: EchoMotion.standard,
+      curve: EchoMotion.effects,
       padding: EdgeInsets.only(bottom: keyboardInset),
       child: ListenableBuilder(
         listenable: _session,
@@ -701,8 +701,8 @@ class _ShareTabState extends State<ShareTab> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const _PageTitle(title: '分享'),
-              MiuixCard(
-                insideMargin: const EdgeInsets.all(18),
+              EchoCard(
+                padding: const EdgeInsets.all(18),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -723,7 +723,7 @@ class _ShareTabState extends State<ShareTab> {
                     if (_session.isActive)
                       SizedBox(
                         width: double.infinity,
-                        child: MiuixButton(
+                        child: EchoButton(
                           onPressed: _session.stopHost,
                           child: const Row(
                             mainAxisSize: MainAxisSize.min,
@@ -739,7 +739,7 @@ class _ShareTabState extends State<ShareTab> {
                     else
                       SizedBox(
                         width: double.infinity,
-                        child: MiuixButton(
+                        child: EchoButton(
                           onPressed: _startShare,
                           colors:
                               MiuixButtonDefaults.buttonColorsPrimary(context),
@@ -761,7 +761,7 @@ class _ShareTabState extends State<ShareTab> {
               if (_session.isActive)
                 SizedBox(
                   width: double.infinity,
-                  child: MiuixButton(
+                  child: EchoButton(
                     onPressed: _openWorkspace,
                     colors: MiuixButtonDefaults.buttonColorsPrimary(context),
                     child: const Row(
@@ -902,6 +902,7 @@ class _PeerPanelState extends State<_PeerPanel> {
         if (hasLocal) {
           if (index == 0) {
             return Padding(
+              key: const ValueKey('local-endpoint'),
               padding: const EdgeInsets.only(bottom: 10),
               child: Row(
                 children: [
@@ -920,6 +921,7 @@ class _PeerPanelState extends State<_PeerPanel> {
         }
         if (peers.isEmpty) {
           return Padding(
+            key: const ValueKey('peers-empty'),
             padding: const EdgeInsets.symmetric(vertical: 40),
             child: Center(
               child: MiuixText(
@@ -931,6 +933,7 @@ class _PeerPanelState extends State<_PeerPanel> {
         }
         final peer = peers[index - localIndex];
         return Padding(
+          key: ValueKey('${peer.host}:${peer.port}'),
           padding: const EdgeInsets.only(bottom: 10),
           child: Row(
             children: [
@@ -987,8 +990,8 @@ class _MessagePanelState extends State<_MessagePanel> {
       if (!mounted || !controller.hasClients) return;
       controller.animateTo(
         controller.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOut,
+        duration: EchoMotion.standard,
+        curve: EchoMotion.effects,
       );
     });
   }
@@ -1049,7 +1052,8 @@ class _MessagePanelState extends State<_MessagePanel> {
                           const SizedBox(height: 10),
                       itemBuilder: (context, index) {
                         final message = widget.session.messages[index];
-                        return _ShareBubble(
+                        return EchoBubble(
+                          key: ValueKey(message.id),
                           message: message,
                           sizeLabel: _formatSize(message.fileSize),
                           maxBubbleWidth: bubbleMaxWidth,
@@ -1058,17 +1062,15 @@ class _MessagePanelState extends State<_MessagePanel> {
                     ),
             ),
             AnimatedSlide(
-              duration: const Duration(milliseconds: 180),
-              curve: Curves.easeOut,
+              duration: EchoMotion.standard,
+              curve: EchoMotion.effects,
               offset: Offset(0, keyboardInset > 0 ? -0.05 : 0),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
                 child: Center(
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 480),
-                    child: MiuixCard(
-                      insideMargin: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 8),
+                    child: EchoGlassPanel(
                       child: Row(
                         children: [
                           Expanded(
@@ -1233,83 +1235,6 @@ class _ShareWorkspacePageState extends State<_ShareWorkspacePage> {
   }
 }
 
-class _ShareBubble extends StatelessWidget {
-  final ShareMessage message;
-  final String sizeLabel;
-  final double maxBubbleWidth;
-
-  const _ShareBubble({
-    required this.message,
-    required this.sizeLabel,
-    required this.maxBubbleWidth,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final miuixTheme = MiuixTheme.of(context);
-    final colors = miuixTheme.colors;
-    final background = message.mine
-        ? colors.primary
-        : Color.alphaBlend(
-            colors.onSurfaceVariantSummary.withOpacity(0.08),
-            colors.surface,
-          );
-    final foreground = message.mine ? colors.onPrimary : colors.onSurface;
-    return Align(
-      alignment: message.mine ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
-        constraints: BoxConstraints(
-          maxWidth: maxBubbleWidth,
-        ),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: background,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: message.mine
-                ? Colors.transparent
-                : colors.onSurfaceVariantSummary.withOpacity(0.14),
-          ),
-        ),
-        child: message.isFile
-            ? Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  MiuixIcon(icon: Icons.insert_drive_file, tint: foreground),
-                  const SizedBox(width: 10),
-                  Flexible(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        MiuixText(
-                          message.fileName ?? '文件',
-                          color: foreground,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        if (sizeLabel.isNotEmpty)
-                          MiuixText(
-                            sizeLabel,
-                            color: foreground,
-                            fontSize: 12,
-                          ),
-                        if (message.progress < 1)
-                          MiuixText(
-                            '传输中 ${(message.progress * 100).toStringAsFixed(0)}%',
-                            color: foreground,
-                            fontSize: 12,
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              )
-            : MiuixText(message.text ?? '', color: foreground),
-      ),
-    );
-  }
-}
-
 class MasterTab extends StatelessWidget {
   final bool permissionsReady;
   final String status;
@@ -1337,8 +1262,8 @@ class MasterTab extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        MiuixCard(
-          insideMargin: const EdgeInsets.all(18),
+        EchoCard(
+          padding: const EdgeInsets.all(18),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1370,7 +1295,7 @@ class MasterTab extends StatelessWidget {
               const SizedBox(height: 16),
               SizedBox(
                 width: double.infinity,
-                child: MiuixButton(
+                child: EchoButton(
                   onPressed: onConnect,
                   colors: MiuixButtonDefaults.buttonColorsPrimary(context),
                   child: const Row(
@@ -1396,8 +1321,8 @@ class MasterTab extends StatelessWidget {
         ),
         if (textureId != null || onPrepareDecoder != null) ...[
           const SizedBox(height: 16),
-          MiuixCard(
-            insideMargin: const EdgeInsets.all(18),
+          EchoCard(
+            padding: const EdgeInsets.all(18),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -1421,7 +1346,7 @@ class MasterTab extends StatelessWidget {
                 const SizedBox(height: 16),
                 SizedBox(
                   width: double.infinity,
-                  child: MiuixButton(
+                  child: EchoButton(
                     onPressed: onPrepareDecoder,
                     child: const Row(
                       mainAxisSize: MainAxisSize.min,
@@ -1441,7 +1366,7 @@ class MasterTab extends StatelessWidget {
           const SizedBox(height: 16),
           SizedBox(
             width: double.infinity,
-            child: MiuixButton(
+            child: EchoButton(
               onPressed: onOpenSettings,
               child: const Row(
                 mainAxisSize: MainAxisSize.min,
@@ -1484,8 +1409,8 @@ class HostTab extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        MiuixCard(
-          insideMargin: const EdgeInsets.all(18),
+        EchoCard(
+          padding: const EdgeInsets.all(18),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1527,7 +1452,7 @@ class HostTab extends StatelessWidget {
               const SizedBox(height: 16),
               SizedBox(
                 width: double.infinity,
-                child: MiuixButton(
+                child: EchoButton(
                   onPressed: onStart,
                   colors: MiuixButtonDefaults.buttonColorsPrimary(context),
                   child: const Row(
@@ -1543,7 +1468,7 @@ class HostTab extends StatelessWidget {
               const SizedBox(height: 12),
               SizedBox(
                 width: double.infinity,
-                child: MiuixButton(
+                child: EchoButton(
                   onPressed: onStartCapture,
                   child: const Row(
                     mainAxisSize: MainAxisSize.min,
@@ -1692,7 +1617,7 @@ class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
                             : _reachedBottom
                                 ? '我知道了'
                                 : '请继续阅读至底部';
-                    return MiuixButton(
+                    return EchoButton(
                       onPressed: _canConfirm ? _confirm : null,
                       colors: MiuixButtonDefaults.buttonColorsPrimary(context),
                       child: Row(
@@ -1754,8 +1679,8 @@ class _ProfileTabState extends State<ProfileTab> {
             padding: EdgeInsets.zero,
             children: [
               const SizedBox(height: 16),
-              MiuixCard(
-                insideMargin: const EdgeInsets.all(18),
+              EchoCard(
+                padding: const EdgeInsets.all(18),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -1796,7 +1721,7 @@ class _ProfileTabState extends State<ProfileTab> {
                     const SizedBox(height: 16),
                     SizedBox(
                       width: double.infinity,
-                      child: MiuixButton(
+                      child: EchoButton(
                         onPressed: null,
                         colors:
                             MiuixButtonDefaults.buttonColorsPrimary(context),
@@ -1814,8 +1739,8 @@ class _ProfileTabState extends State<ProfileTab> {
                 ),
               ),
               const SizedBox(height: 16),
-              MiuixCard(
-                insideMargin: const EdgeInsets.all(18),
+              EchoCard(
+                padding: const EdgeInsets.all(18),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -1834,7 +1759,7 @@ class _ProfileTabState extends State<ProfileTab> {
                     const SizedBox(height: 16),
                     SizedBox(
                       width: double.infinity,
-                      child: MiuixButton(
+                      child: EchoButton(
                         onPressed: () =>
                             BugReportController.instance.showFeedback(
                           message: '手动反馈：请描述遇到的现象、操作步骤和设备信息。',
@@ -1855,8 +1780,8 @@ class _ProfileTabState extends State<ProfileTab> {
                 ),
               ),
               const SizedBox(height: 16),
-              MiuixCard(
-                insideMargin: const EdgeInsets.all(18),
+              EchoCard(
+                padding: const EdgeInsets.all(18),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -1877,7 +1802,7 @@ class _ProfileTabState extends State<ProfileTab> {
                     const SizedBox(height: 16),
                     SizedBox(
                       width: double.infinity,
-                      child: MiuixButton(
+                      child: EchoButton(
                         onPressed: () => showUpdateAnnouncement(context,
                             enforceReading: false),
                         colors:

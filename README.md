@@ -2,7 +2,7 @@
 
 ## 版本
 - Release：versionName `ALPHA-0.0.2.3-261203.0.1`，versionCode `23`
-- Debug：versionName `BETA-0.1.0.0-8.0.1`，versionCode `8`
+- Debug：versionName `BETA-0.1.0.0-9.0.1`，versionCode `9`
 - UI：按 `flutter_miuix` / Miuix Skill 的 HyperOS 风格组件组织；本地 Skill 指南位于 `.claude/skills/flutter-miuix/`。
 
 ## 技术栈
@@ -21,6 +21,7 @@
 ## 模块
 - `lib/pair`：验证码生成与校验。
 - `lib/network`：连接会话、局域网端点发现、聊天与文件传输会话（`share_session.dart`、`share_message.dart`）。
+- `lib/ui`：共享卡片、柔光玻璃面板、气泡、动效曲线和触感反馈等 UI 规范组件。
 - `lib/capture`：屏幕采集入口。
 - `lib/core` / `rust`：Rust 原生帧队列、底栏平滑、Peer 去重与消息 ID FFI；`notification_controller.dart` 负责分享消息系统通知；`bug_report.dart` 负责运行日志收集与原生反馈对话框调用。
 
@@ -31,7 +32,7 @@
 - Flutter 3.50.1 stable、Dart 3.14.0、Rust 1.100.1 已在本环境安装验证；Rust Android cdylib 已随 APK 打包到 arm64-v8a 与 armeabi-v7a。
 - 0.0.1.7 起使用 release 构建；APK 使用独立 `android/app/release.jks` 签名。
 - Release 构建配置：applicationId `com.qikexing.echotone`；versionCode `23`；versionName `ALPHA-0.0.2.3-261203.0.1`；minSdk 24；targetSdk 35；ABI `arm64-v8a`、`armeabi-v7a`。
-- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `8`；versionName `BETA-0.1.0.0-8.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
+- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `9`；versionName `BETA-0.1.0.0-9.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
 
 ## 小米澎湃OS 适配（对照开放平台官方标准实现）
 - 官方入口：https://dev.mi.com/xiaomihyperos/app-develop ；文档中心：https://dev.mi.com/xiaomihyperos/documentation
@@ -69,7 +70,8 @@
 - 运行时权限由 `lib/core/permission_guard.dart` 按具体业务动作申请；厂商 ROM 的特殊行为待真机核对。
 
 ## 本版已完成
-- 当前未发版迭代：修复启动阶段 Flutter bindings 初始化 Zone 与 `runApp` 所在 Zone 不一致导致的 Zone mismatch；按小米大屏 UX 体验标准完成平板横屏侧边导航适配，宽屏横屏切换为 Navigation Rail，竖屏与窄分屏保留底部导航；性能优化方面，TCP 分片缓冲解析完成且确有新消息后才刷新界面，局域网网卡广播地址改为缓存复用，消息列表保留上限避免持续增长，设备列表按需构建，并清理未引用的触控注入占位类、未使用 FFI 绑定与账号占位控制器；“我的”页标题固定在顶部并与其他页面对齐，页面卡片区域单独滚动，移除标题与列表底部多余留白；分享会话补齐验证码握手认证（hello/challenge/auth/auth_ok/auth_fail），认证通过前忽略业务帧，已认证连接断开后按指数退避自动重连；文件改为分块流式收发，接收侧先建立占位消息并实时更新收发进度，文件气泡展示传输百分比；投屏码流帧按 JSON 分片头加二进制载荷传输，支持分片重组、乱序补片与帧缓冲上限；本轮接通 MediaProjection 授权 Intent、编码器输出帧回调到已认证局域网 Socket、解码器输出到 Flutter 纹理 Surface，并保留编码/解码 HandlerThread、VirtualDisplay 与纹理注册生命周期；冒烟测试补齐横屏侧边导航与竖屏底部导航视口切换校验。
+- BETA 8.0.1：修复启动阶段 Flutter bindings 初始化 Zone 与 `runApp` 所在 Zone 不一致导致的 Zone mismatch；按小米大屏 UX 体验标准完成平板横屏侧边导航适配，宽屏横屏切换为 Navigation Rail，竖屏与窄分屏保留底部导航；性能优化方面，TCP 分片缓冲解析完成且确有新消息后才刷新界面，局域网网卡广播地址改为缓存复用，消息列表保留上限避免持续增长，设备列表按需构建，并清理未引用的触控注入占位类、未使用 FFI 绑定与账号占位控制器；“我的”页标题固定在顶部并与其他页面对齐，页面卡片区域单独滚动，移除标题与列表底部多余留白；分享会话补齐验证码握手认证（hello/challenge/auth/auth_ok/auth_fail），认证通过前忽略业务帧，已认证连接断开后按指数退避自动重连；文件改为分块流式收发，接收侧先建立占位消息并实时更新收发进度，文件气泡展示传输百分比；投屏码流帧按 JSON 分片头加二进制载荷传输，支持分片重组、乱序补片与帧缓冲上限；本轮接通 MediaProjection 授权 Intent、编码器输出帧回调到已认证局域网 Socket、解码器输出到 Flutter 纹理 Surface，并保留编码/解码 HandlerThread、VirtualDisplay 与纹理注册生命周期；冒烟测试补齐横屏侧边导航与竖屏底部导航视口切换校验。
+- BETA 9.0.1：把 UI 规范中 Compose 专属机制用 Flutter 等价复刻到 `lib/ui/echo_ui.dart`：统一 `EchoCard` 卡片层级与明暗主题阴影；`EchoGlassPanel` 作为柔光玻璃操作表面，复用 `flutter_miuix` OS4 玻璃材质、描边和阴影，不重写模糊着色器；抽出 `EchoBubble` 气泡；拆分效果类与空间类动效曲线；按钮接入点按触感反馈；聊天消息与局域网设备列表补齐稳定列表 key。消息输入栏改为玻璃面板，README 同步记录本轮已完成项。
 - 0.0.2.0 / BETA 4.0.1：压缩控制页顶部留白；清除底栏标签残留下划线；修正输入框占位文字与已输入文字重叠；本机端点在分享列表置顶并标注“（本机）”且不可点按；远端端点显示机型；消息收发区分蓝色发出气泡与灰白接收气泡；消息列表随剩余空间自适应并跟随键盘上推；分享与控制建立连接前均需弹窗确认；本机读取机型、Android ID 与可获取的 IMEI 并组合稳定设备标识；验证码与生成时间持久化，后台被杀后 10 分钟内恢复显示，到期自动切换星号遮罩；未被连接时再次生成冷却 15 分钟，被连接导致失效后冷却 2 分钟；后台收到分享文本或文件消息时推送系统通知；Rust 承担底栏位置 EMA 平滑、Peer HashSet 去重与自增消息 ID。
 - 0.0.1.9 / BETA 3.0.1：底栏拖拽时胶囊实时跟随手指，新定位前清掉上一次弹簧残留速度，避免长按偶发直接跳到目标；松手归位使用和点按切换一致的弹簧速率，并按落点选中页面；反馈通道返回值按布尔类型解析，避免手动反馈触发类型转换报错；分享会话启动前台服务并持有 Wi-Fi 锁，让局域网分享在后台继续留存；MaterialApp 补齐浅色、深色主题与系统模式适配。
 - 0.0.1.8 / BETA 2.0.1：补齐按需权限申请、通知渠道与前台服务骨架、multi-resume 元数据、桌面部件点击入口与 HyperOS 适配核验清单；应用回到前台时重新绑定 UDP 发现端口，避免后台回收 socket 后广播报错。
