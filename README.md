@@ -2,7 +2,7 @@
 
 ## 版本
 - Release：versionName `ALPHA-0.0.2.3-261203.0.1`，versionCode `23`
-- 本仓库仅保存 Release 版本；Debug 版本位于私有仓库 `Racc-r/EchoTone_debug`。
+- Debug：versionName `BETA-0.1.0.0-7.0.1`，versionCode `7`
 - UI：按 `flutter_miuix` / Miuix Skill 的 HyperOS 风格组件组织；本地 Skill 指南位于 `.claude/skills/flutter-miuix/`。
 
 ## 技术栈
@@ -31,7 +31,7 @@
 - Flutter 3.50.1 stable、Dart 3.14.0、Rust 1.100.1 已在本环境安装验证；Rust Android cdylib 已随 APK 打包到 arm64-v8a 与 armeabi-v7a。
 - 0.0.1.7 起使用 release 构建；APK 使用独立 `android/app/release.jks` 签名。
 - Release 构建配置：applicationId `com.example.remotecontrol`；versionCode `23`；versionName `ALPHA-0.0.2.3-261203.0.1`；minSdk 24；targetSdk 35；ABI `arm64-v8a`、`armeabi-v7a`。
-- 本仓库不保存 Debug APK；Debug 产物与对应配置以 `EchoTone_debug` 仓库为准。
+- Debug 构建覆盖：applicationId `com.example.remotecontrol.debug`；versionCode `7`；versionName `BETA-0.1.0.0-7.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
 
 ## 小米澎湃OS 适配（对照开放平台官方标准实现）
 - 官方入口：https://dev.mi.com/xiaomihyperos/app-develop ；文档中心：https://dev.mi.com/xiaomihyperos/documentation
@@ -49,7 +49,7 @@
 ### 平板、字体与触控密度
 - 页面按窗口宽度断点设置左右边距和内容最大宽度；按钮、卡片、输入框、消息气泡和弹窗不横向拉伸占满屏幕。
 - 系统字体缩放限制在安全区间；图标按钮最小触控目标 48dp；聊天输入区在小窗和分屏下保留最大宽度约束。
-- 官方 L2 建议平板横屏使用侧边导航替代底部导航；本版仍沿用底部导航，侧边导航作为后续平板布局优化项。
+- 平板横屏且窗口宽度达到断点时，主界面与分享子页使用 `MiuixNavigationRail` 侧边导航；手机竖屏、窄分屏继续使用底部导航栏。
 
 ### 挖孔、系统栏与暗色模式
 - `windowLayoutInDisplayCutoutMode="shortEdges"` 配合 `SafeArea`/`MediaQuery` 的系统边距和挖孔内边距；横屏左右侧挖孔区域由安全区避让，避免内容被遮挡或操作不可触发。
@@ -69,6 +69,7 @@
 - 运行时权限由 `lib/core/permission_guard.dart` 按具体业务动作申请；厂商 ROM 的特殊行为待真机核对。
 
 ## 本版已完成
+- 当前未发版迭代：修复启动阶段 Flutter bindings 初始化 Zone 与 `runApp` 所在 Zone 不一致导致的 Zone mismatch；按小米大屏 UX 体验标准完成平板横屏侧边导航适配，宽屏横屏切换为 Navigation Rail，竖屏与窄分屏保留底部导航；冒烟测试补齐横屏侧边导航与竖屏底部导航视口切换校验。
 - 0.0.2.0 / BETA 4.0.1：压缩控制页顶部留白；清除底栏标签残留下划线；修正输入框占位文字与已输入文字重叠；本机端点在分享列表置顶并标注“（本机）”且不可点按；远端端点显示机型；消息收发区分蓝色发出气泡与灰白接收气泡；消息列表随剩余空间自适应并跟随键盘上推；分享与控制建立连接前均需弹窗确认；本机读取机型、Android ID 与可获取的 IMEI 并组合稳定设备标识；验证码与生成时间持久化，后台被杀后 10 分钟内恢复显示，到期自动切换星号遮罩；未被连接时再次生成冷却 15 分钟，被连接导致失效后冷却 2 分钟；后台收到分享文本或文件消息时推送系统通知；Rust 承担底栏位置 EMA 平滑、Peer HashSet 去重与自增消息 ID。
 - 0.0.1.9 / BETA 3.0.1：底栏拖拽时胶囊实时跟随手指，新定位前清掉上一次弹簧残留速度，避免长按偶发直接跳到目标；松手归位使用和点按切换一致的弹簧速率，并按落点选中页面；反馈通道返回值按布尔类型解析，避免手动反馈触发类型转换报错；分享会话启动前台服务并持有 Wi-Fi 锁，让局域网分享在后台继续留存；MaterialApp 补齐浅色、深色主题与系统模式适配。
 - 0.0.1.8 / BETA 2.0.1：补齐按需权限申请、通知渠道与前台服务骨架、multi-resume 元数据、桌面部件点击入口与 HyperOS 适配核验清单；应用回到前台时重新绑定 UDP 发现端口，避免后台回收 socket 后广播报错。
