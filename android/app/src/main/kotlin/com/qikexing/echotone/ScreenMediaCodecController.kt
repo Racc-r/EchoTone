@@ -34,6 +34,8 @@ class ScreenMediaCodecController(private val context: Context) {
     private var virtualDisplay: VirtualDisplay? = null
     private var decoderSurface: Surface? = null
     private var captureSurface: Surface? = null
+    private var projection: MediaProjection? = null
+    private var projectionCallback: MediaProjection.Callback? = null
 
     private var encoderThread: HandlerThread? = null
     private var encoderHandler: Handler? = null
@@ -80,6 +82,14 @@ class ScreenMediaCodecController(private val context: Context) {
 
     fun attachProjection(projection: MediaProjection) {
         val surface = captureSurface ?: return
+        this.projection = projection
+        val callback = object : MediaProjection.Callback() {
+            override fun onStop() {
+                stopEncoder()
+            }
+        }
+        projectionCallback = callback
+        projection.registerCallback(callback, null)
         val densityDpi = context.resources.displayMetrics.densityDpi
         virtualDisplay = projection.createVirtualDisplay(
             "echotone-screen-capture",
@@ -105,6 +115,12 @@ class ScreenMediaCodecController(private val context: Context) {
     }
 
     fun stopEncoder() {
+        projectionCallback?.let { callback ->
+            projection?.unregisterCallback(callback)
+        }
+        projectionCallback = null
+        projection = null
+
         encoderHandler?.removeCallbacksAndMessages(null)
         encoderThread?.quitSafely()
         encoderThread = null

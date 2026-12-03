@@ -21,6 +21,7 @@ class RemoteControlService : Service() {
         const val NOTIFICATION_ID = 1001
         const val ACTION_START = "com.qikexing.echotone.action.START"
         const val ACTION_STOP = "com.qikexing.echotone.action.STOP"
+        const val ACTION_CAPTURE = "com.qikexing.echotone.action.CAPTURE"
     }
 
     override fun onCreate() {
@@ -36,10 +37,10 @@ class RemoteControlService : Service() {
 
         val notification = buildNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val foregroundType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            val foregroundType = if (intent?.action == ACTION_CAPTURE) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
             } else {
-                0
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
             }
             startForeground(NOTIFICATION_ID, notification, foregroundType)
         } else {
