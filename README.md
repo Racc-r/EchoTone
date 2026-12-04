@@ -2,7 +2,7 @@
 
 ## 版本
 - Release：versionName `ALPHA-0.0.2.3-261203.0.1`，versionCode `23`
-- Debug：versionName `BETA-0.1.0.0-14.0.1`，versionCode `14`
+- Debug：versionName `BETA-0.1.0.0-15.0.1`，versionCode `15`
 - UI：按 `flutter_miuix` / Miuix Skill 的 HyperOS 风格组件组织；本地 Skill 指南位于 `.claude/skills/flutter-miuix/`。
 
 ## 技术栈
@@ -31,7 +31,7 @@
 - Flutter 3.50.1 stable、Dart 3.14.0、Rust 1.100.1 已在本环境安装验证；Rust Android cdylib 已随 APK 打包到 arm64-v8a 与 armeabi-v7a。
 - 0.0.1.7 起使用 release 构建；APK 使用独立 `android/app/release.jks` 签名。
 - Release 构建配置：applicationId `com.qikexing.echotone`；versionCode `23`；versionName `ALPHA-0.0.2.3-261203.0.1`；minSdk 24；targetSdk 35；ABI `arm64-v8a`、`armeabi-v7a`。
-- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `14`；versionName `BETA-0.1.0.0-14.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
+- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `15`；versionName `BETA-0.1.0.0-15.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
 - 本轮合并 PR #1 后未重新构建 APK。
 
 ## 小米澎湃OS 适配（对照开放平台官方标准实现）
@@ -70,7 +70,7 @@
 - 运行时权限由 `lib/core/permission_guard.dart` 按具体业务动作申请；厂商 ROM 的特殊行为待真机核对。
 
 ## 本版已完成
-- BETA 14.0.1 源码迭代（本轮未打包）：合并私有 Debug PR #1「后端源码接入 + 设备与消息二级页修复」；纳入 Go 账号 API、会话令牌、设备心跳、设备归属校验、bbolt 存储、管理后台、WebSocket 中继与 Dart 客户端接入层；消息面板改为跟随会话变更刷新，使连接状态、消息列表和输入框可用状态同步更新。后端暂未在应用界面正式接线，也未部署或完成跨网真机验证；回归校验为 15 个 Flutter 测试、7 个 Rust 测试通过，静态分析仅保留基线一致的 6 条 info。
+- BETA 15.0.1 源码迭代（本轮未打包）：合并私有 Debug PR #1「后端源码接入 + 设备与消息二级页修复」；纳入 Go 账号 API、会话令牌、设备心跳、设备归属校验、bbolt 存储、管理后台、WebSocket 中继与 Dart 客户端接入层；消息面板改为跟随会话变更刷新，使连接状态、消息列表和输入框可用状态同步更新。后端暂未在应用界面正式接线，也未部署或完成跨网真机验证；回归校验为 15 个 Flutter 测试、7 个 Rust 测试通过，静态分析仅保留基线一致的 6 条 info。
 - BETA 14.0.1（versionCode 14）：继承 13.0.1 的整套 UI 校准与既有业务能力，全局文本样式统一去除设备页、消息页与“我的”页残留文字下划线；导航框架、自适应断点、配对握手、聊天文件会话、权限串行队列与 Rust 帧管线保持不变；回归校验为 14 个 Flutter 测试、7 个 Rust 测试通过，静态分析仅保留基线一致的 6 条 info。
 - BETA 13.0.1（versionCode 13）：在整套 UI 与图标推翻重做的基础上，按澎湃记 UI 规范与 `flutter_miuix` Skill 完成校准：控件与芯片圆角、导航图标刻度、浅色卡片阴影、玻璃面板无 backdrop 时的语义色降级填充；键盘内边距与消息滚动回顶归入空间类动画。导航框架、自适应断点、配对握手、聊天文件会话、权限串行队列与 Rust 帧管线保持不变；回归校验为 14 个 Flutter 测试、7 个 Rust 测试通过，静态分析仅保留基线一致的 6 条 info。
 - BETA 12.0.1（versionCode 12）：整套 UI 与图标推翻重做——设计系统、页面布局、卡片、气泡、输入栏、导航与页面图标及选中/禁用状态视觉重新组织；设备发现、聊天会话、控制占位、分享主页、工作台、“我的”、公告弹窗全覆盖。导航框架、横竖屏/分屏自适应、配对握手、聊天文件会话、权限串行队列与 Rust 帧管线保持不变；修复消息输入框缺少 Material 祖先导致的 FlutterError；公告确认按钮仍关闭点按触感，其他按钮保留默认触感。
