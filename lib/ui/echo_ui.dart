@@ -4,11 +4,11 @@ import 'package:flutter_miuix/miuix.dart';
 
 import '../network/share_message.dart';
 
-/// HyperOS / MIUI 风格在 Flutter 层的统一规格。
+/// EchoTone 共享设计系统：设计 token、动效/触感入口与统一外观组件。
 ///
-/// 这里只复刻规范中 Compose 专属机制的 Flutter 对应实现：卡片层级与阴影、玻璃表面、
-/// 气泡、动效曲线和列表稳定标识。模糊、描边、折射材质直接复用
-/// `flutter_miuix` 已提供的 `MiuixGlass*` / `MiuixCard`，不重复实现着色器。
+/// 颜色一律取自 [MiuixTheme.of(context).colors] 的语义角色，不写死 RGB；
+/// 明暗主题下都保持可读。模糊、描边、折射材质直接复用 `flutter_miuix`
+/// 提供的 `MiuixGlass*` / `MiuixCard`，不在本文件重复实现着色器。
 class EchoUiSpec {
   EchoUiSpec._();
 
@@ -20,7 +20,7 @@ class EchoUiSpec {
   static const EdgeInsets cardMargin = EdgeInsets.fromLTRB(12, 0, 12, 12);
 
   /// 分组卡片内边距。
-  static const EdgeInsets cardPadding = EdgeInsets.all(18);
+  static const EdgeInsets cardPadding = EdgeInsets.all(20);
 
   /// 页面标题到下方标签栏 / 卡片的间距。
   static const double sectionTitleGap = 16;
@@ -49,7 +49,10 @@ class EchoUiSpec {
   static const double cardCornerRadius = 20;
 
   /// 气泡圆角。
-  static const double bubbleCornerRadius = 16;
+  static const double bubbleCornerRadius = 18;
+
+  /// 气泡尾部（贴边一侧）的小圆角。
+  static const double bubbleTailRadius = 8;
 
   /// 控件 / 输入框圆角。
   static const double controlCornerRadius = 14;
@@ -77,7 +80,7 @@ class EchoUiSpec {
   static const double iconSizeSmall = 18;
 
   /// 文件 / 设备前置图标容器边长。
-  static const double leadingBoxSize = 44;
+  static const double leadingBoxSize = 46;
 
   // ---------------------------------------------------------------------------
   // 字号、字重与行高 token。
@@ -93,10 +96,24 @@ class EchoUiSpec {
   static const FontWeight fontWeightBody = FontWeight.w400;
 
   /// 气泡内边距。
-  static const EdgeInsets bubblePadding = EdgeInsets.all(12);
+  static const EdgeInsets bubblePadding = EdgeInsets.symmetric(
+    horizontal: 14,
+    vertical: 11,
+  );
+
+  // ---------------------------------------------------------------------------
+  // 触控与进度 token。
+  // ---------------------------------------------------------------------------
+
+  /// 最小触控目标边长（dp），与 `AdaptiveLayout.minTouchTarget` 对齐。
+  static const double touchTargetMin = 48;
+
+  /// 文件传输进度条最小高度。
+  static const double progressBarMinHeight = 5;
 }
 
-/// 透明度、颜色等效果类动画使用的 Flutter 曲线。
+/// 动效分组：透明度 / 颜色 / 遮罩等效果类动画，与尺寸 / 位置 / 缩放等
+/// 空间类动画继续使用两组独立曲线。
 class EchoMotion {
   EchoMotion._();
 
@@ -114,6 +131,7 @@ class EchoMotion {
 class EchoHaptic {
   EchoHaptic._();
 
+  /// 点按触感：先轻量选择反馈，再执行原回调。
   static VoidCallback? tapGuard(VoidCallback? onPressed) {
     if (onPressed == null) return null;
     return () {
@@ -125,7 +143,52 @@ class EchoHaptic {
   static void longPress() => HapticFeedback.mediumImpact();
 }
 
-/// 规范分组卡片： squircle 圆角、浅色主题阴影、深色主题关闭阴影。
+/// 统一图标包装：全部使用 Material outline 线性字形，三态颜色由语义角色解析。
+///
+/// - [selected]：主色高亮；
+/// - [disabled]：禁用弱化色；
+/// - 其余为常规未选中态。
+///
+/// [size] 走 [EchoUiSpec] 刻度（导航 [EchoUiSpec.iconSizeNav]、卡片
+/// [EchoUiSpec.iconSizeCard]、按钮 [EchoUiSpec.iconSizeButton]、辅助
+/// [EchoUiSpec.iconSizeSmall]）；[label] 为空时图标为装饰性，不挂语义标签。
+class EchoIcon extends StatelessWidget {
+  const EchoIcon({
+    super.key,
+    required this.icon,
+    this.size,
+    this.selected = false,
+    this.disabled = false,
+    this.label,
+  });
+
+  final IconData icon;
+  final double? size;
+  final bool selected;
+  final bool disabled;
+  final String? label;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = MiuixTheme.of(context).colors;
+    final Color tint;
+    if (disabled) {
+      tint = colors.disabledOnSurface;
+    } else if (selected) {
+      tint = colors.primary;
+    } else {
+      tint = colors.onSurfaceVariantSummary;
+    }
+    return MiuixIcon(
+      icon: icon,
+      tint: tint,
+      size: size ?? EchoUiSpec.iconSizeCard,
+      contentDescription: label,
+    );
+  }
+}
+
+/// 规范分组卡片：squircle 圆角、浅色主题柔和阴影、深色主题关闭阴影。
 class EchoCard extends StatelessWidget {
   const EchoCard({
     super.key,
@@ -144,16 +207,17 @@ class EchoCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final brightness = Theme.of(context).brightness;
-    final shadows = brightness == Brightness.light
-        ? const [
+    final theme = MiuixTheme.of(context);
+    final light = theme.brightness == Brightness.light;
+    final shadows = light
+        ? <BoxShadow>[
             BoxShadow(
-              color: Color.fromARGB(28, 0, 0, 0),
-              blurRadius: 7,
-              offset: Offset(0, 2),
+              color: theme.colors.onSurface.withValues(alpha: 0.10),
+              blurRadius: 10,
+              offset: const Offset(0, 3),
             ),
           ]
-        : <BoxShadow>[];
+        : const <BoxShadow>[];
 
     return Container(
       margin: margin,
@@ -170,8 +234,8 @@ class EchoCard extends StatelessWidget {
 
 /// 玻璃操作表面：复用 `flutter_miuix` 的弹窗玻璃材质、描边与阴影。
 ///
-/// 若需要背景采样，`MiuixLayerBackdropCapture` 必须与消费同一 backdrop 的玻璃组件
-/// 互为兄弟节点；不能把玻璃组件包进捕获子树，避免递归采样。
+/// 若需要背景采样，`MiuixLayerBackdropCapture` 必须与消费同一 backdrop 的
+/// 玻璃组件互为兄弟节点；不能把玻璃组件包进捕获子树，避免递归采样。
 class EchoGlassPanel extends StatelessWidget {
   const EchoGlassPanel({
     super.key,
@@ -189,7 +253,7 @@ class EchoGlassPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
+    final dark = MiuixTheme.of(context).brightness == Brightness.dark;
     return MiuixGlassPanel(
       material: MiuixGlassMaterials.popupViewGlass(dark),
       stroke: MiuixGlassStrokes.small(dark),
@@ -224,12 +288,13 @@ class EchoButton extends StatelessWidget {
       onPressed: hapticFeedback ? EchoHaptic.tapGuard(onPressed) : onPressed,
       colors: colors ??
           (primary ? MiuixButtonDefaults.buttonColorsPrimary(context) : null),
+      minHeight: EchoUiSpec.touchTargetMin,
       child: child,
     );
   }
 }
 
-/// 卡片标题行：前置线性图标 + 主标题 + 可选描述次行 + 可选尾部组件。
+/// 卡片标题行：前置图标容器 + 主标题 + 可选描述次行 + 可选尾部组件。
 ///
 /// 所有卡片头部统一走该组件，保证图标刻度、左对齐基线与标题/描述层级一致。
 class EchoCardHeader extends StatelessWidget {
@@ -252,15 +317,25 @@ class EchoCardHeader extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        MiuixIcon(
-          icon: icon,
-          tint: colors.primary,
-          size: EchoUiSpec.iconSizeCard,
+        Container(
+          width: EchoUiSpec.leadingBoxSize,
+          height: EchoUiSpec.leadingBoxSize,
+          decoration: BoxDecoration(
+            color: colors.surfaceContainerHigh,
+            borderRadius:
+                BorderRadius.circular(EchoUiSpec.chipCornerRadius),
+          ),
+          child: EchoIcon(
+            icon: icon,
+            size: EchoUiSpec.iconSizeCard,
+            selected: true,
+          ),
         ),
         const SizedBox(width: EchoUiSpec.spaceMd),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
               MiuixText(
                 title,
@@ -287,7 +362,7 @@ class EchoCardHeader extends StatelessWidget {
   }
 }
 
-/// 空态占位：居中图标 + 标题 + 辅助说明，供设备列表与消息会话复用。
+/// 空态占位：居中图标徽章 + 标题 + 辅助说明，供设备列表与消息会话复用。
 class EchoEmptyState extends StatelessWidget {
   const EchoEmptyState({
     super.key,
@@ -313,16 +388,15 @@ class EchoEmptyState extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: EchoUiSpec.leadingBoxSize,
-              height: EchoUiSpec.leadingBoxSize,
+              width: EchoUiSpec.leadingBoxSize + EchoUiSpec.spaceSm,
+              height: EchoUiSpec.leadingBoxSize + EchoUiSpec.spaceSm,
               decoration: BoxDecoration(
                 color: colors.surfaceContainerHigh,
                 borderRadius:
-                    BorderRadius.circular(EchoUiSpec.chipCornerRadius),
+                    BorderRadius.circular(EchoUiSpec.cardCornerRadius),
               ),
-              child: MiuixIcon(
+              child: EchoIcon(
                 icon: icon,
-                tint: colors.onSurfaceVariantSummary,
                 size: EchoUiSpec.iconSizeCard,
               ),
             ),
@@ -354,7 +428,7 @@ String _formatBubbleTime(DateTime time) {
   return '$hour:$minute';
 }
 
-/// 聊天 / 文件气泡，按主题角色色、圆角和细描边绘制。
+/// 聊天 / 文件气泡：发出与接收分色，贴边一侧使用小尾部圆角。
 class EchoBubble extends StatelessWidget {
   const EchoBubble({
     super.key,
@@ -374,14 +448,28 @@ class EchoBubble extends StatelessWidget {
     final colors = MiuixTheme.of(context).colors;
     final background = message.mine
         ? colors.primary
-        : Color.alphaBlend(
-            colors.onSurfaceVariantSummary.withValues(alpha: 0.08),
-            colors.surface,
-          );
+        : colors.surfaceContainerHigh;
     final foreground = message.mine ? colors.onPrimary : colors.onSurface;
     final metaForeground = message.mine
         ? colors.onPrimary.withValues(alpha: 0.82)
         : colors.onSurfaceVariantSummary;
+    final borderColor = message.mine
+        ? Colors.transparent
+        : colors.outline.withValues(alpha: 0.14);
+
+    final radius = message.mine
+        ? const BorderRadius.only(
+            topLeft: Radius.circular(EchoUiSpec.bubbleCornerRadius),
+            topRight: Radius.circular(EchoUiSpec.bubbleCornerRadius),
+            bottomLeft: Radius.circular(EchoUiSpec.bubbleCornerRadius),
+            bottomRight: Radius.circular(EchoUiSpec.bubbleTailRadius),
+          )
+        : const BorderRadius.only(
+            topLeft: Radius.circular(EchoUiSpec.bubbleCornerRadius),
+            topRight: Radius.circular(EchoUiSpec.bubbleCornerRadius),
+            bottomRight: Radius.circular(EchoUiSpec.bubbleCornerRadius),
+            bottomLeft: Radius.circular(EchoUiSpec.bubbleTailRadius),
+          );
 
     return Align(
       alignment: message.mine ? Alignment.centerRight : Alignment.centerLeft,
@@ -396,13 +484,8 @@ class EchoBubble extends StatelessWidget {
             padding: EchoUiSpec.bubblePadding,
             decoration: BoxDecoration(
               color: background,
-              borderRadius:
-                  BorderRadius.circular(EchoUiSpec.bubbleCornerRadius),
-              border: Border.all(
-                color: message.mine
-                    ? Colors.transparent
-                    : colors.onSurfaceVariantSummary.withValues(alpha: 0.14),
-              ),
+              borderRadius: radius,
+              border: Border.all(color: borderColor),
             ),
             child: message.isFile
                 ? _FileContent(
@@ -414,7 +497,7 @@ class EchoBubble extends StatelessWidget {
                 : MiuixText(
                     message.text ?? '',
                     color: foreground,
-                    style: const TextStyle(height: EchoUiSpec.lineHeightBody),
+                    height: EchoUiSpec.lineHeightBody,
                   ),
           ),
           if (showTime) ...[
@@ -457,8 +540,8 @@ class _FileContent extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          width: EchoUiSpec.leadingBoxSize * 0.82,
-          height: EchoUiSpec.leadingBoxSize * 0.82,
+          width: EchoUiSpec.leadingBoxSize * 0.84,
+          height: EchoUiSpec.leadingBoxSize * 0.84,
           decoration: BoxDecoration(
             color: foreground.withValues(alpha: 0.12),
             borderRadius:
@@ -498,7 +581,7 @@ class _FileContent extends StatelessWidget {
                       BorderRadius.circular(EchoUiSpec.badgeCornerRadius),
                   child: LinearProgressIndicator(
                     value: message.progress.clamp(0, 1),
-                    minHeight: 4,
+                    minHeight: EchoUiSpec.progressBarMinHeight,
                     color: foreground,
                     backgroundColor: foreground.withValues(alpha: 0.2),
                   ),

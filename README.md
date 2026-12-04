@@ -2,7 +2,7 @@
 
 ## 版本
 - Release：versionName `ALPHA-0.0.2.3-261203.0.1`，versionCode `23`
-- Debug：versionName `BETA-0.1.0.0-11.0.1`，versionCode `11`
+- Debug：versionName `BETA-0.1.0.0-12.0.1`，versionCode `12`
 - UI：按 `flutter_miuix` / Miuix Skill 的 HyperOS 风格组件组织；本地 Skill 指南位于 `.claude/skills/flutter-miuix/`。
 
 ## 技术栈
@@ -32,7 +32,7 @@
 - Flutter 3.50.1 stable、Dart 3.14.0、Rust 1.100.1 已在本环境安装验证；Rust Android cdylib 已随 APK 打包到 arm64-v8a 与 armeabi-v7a。
 - 0.0.1.7 起使用 release 构建；APK 使用独立 `android/app/release.jks` 签名。
 - Release 构建配置：applicationId `com.qikexing.echotone`；versionCode `23`；versionName `ALPHA-0.0.2.3-261203.0.1`；minSdk 24；targetSdk 35；ABI `arm64-v8a`、`armeabi-v7a`。
-- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `11`；versionName `BETA-0.1.0.0-11.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
+- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `12`；versionName `BETA-0.1.0.0-12.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
 
 ## 小米澎湃OS 适配（对照开放平台官方标准实现）
 - 官方入口：https://dev.mi.com/xiaomihyperos/app-develop ；文档中心：https://dev.mi.com/xiaomihyperos/documentation
@@ -70,6 +70,7 @@
 - 运行时权限由 `lib/core/permission_guard.dart` 按具体业务动作申请；厂商 ROM 的特殊行为待真机核对。
 
 ## 本版已完成
+- BETA 12.0.1（versionCode 12）：整套 UI 与图标推翻重做——设计系统、页面布局、卡片、气泡、输入栏、导航与页面图标及选中/禁用状态视觉重新组织；设备发现、聊天会话、控制占位、分享主页、工作台、“我的”、公告弹窗全覆盖。导航框架、横竖屏/分屏自适应、配对握手、聊天文件会话、权限串行队列与 Rust 帧管线保持不变；修复消息输入框缺少 Material 祖先导致的 FlutterError；公告确认按钮仍关闭点按触感，其他按钮保留默认触感。
 - BETA 11.0.1（versionCode 11）：UI 全量精致化重构——字号层级、字重、行高、间距、圆角、卡片阴影/描边与明暗语义色统一收进 `EchoUiSpec`，页面复用同一套视觉 token；设备列表卡片补齐空态等待发现、未配对/局域网、已连接、本机禁用四种状态；消息会话页重写收发分色气泡、文件卡片、传输进度条、时间戳、输入栏与空态；导航与页面图标统一为线性风格，导航框架、自适应适配与既有业务流程保持不变。投屏帧管线向 Rust 下沉：有界帧队列（上限 30、满员丢弃最旧）、帧序号与毫秒时间戳元数据、分片槽位重组与乱序补片、待重组/就绪帧上限与重置淘汰；Dart/平台通道仅保留协议桥接、FFI 封装与 native 缺失时的 Dart 兜底；既有 MethodChannel 名称、JSON 帧头字段、分片 framing 与公开 Dart 类签名保持不变；Rust 侧补充 7 个单元测试。
 - BETA 10.0.1：公告弹窗确认按钮关闭点按触感反馈，其余按钮保留默认触感反馈；权限请求进入串行队列，消除 `PermissionHandler.PermissionManager` 并发请求冲突；输入法 inset 监听隔离到独立组件，避免键盘弹起时整页卡片与会话树跟随重建；用户拒绝屏幕采集时静默返回，不弹出问题或日志反馈提示；采集链路补充 MediaProjection 前台服务类型、投影回调注册与原生编解码异常回传，加固授权采集和接收投屏入口的稳定性；页面标题、标签栏与分组卡片间距按 `EchoUiSpec` 与 Miuix 导航规范统一；反馈弹窗的反馈、复制日志、关闭按钮保留。
 - BETA 9.0.1：把 UI 规范中 Compose 专属机制用 Flutter 等价复刻到 `lib/ui/echo_ui.dart`：统一 `EchoCard` 卡片层级与明暗主题阴影；`EchoGlassPanel` 作为柔光玻璃操作表面，复用 `flutter_miuix` OS4 玻璃材质、描边和阴影，不重写模糊着色器；抽出 `EchoBubble` 气泡；拆分效果类与空间类动效曲线；聊天消息与局域网设备列表补齐稳定列表 key。消息输入栏改为玻璃面板，README 同步记录本轮已完成项。
