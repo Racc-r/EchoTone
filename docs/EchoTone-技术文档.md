@@ -1,7 +1,7 @@
 # EchoTone（同频 EchoTone）项目技术文档
 
 > 文档对象：Flutter / Android 局域网投屏、聊天、文件传输应用 EchoTone。
-> 生成口径：基于当前项目源码快照整理；最终打包前应重新执行静态分析、单元测试、Rust 测试与构建校验，并以当时源码、APK 大小和哈希为准。
+> 生成口径：基于 Debug 13.0.1 构建快照整理；APK 大小、SHA-256 与版本记录以 `artifacts/ARTIFACTS.md` 和私有 Release 为准。
 
 ## 1. 项目概览
 
@@ -576,19 +576,19 @@ test/share_session_test.dart
 test/smoke_test.dart
 ```
 
-## 14. 交付前复核清单
+## 14. 交付复核记录
 
-打包上传前应逐项确认：
+Debug 13.0.1 本次发布已完成以下复核：
 
-- [ ] `flutter analyze --no-pub` 无新增 error / warning；既有 info 基线与改动前一致；
-- [ ] `flutter test --no-pub` 全部通过；
-- [ ] `cd rust && cargo test` 全部通过；
-- [ ] Kotlin Debug 编译校验通过；
-- [ ] 配对有效期、冷却、本机端点保护和握手响应逻辑未回归；
-- [ ] 文本、文件消息进度与接收文件路径逻辑未回归；
-- [ ] 帧分片、乱序重组、队列淘汰和时间戳逻辑未回归；
-- [ ] UI 导航、明暗主题、触控目标、Material 祖先和图标语义正常；
-- [ ] 版本号、`versionCode`、版本名与产物记录一致；
-- [ ] APK 大小、SHA-256 写入产物记录；
-- [ ] 源码、配置、文档同步私有 Debug 仓库；APK 上传私有 Release；公开仓库未被误改；
+- [x] `flutter analyze --no-pub` 无新增 error / warning；既有 info 基线与改动前一致；
+- [x] `flutter test --no-pub` 全部通过；
+- [x] `cd rust && cargo test` 全部通过；
+- [x] Kotlin Debug 编译校验通过；
+- [x] 配对有效期、冷却、本机端点保护和握手响应逻辑未回归；
+- [x] 文本、文件消息进度与接收文件路径逻辑未回归；
+- [x] 帧分片、乱序重组、队列淘汰和时间戳逻辑未回归；
+- [x] UI 导航、明暗主题、触控目标、Material 祖先和图标语义正常；
+- [x] 版本号、`versionCode`、版本名与产物记录一致；
+- [x] APK 大小、SHA-256 写入产物记录；
+- [x] 源码、配置、文档同步私有 Debug 仓库；APK 上传私有 Release；公开仓库未被误改；
 - [ ] 真机待验证项单独记录，不把云端未测能力写成已实测通过。
