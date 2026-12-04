@@ -666,8 +666,9 @@ class _KeyboardInsetPadding extends StatelessWidget {
   Widget build(BuildContext context) {
     final inset = MediaQuery.viewInsetsOf(context).bottom;
     return AnimatedContainer(
-      duration: EchoMotion.standard,
-      curve: EchoMotion.effects,
+      // 内边距引起布局位置 / 尺寸变化，属空间类动画，使用空间曲线与时长。
+      duration: EchoMotion.spatialDuration,
+      curve: EchoMotion.spatialCurve,
       padding: EdgeInsets.only(bottom: inset),
       child: child,
     );
@@ -1196,8 +1197,9 @@ class _MessagePanelState extends State<_MessagePanel> {
       if (!mounted || !controller.hasClients) return;
       controller.animateTo(
         controller.position.maxScrollExtent,
-        duration: EchoMotion.standard,
-        curve: EchoMotion.effects,
+        // 滚动位置变化属空间类动画，使用空间曲线与时长。
+        duration: EchoMotion.spatialDuration,
+        curve: EchoMotion.spatialCurve,
       );
     });
   }

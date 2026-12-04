@@ -54,11 +54,11 @@ class EchoUiSpec {
   /// 气泡尾部（贴边一侧）的小圆角。
   static const double bubbleTailRadius = 8;
 
-  /// 控件 / 输入框圆角。
-  static const double controlCornerRadius = 14;
+  /// 控件 / 输入框圆角（对应规范 ControlCorner 16）。
+  static const double controlCornerRadius = 16;
 
-  /// 标签、徽章、小型容器圆角。
-  static const double chipCornerRadius = 12;
+  /// 标签、徽章、小型容器圆角（对应规范按钮 / 芯片 15）。
+  static const double chipCornerRadius = 15;
 
   /// 极小徽标圆角。
   static const double badgeCornerRadius = 10;
@@ -67,8 +67,8 @@ class EchoUiSpec {
   // 图标尺寸 token：导航、卡片前置、按钮与小图标保持同一套刻度。
   // ---------------------------------------------------------------------------
 
-  /// 导航栏图标。
-  static const double iconSizeNav = 24;
+  /// 导航栏图标（底栏默认刻度 25；侧栏插槽由 FittedBox 等比容纳）。
+  static const double iconSizeNav = 25;
 
   /// 卡片前置主图标。
   static const double iconSizeCard = 22;
@@ -212,9 +212,9 @@ class EchoCard extends StatelessWidget {
     final shadows = light
         ? <BoxShadow>[
             BoxShadow(
-              color: theme.colors.onSurface.withValues(alpha: 0.10),
-              blurRadius: 10,
-              offset: const Offset(0, 3),
+              color: theme.colors.onSurface.withValues(alpha: 0.11),
+              blurRadius: 7,
+              offset: const Offset(0, 2),
             ),
           ]
         : const <BoxShadow>[];
@@ -253,8 +253,13 @@ class EchoGlassPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dark = MiuixTheme.of(context).brightness == Brightness.dark;
+    final theme = MiuixTheme.of(context);
+    final dark = theme.brightness == Brightness.dark;
     return MiuixGlassPanel(
+      // 未接入 backdrop 捕获时，面板由组件内部降级为实色；填充取语义
+      // surfaceContainerHigh，避免沿用包内置的硬编码白 / 深灰底。若后续接入
+      // backdrop，捕获层必须与本面板互为兄弟节点，不得包进同一采样子树。
+      fill: theme.colors.surfaceContainerHigh,
       material: MiuixGlassMaterials.popupViewGlass(dark),
       stroke: MiuixGlassStrokes.small(dark),
       shadow: MiuixGlassShadows.regular,
