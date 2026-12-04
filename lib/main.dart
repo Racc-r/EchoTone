@@ -81,6 +81,51 @@ class _HyperOsPageTransitionsBuilder extends PageTransitionsBuilder {
   }
 }
 
+TextStyle _noDecorationTextStyle(TextStyle style) =>
+    style.copyWith(decoration: TextDecoration.none);
+
+MiuixTextStyles _appTextStyles() {
+  final base = defaultTextStyles();
+  return MiuixTextStyles(
+    main: _noDecorationTextStyle(base.main),
+    paragraph: _noDecorationTextStyle(base.paragraph),
+    body1: _noDecorationTextStyle(base.body1),
+    body2: _noDecorationTextStyle(base.body2),
+    button: _noDecorationTextStyle(base.button),
+    footnote1: _noDecorationTextStyle(base.footnote1),
+    footnote2: _noDecorationTextStyle(base.footnote2),
+    headline1: _noDecorationTextStyle(base.headline1),
+    headline2: _noDecorationTextStyle(base.headline2),
+    subtitle: _noDecorationTextStyle(base.subtitle),
+    title1: _noDecorationTextStyle(base.title1),
+    title2: _noDecorationTextStyle(base.title2),
+    title3: _noDecorationTextStyle(base.title3),
+    title4: _noDecorationTextStyle(base.title4),
+  );
+}
+
+TextTheme _noDecorationTextTheme(TextTheme base) {
+  TextStyle? noDecoration(TextStyle? style) =>
+      style == null ? null : _noDecorationTextStyle(style);
+  return TextTheme(
+    displayLarge: noDecoration(base.displayLarge),
+    displayMedium: noDecoration(base.displayMedium),
+    displaySmall: noDecoration(base.displaySmall),
+    headlineLarge: noDecoration(base.headlineLarge),
+    headlineMedium: noDecoration(base.headlineMedium),
+    headlineSmall: noDecoration(base.headlineSmall),
+    titleLarge: noDecoration(base.titleLarge),
+    titleMedium: noDecoration(base.titleMedium),
+    titleSmall: noDecoration(base.titleSmall),
+    bodyLarge: noDecoration(base.bodyLarge),
+    bodyMedium: noDecoration(base.bodyMedium),
+    bodySmall: noDecoration(base.bodySmall),
+    labelLarge: noDecoration(base.labelLarge),
+    labelMedium: noDecoration(base.labelMedium),
+    labelSmall: noDecoration(base.labelSmall),
+  );
+}
+
 class RemoteControlApp extends StatelessWidget {
   const RemoteControlApp({super.key});
 
@@ -89,6 +134,7 @@ class RemoteControlApp extends StatelessWidget {
       useMaterial3: true,
       fontFamily: 'MiSans',
       brightness: miuixTheme.brightness,
+      textTheme: _noDecorationTextTheme(ThemeData(brightness: miuixTheme.brightness).textTheme),
       colorScheme: ColorScheme.fromSeed(
         seedColor: miuixTheme.colors.primary,
         brightness: miuixTheme.brightness,
@@ -109,6 +155,7 @@ class RemoteControlApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MiuixSystemTheme(
+      textStyles: _appTextStyles(),
       child: Builder(
         builder: (context) {
           return MediaQuery(
@@ -421,11 +468,10 @@ class _HomePageState extends State<HomePage> {
                           horizontalPadding, 0, horizontalPadding, 6),
                       child: Align(
                         alignment: Alignment.centerLeft,
-                        child: MiuixText(
+                        child: EchoText(
                           '开发中版本，可能有异常问题，请及时反馈',
                           color: colors.onSurfaceVariantSummary,
                           fontSize: EchoUiSpec.fontSizeCaption,
-                          decoration: TextDecoration.none,
                         ),
                       ),
                     ),
@@ -606,7 +652,7 @@ class _PageTitle extends StatelessWidget {
           ),
           const SizedBox(width: EchoUiSpec.spaceMd),
           Expanded(
-            child: MiuixText(
+            child: EchoText(
               title,
               fontSize: EchoUiSpec.fontSizeTitle,
               fontWeight: EchoUiSpec.fontWeightTitle,
@@ -783,7 +829,7 @@ class _ShareTabState extends State<ShareTab> {
                                 size: EchoUiSpec.iconSizeButton,
                               ),
                               SizedBox(width: EchoUiSpec.spaceSm),
-                              MiuixText('关闭本机分享'),
+                              EchoText('关闭本机分享'),
                             ],
                           ),
                         ),
@@ -803,7 +849,7 @@ class _ShareTabState extends State<ShareTab> {
                                 size: EchoUiSpec.iconSizeButton,
                               ),
                               SizedBox(width: EchoUiSpec.spaceSm),
-                              MiuixText('开启本机分享'),
+                              EchoText('开启本机分享'),
                             ],
                           ),
                         ),
@@ -826,7 +872,7 @@ class _ShareTabState extends State<ShareTab> {
                           size: EchoUiSpec.iconSizeButton,
                         ),
                         SizedBox(width: EchoUiSpec.spaceSm),
-                        MiuixText('进入设备与消息'),
+                        EchoText('进入设备与消息'),
                       ],
                     ),
                   ),
@@ -836,7 +882,7 @@ class _ShareTabState extends State<ShareTab> {
                   padding: const EdgeInsets.symmetric(
                       horizontal: EchoUiSpec.spaceXs,
                       vertical: EchoUiSpec.spaceXs),
-                  child: MiuixText(
+                  child: EchoText(
                     '开启本机分享后，可连接同一 Wi-Fi 下的设备并收发消息。',
                     color: colors.onSurfaceVariantSummary,
                     fontSize: EchoUiSpec.fontSizeFootnote,
@@ -1028,14 +1074,14 @@ class _LocalPeerCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                MiuixText(
+                EchoText(
                   '本机设备',
                   fontSize: EchoUiSpec.fontSizeBody,
                   fontWeight: EchoUiSpec.fontWeightTitle,
                   color: colors.onSurfaceVariantSummary,
                 ),
                 const SizedBox(height: EchoUiSpec.spaceXs),
-                MiuixText(
+                EchoText(
                   '${endpoint.host}:${endpoint.port}',
                   color: colors.onSurfaceVariantSummary,
                   fontSize: EchoUiSpec.fontSizeCaption,
@@ -1098,7 +1144,7 @@ class _PeerCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                MiuixText(
+                EchoText(
                   title,
                   fontSize: EchoUiSpec.fontSizeBody,
                   fontWeight: EchoUiSpec.fontWeightTitle,
@@ -1107,7 +1153,7 @@ class _PeerCard extends StatelessWidget {
                 ),
                 if (subtitle.isNotEmpty) ...[
                   const SizedBox(height: EchoUiSpec.spaceXs),
-                  MiuixText(
+                  EchoText(
                     subtitle,
                     color: colors.onSurfaceVariantSummary,
                     fontSize: EchoUiSpec.fontSizeCaption,
@@ -1157,7 +1203,7 @@ class _PeerTag extends StatelessWidget {
               )
             : null,
       ),
-      child: MiuixText(
+      child: EchoText(
         text,
         color: foreground,
         fontSize: EchoUiSpec.fontSizeFootnote,
@@ -1541,14 +1587,14 @@ class MasterTab extends StatelessWidget {
                         size: EchoUiSpec.iconSizeButton,
                       ),
                       SizedBox(width: EchoUiSpec.spaceSm),
-                      MiuixText('作为主控端，连接对端'),
+                      EchoText('作为主控端，连接对端'),
                     ],
                   ),
                 ),
               ),
               if (status.isNotEmpty) ...[
                 const SizedBox(height: EchoUiSpec.spaceMd),
-                MiuixText(
+                EchoText(
                   status,
                   color: colors.onSurfaceVariantSummary,
                   fontSize: EchoUiSpec.fontSizeCaption,
@@ -1591,7 +1637,7 @@ class MasterTab extends StatelessWidget {
                           size: EchoUiSpec.iconSizeButton,
                         ),
                         SizedBox(width: EchoUiSpec.spaceSm),
-                        MiuixText('准备接收投屏'),
+                        EchoText('准备接收投屏'),
                       ],
                     ),
                   ),
@@ -1614,7 +1660,7 @@ class MasterTab extends StatelessWidget {
                     size: EchoUiSpec.iconSizeButton,
                   ),
                   SizedBox(width: EchoUiSpec.spaceSm),
-                  MiuixText('前往系统设置开启权限'),
+                  EchoText('前往系统设置开启权限'),
                 ],
               ),
             ),
@@ -1667,7 +1713,7 @@ class HostTab extends StatelessWidget {
               ),
               if (connected) ...[
                 const SizedBox(height: EchoUiSpec.spaceSm),
-                MiuixText(
+                EchoText(
                   '连接已结束，验证码已自动失效；2 分钟后可重新生成',
                   color: colors.primary,
                   fontSize: EchoUiSpec.fontSizeCaption,
@@ -1675,7 +1721,7 @@ class HostTab extends StatelessWidget {
               ],
               if (pairingCode != null) ...[
                 const SizedBox(height: EchoUiSpec.spaceSm),
-                MiuixText(
+                EchoText(
                   '验证码 10 分钟内有效',
                   color: colors.onSurfaceVariantSummary,
                   fontSize: EchoUiSpec.fontSizeCaption,
@@ -1695,7 +1741,7 @@ class HostTab extends StatelessWidget {
                         size: EchoUiSpec.iconSizeButton,
                       ),
                       SizedBox(width: EchoUiSpec.spaceSm),
-                      MiuixText('生成验证码'),
+                      EchoText('生成验证码'),
                     ],
                   ),
                 ),
@@ -1713,7 +1759,7 @@ class HostTab extends StatelessWidget {
                         size: EchoUiSpec.iconSizeButton,
                       ),
                       SizedBox(width: EchoUiSpec.spaceSm),
-                      MiuixText('授权并开始屏幕采集'),
+                      EchoText('授权并开始屏幕采集'),
                     ],
                   ),
                 ),
@@ -1831,7 +1877,7 @@ class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
                     ),
                     SizedBox(width: EchoUiSpec.spaceMd),
                     Expanded(
-                      child: MiuixText(
+                      child: EchoText(
                         '更新公告',
                         fontSize: EchoUiSpec.fontSizeTitle,
                         fontWeight: EchoUiSpec.fontWeightTitle,
@@ -1846,7 +1892,7 @@ class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
                     thumbVisibility: true,
                     child: SingleChildScrollView(
                       controller: _scrollController,
-                      child: MiuixText(
+                      child: EchoText(
                         UpdateAnnouncementDialog.announcementBody,
                         color: colors.onSurfaceVariantSummary,
                       ),
@@ -1873,7 +1919,7 @@ class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            MiuixText(buttonLabel),
+                            EchoText(buttonLabel),
                           ],
                         ),
                       ),
@@ -1940,7 +1986,7 @@ class _ProfileTabState extends State<ProfileTab> {
                     EchoCardHeader(
                       icon: Icons.person_outline,
                       title: '账号登录',
-                      trailing: MiuixText(
+                      trailing: EchoText(
                         '暂不支持',
                         color: colors.onSurfaceVariantSummary,
                         fontSize: EchoUiSpec.fontSizeCaption,
@@ -1990,7 +2036,7 @@ class _ProfileTabState extends State<ProfileTab> {
                               disabled: true,
                             ),
                             SizedBox(width: EchoUiSpec.spaceSm),
-                            MiuixText('登录（暂不支持）'),
+                            EchoText('登录（暂不支持）'),
                           ],
                         ),
                       ),
@@ -2027,7 +2073,7 @@ class _ProfileTabState extends State<ProfileTab> {
                               size: EchoUiSpec.iconSizeButton,
                             ),
                             SizedBox(width: EchoUiSpec.spaceSm),
-                            MiuixText('反馈问题'),
+                            EchoText('反馈问题'),
                           ],
                         ),
                       ),
@@ -2060,7 +2106,7 @@ class _ProfileTabState extends State<ProfileTab> {
                               size: EchoUiSpec.iconSizeButton,
                             ),
                             SizedBox(width: EchoUiSpec.spaceSm),
-                            MiuixText('查看公告'),
+                            EchoText('查看公告'),
                           ],
                         ),
                       ),
@@ -2108,14 +2154,14 @@ class _CodeBadge extends StatelessWidget {
                 size: EchoUiSpec.iconSizeSmall,
               ),
               const SizedBox(width: EchoUiSpec.spaceSm),
-              MiuixText(
+              EchoText(
                 '本机验证码',
                 color: colors.onSurfaceVariantSummary,
                 fontSize: EchoUiSpec.fontSizeCaption,
               ),
             ],
           ),
-          MiuixText(
+          EchoText(
             code,
             fontWeight: EchoUiSpec.fontWeightTitle,
             letterSpacing: 4,
