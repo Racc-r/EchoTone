@@ -2,7 +2,7 @@
 
 ## 版本
 - Release：versionName `ALPHA-0.0.2.3-261203.0.1`，versionCode `23`
-- Debug：versionName `BETA-0.1.0.0-13.0.1`，versionCode `13`
+- Debug：versionName `BETA-0.1.0.0-14.0.1`，versionCode `14`
 - UI：按 `flutter_miuix` / Miuix Skill 的 HyperOS 风格组件组织；本地 Skill 指南位于 `.claude/skills/flutter-miuix/`。
 
 ## 技术栈
@@ -32,7 +32,7 @@
 - Flutter 3.50.1 stable、Dart 3.14.0、Rust 1.100.1 已在本环境安装验证；Rust Android cdylib 已随 APK 打包到 arm64-v8a 与 armeabi-v7a。
 - 0.0.1.7 起使用 release 构建；APK 使用独立 `android/app/release.jks` 签名。
 - Release 构建配置：applicationId `com.qikexing.echotone`；versionCode `23`；versionName `ALPHA-0.0.2.3-261203.0.1`；minSdk 24；targetSdk 35；ABI `arm64-v8a`、`armeabi-v7a`。
-- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `13`；versionName `BETA-0.1.0.0-13.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
+- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `14`；versionName `BETA-0.1.0.0-14.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
 
 ## 小米澎湃OS 适配（对照开放平台官方标准实现）
 - 官方入口：https://dev.mi.com/xiaomihyperos/app-develop ；文档中心：https://dev.mi.com/xiaomihyperos/documentation
@@ -70,6 +70,7 @@
 - 运行时权限由 `lib/core/permission_guard.dart` 按具体业务动作申请；厂商 ROM 的特殊行为待真机核对。
 
 ## 本版已完成
+- BETA 14.0.1（versionCode 14）：继承 13.0.1 的整套 UI 校准与既有业务能力，全局文本样式统一去除设备页、消息页与“我的”页残留文字下划线；导航框架、自适应断点、配对握手、聊天文件会话、权限串行队列与 Rust 帧管线保持不变；回归校验为 14 个 Flutter 测试、7 个 Rust 测试通过，静态分析仅保留基线一致的 6 条 info。
 - BETA 13.0.1（versionCode 13）：在整套 UI 与图标推翻重做的基础上，按澎湃记 UI 规范与 `flutter_miuix` Skill 完成校准：控件与芯片圆角、导航图标刻度、浅色卡片阴影、玻璃面板无 backdrop 时的语义色降级填充；键盘内边距与消息滚动回顶归入空间类动画。导航框架、自适应断点、配对握手、聊天文件会话、权限串行队列与 Rust 帧管线保持不变；回归校验为 14 个 Flutter 测试、7 个 Rust 测试通过，静态分析仅保留基线一致的 6 条 info。
 - BETA 12.0.1（versionCode 12）：整套 UI 与图标推翻重做——设计系统、页面布局、卡片、气泡、输入栏、导航与页面图标及选中/禁用状态视觉重新组织；设备发现、聊天会话、控制占位、分享主页、工作台、“我的”、公告弹窗全覆盖。导航框架、横竖屏/分屏自适应、配对握手、聊天文件会话、权限串行队列与 Rust 帧管线保持不变；修复消息输入框缺少 Material 祖先导致的 FlutterError；公告确认按钮仍关闭点按触感，其他按钮保留默认触感。
 - BETA 11.0.1（versionCode 11）：UI 全量精致化重构——字号层级、字重、行高、间距、圆角、卡片阴影/描边与明暗语义色统一收进 `EchoUiSpec`，页面复用同一套视觉 token；设备列表卡片补齐空态等待发现、未配对/局域网、已连接、本机禁用四种状态；消息会话页重写收发分色气泡、文件卡片、传输进度条、时间戳、输入栏与空态；导航与页面图标统一为线性风格，导航框架、自适应适配与既有业务流程保持不变。投屏帧管线向 Rust 下沉：有界帧队列（上限 30、满员丢弃最旧）、帧序号与毫秒时间戳元数据、分片槽位重组与乱序补片、待重组/就绪帧上限与重置淘汰；Dart/平台通道仅保留协议桥接、FFI 封装与 native 缺失时的 Dart 兜底；既有 MethodChannel 名称、JSON 帧头字段、分片 framing 与公开 Dart 类签名保持不变；Rust 侧补充 7 个单元测试。
