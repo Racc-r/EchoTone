@@ -39,4 +39,14 @@ void main() {
     );
     expect(find.text('分享'), findsOneWidget);
   });
+
+  testWidgets('页面文本均关闭下划线装饰', (tester) async {
+    await tester.pumpWidget(const RemoteControlApp());
+
+    for (final element in find.byType(Text).evaluate()) {
+      final text = element.widget as Text;
+      final decoration = text.style?.decoration;
+      expect(decoration == null || identical(decoration, TextDecoration.none), isTrue);
+    }
+  });
 }
