@@ -119,7 +119,10 @@ class RemoteControlApp extends StatelessWidget {
               theme: _materialTheme(MiuixThemeData.light()),
               darkTheme: _materialTheme(MiuixThemeData.dark()),
               themeMode: ThemeMode.system,
-              home: const HomePage(),
+              home: DefaultTextStyle.merge(
+                style: const TextStyle(decoration: TextDecoration.none),
+                child: const HomePage(),
+              ),
             ),
           );
         },
