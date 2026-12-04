@@ -1,7 +1,7 @@
 # EchoTone（同频 EchoTone）项目技术文档
 
 > 文档对象：Flutter / Android 局域网投屏、聊天、文件传输应用 EchoTone。
-> 生成口径：基于 Debug 13.0.1 构建快照整理；APK 大小、SHA-256 与版本记录以 `artifacts/ARTIFACTS.md` 和私有 Release 为准。
+> 生成口径：基于 Debug 14.0.1 构建快照整理；APK 大小、SHA-256 与版本记录以 `artifacts/ARTIFACTS.md` 和私有 Release 为准。
 
 ## 1. 项目概览
 
@@ -50,7 +50,7 @@ EchoTone 是一款在同一局域网内使用的直连型应用，核心能力�
 | 构建类型 | 状态口径 | versionName | versionCode | applicationId |
 |---|---|---|---:|---|
 | Release 基线 | 当前不构建 Release APK；公开仓库保持旧基线 | `ALPHA-0.0.2.3-261203.0.1` | 23 | `com.qikexing.echotone` |
-| Debug | 本次构建记录；`build.gradle.kts`、`gradle.properties`、README、ARTIFACTS 与远端 Release 以最终同步结果为准 | `BETA-0.1.0.0-13.0.1` | 13 | `com.qikexing.echotone.debug` |
+| Debug | 本次构建记录；`build.gradle.kts`、`gradle.properties`、README、ARTIFACTS 与远端 Release 以最终同步结果为准 | `BETA-0.1.0.0-14.0.1` | 14 | `com.qikexing.echotone.debug` |
 
 版本号仅在用户明确要求更新时同步调整；未明确要求时版本号与 `versionCode` 保持不变。Debug 与 Release 若同时构建，版本号和 `versionCode` 同步更新；当前默认只构建 Debug APK，Release 需用户明确要求恢复。
 
@@ -442,7 +442,7 @@ cd android && ./gradlew :app:compileDebugKotlin --quiet
 - `flutter test --no-pub`：14 个测试全部通过。
 - `cargo test`：7 个 Rust 测试全部通过，0 失败。
 - `:app:compileDebugKotlin`：Debug Kotlin 编译通过。
-- Debug APK：`applicationId` 为 `com.qikexing.echotone.debug`，versionCode 13，versionName `BETA-0.1.0.0-13.0.1`；APK 大小与 SHA-256 以 `artifacts/ARTIFACTS.md` 为准。
+- Debug APK：`applicationId` 为 `com.qikexing.echotone.debug`，versionCode 14，versionName `BETA-0.1.0.0-14.0.1`；APK 大小与 SHA-256 以 `artifacts/ARTIFACTS.md` 为准。
 
 ### 10.5 测试边界
 
@@ -578,7 +578,7 @@ test/smoke_test.dart
 
 ## 14. 交付复核记录
 
-Debug 13.0.1 本次发布已完成以下复核：
+Debug 14.0.1 本次发布已完成以下复核：
 
 - [x] `flutter analyze --no-pub` 无新增 error / warning；既有 info 基线与改动前一致；
 - [x] `flutter test --no-pub` 全部通过；
