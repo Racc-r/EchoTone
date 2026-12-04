@@ -16,7 +16,7 @@ EchoTone 是一款在同一局域网内使用的直连型应用，核心能力�
 - 后台服务保活、分享消息通知、桌面分享入口小部件；
 - 手机竖屏底部导航、平板/横屏宽窗侧边导航的自适应界面。
 
-当前阶段不部署云端后端；设备之间优先通过同一 Wi-Fi 下的 TCP Socket 直连。服务器中转方案仅作为后续备选，当前不实施。
+当前运行时优先使用同一 Wi-Fi 下的 TCP Socket 直连。账号、设备心跳与 WebSocket 中继的 Go 服务端源码、Dart 客户端接入层和公开证书资产已纳入私有 Debug 仓库 `backend/`；这些后端能力尚未在应用界面正式接线，服务部署、线上 API 与跨网真机验证属于后续工作。
 
 ### 1.2 技术栈
 
@@ -26,7 +26,8 @@ EchoTone 是一款在同一局域网内使用的直连型应用，核心能力�
 | UI 组件库 | `flutter_miuix` 1.4.0，Material 3 兼容主题 |
 | 原生平台 | Android Kotlin，MethodChannel 桥接 Flutter |
 | 原生加速状态与帧队列 | Rust `cdylib` / `staticlib`，通过 Dart `dart:ffi` 调用 |
-| 网络 | TCP Socket、UDP 广播、JSON 协议帧头 + 二进制载荷 |
+| 网络 | TCP Socket、UDP 广播、JSON 协议帧头 + 二进制载荷；预留 WebSocket 中继通道 |
+| 预留后端 | Go 1.25 HTTP/JSON 服务、bbolt 本地存储、gorilla/websocket；Dart 客户端 SDK 位于 `backend/client-sdk` |
 | 视频编解码 | Android `MediaCodec`，H.264 / AVC |
 | 权限 | `permission_handler` |
 | 文件选择 | `file_picker` |
@@ -44,6 +45,12 @@ EchoTone 是一款在同一局域网内使用的直连型应用，核心能力�
 - `path_provider: ^2.1.6`
 - `flutter_miuix: ^1.4.0`
 - 开发依赖：`flutter_test`、`flutter_lints: ^4.0.0`
+
+`backend/server/go.mod` 的服务端依赖：
+
+- `go.etcd.io/bbolt`：账号、设备与会话本地键值存储；
+- `github.com/gorilla/websocket`：中继 WebSocket 连接升级与帧转发；
+- `golang.org/x/sys`：bbolt 的间接系统依赖。
 
 ### 1.4 版本与应用标识（快照口径）
 
@@ -80,6 +87,10 @@ EchoTone 是一款在同一局域网内使用的直连型应用，核心能力�
 │ RemoteControlService：前台服务、Wi-Fi 锁、服务通知          │
 │ SessionProvider：Provider 边界占位                          │
 │ ShareAppWidgetProvider：桌面小部件入口                     │
+├─────────────────────────────────────────────────────────┤
+│ 预留后端（源码基线，未在当前应用运行接线）                 │
+│ backend/server：账号 API、设备心跳、会话校验、WebSocket 中继 │
+│ backend/client-sdk：账号控制器、API 客户端、中继隧道与会话快照 │
 └─────────────────────────────────────────────────────────┘
 ```
 
@@ -145,6 +156,23 @@ EchoTone 是一款在同一局域网内使用的直连型应用，核心能力�
 | `android/app/src/main/kotlin/com/qikexing/echotone/RemoteControlService.kt` | 前台服务、低优先级服务通知、Wi-Fi 锁、服务类型区分数据同步与媒体投影 |
 | `android/app/src/main/kotlin/com/qikexing/echotone/SessionProvider.kt` | 标准 Provider 组件边界，当前不写真实数据库 |
 | `android/app/src/main/kotlin/com/qikexing/echotone/ShareAppWidgetProvider.kt` | 桌面小部件更新与点击回启动应用分享入口 |
+
+### 3.6 预留后端源码
+
+| 路径 | 职责 |
+|---|---|
+| `backend/server/main.go` | 服务启动、HTTP API 与中继端口、TLS/明文监听和优雅关闭配置 |
+| `backend/server/api.go` | 健康检查、注册/登录/登出、当前账号、修改密码、设备列表、设备心跳与中继信息路由 |
+| `backend/server/authctx.go` | 会话令牌解析、账号上下文注入与鉴权中间件 |
+| `backend/server/store.go` | bbolt 存储、PBKDF2-HMAC-SHA256 口令校验、随机盐、令牌哈希、设备记录与归属关系 |
+| `backend/server/relay.go` | WebSocket 连接注册、账号/设备归属校验、二进制帧转发与连接清理 |
+| `backend/server/admin.go` | 环境变量 Basic 认证、CSRF Cookie 与账号/设备管理后台页面 |
+| `backend/server/tls.go` | 服务端 TLS 配置与证书链加载 |
+| `backend/client-sdk/lib/account/account_controller.dart` | 客户端账号状态、本地会话缓存、注册/登录/登出与设备信息上报接入封装 |
+| `backend/client-sdk/lib/account/api_client.dart` | HTTP JSON 请求、令牌携带、错误解析与基础网络调用封装 |
+| `backend/client-sdk/lib/network/relay_tunnel.dart` | WebSocket 中继隧道连接、收发帧与断线资源释放封装 |
+| `backend/client-sdk/lib/network/share_session.relay.dart` | 中继模式会话快照、设备/会话状态与局域网会话之间的预留适配层 |
+| `backend/certs/`、`backend/client-sdk/assets/certs/` | 公开 CA 证书与服务端证书链；仓库不保存私钥 |
 
 ## 4. 页面与 UI 组件设计
 
@@ -391,7 +419,7 @@ Rust 侧有界状态：
 | 接收文件 | 应用文档目录 `received_share/` | 保存完整接收的聊天文件 |
 | 运行日志 | `BugReportController` 内存环形缓冲 | 上限约 200 条，供反馈弹窗使用；不写入敏感账号信息 |
 
-应用不内置账号体系；当前也不保存云端 API、账号密码或后端密钥。
+当前应用客户端尚未正式接入账号体系，本地不保存账号密码或后端密钥。`backend/server` 服务端源码中的口令以 PBKDF2-HMAC-SHA256 加盐校验，数据库只保存令牌哈希；账号相关持久化属于预留后端实现，待后续界面接线和部署时再做真机与安全复核。
 
 ## 10. 测试体系
 
@@ -439,7 +467,8 @@ cd android && ./gradlew :app:compileDebugKotlin --quiet
 ### 10.4 最近一次本地校验记录
 
 - `flutter analyze --no-pub`：6 条 info，0 error，0 warning；info 与改动前基线一致（4 条 Material 弃用提示、2 条测试 const 提示）。
-- `flutter test --no-pub`：14 个测试全部通过。
+- `flutter test --no-pub`：15 个测试全部通过。
+- Rust：7 个单元测试全部通过；`backend/server` 尚未在当前 Linux 环境完成 Go 编译与 vet，原因是本地 Go 为 1.23，而 bbolt v1.5.0 与服务端 `go.mod` 要求 Go 1.25。
 - `cargo test`：7 个 Rust 测试全部通过，0 失败。
 - `:app:compileDebugKotlin`：Debug Kotlin 编译通过。
 - Debug APK：`applicationId` 为 `com.qikexing.echotone.debug`，versionCode 14，versionName `BETA-0.1.0.0-14.0.1`；APK 大小与 SHA-256 以 `artifacts/ARTIFACTS.md` 为准。
@@ -470,7 +499,7 @@ cd android && ./gradlew :app:compileDebugKotlin --quiet
 |---|---|---|
 | `Racc-r/EchoTone_debug`（私有） | Debug 迭代源码、配置、文档同步 | Debug 阶段改动进入此仓库；Debug APK 构建完成后上传到私有 GitHub Release |
 | `Racc-r/EchoTone`（公开） | Release 前端基线 | Debug 迭代不向公开仓库推送；只有明确准备 Release 构建或发布时才更新 |
-| 后续 Release 后端私有仓库 | 后端实现预留 | 当前不实施后端；后端代码、API、密钥和账号内容不进入前端公开仓库 |
+| 后续 Release 后端私有仓库 | 后端实现预留 | 已合入的后端源码只进入私有 Debug 仓库；公开 Release 前端仓库不接收后端代码、API、账号内容或任何密钥 |
 
 ### 11.3 APK 与忽略规则
 
@@ -517,13 +546,14 @@ cd android && ./gradlew :app:compileDebugKotlin --quiet
 - 前台服务、Wi-Fi 锁、消息通知、反馈日志、桌面小部件入口；
 - 手机/平板、竖屏/横屏/分屏自适应导航；
 - 配对、帧模型、会话协议与 Widget 自动化测试。
+- 预留后端源码：账号/设备/会话 API、bbolt 存储、WebSocket 中继、管理后台和 Dart 客户端接入层已进入私有 Debug 仓库；当前属于代码基线，不代表应用已启用云端账号或中继。
 
 ### 12.2 尚未完成或待真机完善
 
 - 完整远程控制交互：触控、按键、鼠标、滚动等事件的通道与界面仍待接入；Rust 触控队列已预留符号；
 - 真实 BLE 广播与扫描：`BlePairing` 当前只定义负载格式和占位流；
-- 服务器中转：当前仅作为备选架构，不实现中继服务；
-- 后端账号、云端同步、在线状态与远程跨网访问：当前阶段不实施；
+- 服务器中继：服务端与客户端隧道源码已预留，界面接线、服务部署、跨网连接稳定性和真机延迟仍待后续完成；
+- 后端账号、云端同步、在线状态与远程跨网访问：服务端和客户端接入源码已纳入私有 Debug 仓库，正式启用前还需要完成部署、账号安全复核与真机联网验证；
 - 真机投屏质量、编解码兼容性、后台稳定性和功耗优化需要在 HyperOS / Android 设备上实测迭代；
 - 公告、反馈与设置项的产品细节可在真机验收后继续收敛。
 
@@ -567,7 +597,28 @@ android/app/src/main/AndroidManifest.xml
 android/app/build.gradle.kts
 ```
 
-### 13.3 测试
+### 13.3 预留后端
+
+```text
+backend/server/main.go
+backend/server/api.go
+backend/server/authctx.go
+backend/server/store.go
+backend/server/relay.go
+backend/server/admin.go
+backend/server/tls.go
+backend/server/go.mod
+backend/server/go.sum
+backend/client-sdk/lib/account/account_controller.dart
+backend/client-sdk/lib/account/api_client.dart
+backend/client-sdk/lib/network/relay_tunnel.dart
+backend/client-sdk/lib/network/share_session.relay.dart
+backend/certs/ca.crt
+backend/certs/server-chain.crt
+backend/client-sdk/assets/certs/echotone_ca.pem
+```
+
+### 13.4 测试
 
 ```text
 test/pair_controller_test.dart
