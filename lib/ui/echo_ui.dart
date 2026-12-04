@@ -12,7 +12,11 @@ import '../network/share_message.dart';
 class EchoUiSpec {
   EchoUiSpec._();
 
-  /// 分组卡片外边距：水平 12、底部 12，与规范的可读卡片间距一致。
+  // ---------------------------------------------------------------------------
+  // 间距 token：页面、卡片与列表统一复用，禁止各页面另起一套数值。
+  // ---------------------------------------------------------------------------
+
+  /// 卡片外边距：水平 12、底部 12，与规范的可读卡片间距一致。
   static const EdgeInsets cardMargin = EdgeInsets.fromLTRB(12, 0, 12, 12);
 
   /// 分组卡片内边距。
@@ -24,11 +28,72 @@ class EchoUiSpec {
   /// 相邻分组卡片之间的间距。
   static const double cardGap = 16;
 
+  /// 列表内相邻行之间的间距。
+  static const double listRowGap = 12;
+
+  /// 卡片内部标题行到描述次行的间距。
+  static const double rowGap = 10;
+
+  /// 紧凑间距（图标与文字、小标签之间）。
+  static const double spaceXs = 4;
+  static const double spaceSm = 8;
+  static const double spaceMd = 12;
+  static const double spaceLg = 16;
+  static const double spaceXl = 20;
+
+  // ---------------------------------------------------------------------------
+  // 圆角 token。
+  // ---------------------------------------------------------------------------
+
   /// 常规卡片圆角。
   static const double cardCornerRadius = 20;
 
   /// 气泡圆角。
   static const double bubbleCornerRadius = 16;
+
+  /// 控件 / 输入框圆角。
+  static const double controlCornerRadius = 14;
+
+  /// 标签、徽章、小型容器圆角。
+  static const double chipCornerRadius = 12;
+
+  /// 极小徽标圆角。
+  static const double badgeCornerRadius = 10;
+
+  // ---------------------------------------------------------------------------
+  // 图标尺寸 token：导航、卡片前置、按钮与小图标保持同一套刻度。
+  // ---------------------------------------------------------------------------
+
+  /// 导航栏图标。
+  static const double iconSizeNav = 24;
+
+  /// 卡片前置主图标。
+  static const double iconSizeCard = 22;
+
+  /// 按钮内图标。
+  static const double iconSizeButton = 20;
+
+  /// 辅助小图标。
+  static const double iconSizeSmall = 18;
+
+  /// 文件 / 设备前置图标容器边长。
+  static const double leadingBoxSize = 44;
+
+  // ---------------------------------------------------------------------------
+  // 字号、字重与行高 token。
+  // ---------------------------------------------------------------------------
+
+  static const double fontSizeTitle = 18;
+  static const double fontSizeBody = 15;
+  static const double fontSizeCaption = 12;
+  static const double fontSizeFootnote = 11;
+
+  static const double lineHeightBody = 1.35;
+  static const FontWeight fontWeightTitle = FontWeight.w600;
+  static const FontWeight fontWeightBody = FontWeight.w400;
+
+  /// 气泡内边距。
+  static const EdgeInsets bubblePadding = EdgeInsets.all(12);
 }
 
 /// 透明度、颜色等效果类动画使用的 Flutter 曲线。
@@ -110,7 +175,10 @@ class EchoCard extends StatelessWidget {
 class EchoGlassPanel extends StatelessWidget {
   const EchoGlassPanel({
     super.key,
-    this.padding = const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+    this.padding = const EdgeInsets.symmetric(
+      horizontal: EchoUiSpec.spaceMd,
+      vertical: EchoUiSpec.spaceSm,
+    ),
     this.cornerRadius = EchoUiSpec.cardCornerRadius,
     required this.child,
   });
@@ -161,6 +229,131 @@ class EchoButton extends StatelessWidget {
   }
 }
 
+/// 卡片标题行：前置线性图标 + 主标题 + 可选描述次行 + 可选尾部组件。
+///
+/// 所有卡片头部统一走该组件，保证图标刻度、左对齐基线与标题/描述层级一致。
+class EchoCardHeader extends StatelessWidget {
+  const EchoCardHeader({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.subtitle,
+    this.trailing,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = MiuixTheme.of(context).colors;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        MiuixIcon(
+          icon: icon,
+          tint: colors.primary,
+          size: EchoUiSpec.iconSizeCard,
+        ),
+        const SizedBox(width: EchoUiSpec.spaceMd),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              MiuixText(
+                title,
+                fontSize: EchoUiSpec.fontSizeBody,
+                fontWeight: EchoUiSpec.fontWeightTitle,
+              ),
+              if (subtitle != null && subtitle!.isNotEmpty) ...[
+                const SizedBox(height: EchoUiSpec.spaceXs),
+                MiuixText(
+                  subtitle!,
+                  color: colors.onSurfaceVariantSummary,
+                  fontSize: EchoUiSpec.fontSizeCaption,
+                ),
+              ],
+            ],
+          ),
+        ),
+        if (trailing != null) ...[
+          const SizedBox(width: EchoUiSpec.spaceMd),
+          trailing!,
+        ],
+      ],
+    );
+  }
+}
+
+/// 空态占位：居中图标 + 标题 + 辅助说明，供设备列表与消息会话复用。
+class EchoEmptyState extends StatelessWidget {
+  const EchoEmptyState({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.subtitle,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = MiuixTheme.of(context).colors;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: EchoUiSpec.spaceXl,
+          vertical: EchoUiSpec.spaceXl,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: EchoUiSpec.leadingBoxSize,
+              height: EchoUiSpec.leadingBoxSize,
+              decoration: BoxDecoration(
+                color: colors.surfaceContainerHigh,
+                borderRadius:
+                    BorderRadius.circular(EchoUiSpec.chipCornerRadius),
+              ),
+              child: MiuixIcon(
+                icon: icon,
+                tint: colors.onSurfaceVariantSummary,
+                size: EchoUiSpec.iconSizeCard,
+              ),
+            ),
+            const SizedBox(height: EchoUiSpec.spaceLg),
+            MiuixText(
+              title,
+              fontSize: EchoUiSpec.fontSizeBody,
+              fontWeight: EchoUiSpec.fontWeightTitle,
+            ),
+            if (subtitle != null && subtitle!.isNotEmpty) ...[
+              const SizedBox(height: EchoUiSpec.spaceSm),
+              MiuixText(
+                subtitle!,
+                color: colors.onSurfaceVariantSummary,
+                fontSize: EchoUiSpec.fontSizeCaption,
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+String _formatBubbleTime(DateTime time) {
+  final hour = time.hour.toString().padLeft(2, '0');
+  final minute = time.minute.toString().padLeft(2, '0');
+  return '$hour:$minute';
+}
+
 /// 聊天 / 文件气泡，按主题角色色、圆角和细描边绘制。
 class EchoBubble extends StatelessWidget {
   const EchoBubble({
@@ -168,11 +361,13 @@ class EchoBubble extends StatelessWidget {
     required this.message,
     required this.sizeLabel,
     required this.maxBubbleWidth,
+    this.showTime = true,
   });
 
   final ShareMessage message;
   final String sizeLabel;
   final double maxBubbleWidth;
+  final bool showTime;
 
   @override
   Widget build(BuildContext context) {
@@ -180,60 +375,139 @@ class EchoBubble extends StatelessWidget {
     final background = message.mine
         ? colors.primary
         : Color.alphaBlend(
-            colors.onSurfaceVariantSummary.withOpacity(0.08),
+            colors.onSurfaceVariantSummary.withValues(alpha: 0.08),
             colors.surface,
           );
     final foreground = message.mine ? colors.onPrimary : colors.onSurface;
+    final metaForeground = message.mine
+        ? colors.onPrimary.withValues(alpha: 0.82)
+        : colors.onSurfaceVariantSummary;
 
     return Align(
       alignment: message.mine ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
-        constraints: BoxConstraints(maxWidth: maxBubbleWidth),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: background,
-          borderRadius: BorderRadius.circular(EchoUiSpec.bubbleCornerRadius),
-          border: Border.all(
-            color: message.mine
-                ? Colors.transparent
-                : colors.onSurfaceVariantSummary.withOpacity(0.14),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: message.mine
+            ? CrossAxisAlignment.end
+            : CrossAxisAlignment.start,
+        children: [
+          Container(
+            constraints: BoxConstraints(maxWidth: maxBubbleWidth),
+            padding: EchoUiSpec.bubblePadding,
+            decoration: BoxDecoration(
+              color: background,
+              borderRadius:
+                  BorderRadius.circular(EchoUiSpec.bubbleCornerRadius),
+              border: Border.all(
+                color: message.mine
+                    ? Colors.transparent
+                    : colors.onSurfaceVariantSummary.withValues(alpha: 0.14),
+              ),
+            ),
+            child: message.isFile
+                ? _FileContent(
+                    message: message,
+                    sizeLabel: sizeLabel,
+                    foreground: foreground,
+                    metaForeground: metaForeground,
+                  )
+                : MiuixText(
+                    message.text ?? '',
+                    color: foreground,
+                    style: const TextStyle(height: EchoUiSpec.lineHeightBody),
+                  ),
+          ),
+          if (showTime) ...[
+            const SizedBox(height: EchoUiSpec.spaceXs),
+            MiuixText(
+              _formatBubbleTime(message.time),
+              color: colors.onSurfaceVariantSummary,
+              fontSize: EchoUiSpec.fontSizeFootnote,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _FileContent extends StatelessWidget {
+  const _FileContent({
+    required this.message,
+    required this.sizeLabel,
+    required this.foreground,
+    required this.metaForeground,
+  });
+
+  final ShareMessage message;
+  final String sizeLabel;
+  final Color foreground;
+  final Color metaForeground;
+
+  @override
+  Widget build(BuildContext context) {
+    final transferring = message.progress < 1;
+    final percent = (message.progress * 100).toStringAsFixed(0);
+    final metaParts = <String>[
+      if (sizeLabel.isNotEmpty) sizeLabel,
+      if (transferring) '传输中 $percent%',
+    ];
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: EchoUiSpec.leadingBoxSize * 0.82,
+          height: EchoUiSpec.leadingBoxSize * 0.82,
+          decoration: BoxDecoration(
+            color: foreground.withValues(alpha: 0.12),
+            borderRadius:
+                BorderRadius.circular(EchoUiSpec.chipCornerRadius),
+          ),
+          child: MiuixIcon(
+            icon: Icons.insert_drive_file_outlined,
+            tint: foreground,
+            size: EchoUiSpec.iconSizeButton,
           ),
         ),
-        child: message.isFile
-            ? Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  MiuixIcon(icon: Icons.insert_drive_file, tint: foreground),
-                  const SizedBox(width: 10),
-                  Flexible(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        MiuixText(
-                          message.fileName ?? '文件',
-                          color: foreground,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        if (sizeLabel.isNotEmpty)
-                          MiuixText(
-                            sizeLabel,
-                            color: foreground,
-                            fontSize: 12,
-                          ),
-                        if (message.progress < 1)
-                          MiuixText(
-                            '传输中 ${(message.progress * 100).toStringAsFixed(0)}%',
-                            color: foreground,
-                            fontSize: 12,
-                          ),
-                      ],
-                    ),
+        const SizedBox(width: EchoUiSpec.spaceMd),
+        Flexible(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              MiuixText(
+                message.fileName ?? '文件',
+                color: foreground,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                fontSize: EchoUiSpec.fontSizeBody,
+              ),
+              if (metaParts.isNotEmpty) ...[
+                const SizedBox(height: EchoUiSpec.spaceXs),
+                MiuixText(
+                  metaParts.join(' · '),
+                  color: metaForeground,
+                  fontSize: EchoUiSpec.fontSizeCaption,
+                ),
+              ],
+              if (transferring) ...[
+                const SizedBox(height: EchoUiSpec.spaceSm),
+                ClipRRect(
+                  borderRadius:
+                      BorderRadius.circular(EchoUiSpec.badgeCornerRadius),
+                  child: LinearProgressIndicator(
+                    value: message.progress.clamp(0, 1),
+                    minHeight: 4,
+                    color: foreground,
+                    backgroundColor: foreground.withValues(alpha: 0.2),
                   ),
-                ],
-              )
-            : MiuixText(message.text ?? '', color: foreground),
-      ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

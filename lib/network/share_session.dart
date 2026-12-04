@@ -699,8 +699,11 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       codec: codecFromWire(header['codec'] as String?),
       payload: payload,
     );
-    final frame = _frameReassembler.add(packet);
+    final nativeFrame = _nativeQueue.reassemblePacket(packet);
+    final frame = nativeFrame ?? _frameReassembler.add(packet);
     if (frame != null) {
+      // Rust 有界队列承担解码前缓冲；满员时在原生侧丢弃最旧帧。
+      _nativeQueue.enqueueFrame(frame);
       screenFrames.add(frame);
       if (screenFrames.length > 120) {
         screenFrames.removeRange(0, screenFrames.length - 120);
@@ -810,6 +813,8 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     _pendingFrameHeader = null;
     _pendingFramePayload.clear();
     _frameReassembler.reset();
+    _nativeQueue.resetReassembler();
+    _nativeQueue.clearFrameQueue();
   }
 
   Future<void> _broadcastEndpoint(LanEndpoint endpoint) async {
