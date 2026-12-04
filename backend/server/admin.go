@@ -4,11 +4,9 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
-	"fmt"
 	"html/template"
 	"net/http"
 	"os"
-	"sort"
 	"strings"
 	"time"
 )
@@ -52,7 +50,7 @@ func NewAdmin(store *Store, presence *Presence, relay *RelayServer) *Admin {
 	return a
 }
 
-func (a *Admin) Enabled() bool { return a.pass != "" }
+func (a *Admin) Enabled() bool { return a.user != "" && a.pass != "" }
 
 func (a *Admin) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -250,9 +248,6 @@ func (a *Admin) checkCSRF(r *http.Request) bool {
 	}
 	return subtle.ConstantTimeCompare([]byte(c.Value), []byte(r.FormValue("csrf"))) == 1
 }
-
-var _ = fmt.Sprintf
-var _ = sort.Strings
 
 const adminTemplates = `
 {{define "layout"}}<!doctype html>
