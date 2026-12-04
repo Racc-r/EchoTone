@@ -188,6 +188,60 @@ class EchoIcon extends StatelessWidget {
   }
 }
 
+/// 应用内统一文本：强制关闭文本装饰，避免 Miuix / Material 默认样式在二级页面残留下划线。
+class EchoText extends StatelessWidget {
+  const EchoText(
+    this.text, {
+    super.key,
+    this.color,
+    this.fontSize,
+    this.fontWeight,
+    this.fontFamily,
+    this.letterSpacing,
+    this.fontStyle,
+    this.textAlign,
+    this.height,
+    this.maxLines,
+    this.overflow,
+    this.softWrap = true,
+    this.style,
+  });
+
+  final String text;
+  final Color? color;
+  final double? fontSize;
+  final FontWeight? fontWeight;
+  final String? fontFamily;
+  final double? letterSpacing;
+  final FontStyle? fontStyle;
+  final TextAlign? textAlign;
+  final double? height;
+  final int? maxLines;
+  final TextOverflow? overflow;
+  final bool softWrap;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) {
+    return MiuixText(
+      text,
+      color: color,
+      fontSize: fontSize,
+      fontWeight: fontWeight,
+      fontFamily: fontFamily,
+      letterSpacing: letterSpacing,
+      fontStyle: fontStyle,
+      decoration: TextDecoration.none,
+      textAlign: textAlign,
+      height: height,
+      maxLines: maxLines,
+      overflow: overflow,
+      softWrap: softWrap,
+      style: style,
+    );
+  }
+}
+
 /// 规范分组卡片：squircle 圆角、浅色主题柔和阴影、深色主题关闭阴影。
 class EchoCard extends StatelessWidget {
   const EchoCard({
@@ -342,14 +396,14 @@ class EchoCardHeader extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              MiuixText(
+              EchoText(
                 title,
                 fontSize: EchoUiSpec.fontSizeBody,
                 fontWeight: EchoUiSpec.fontWeightTitle,
               ),
               if (subtitle != null && subtitle!.isNotEmpty) ...[
                 const SizedBox(height: EchoUiSpec.spaceXs),
-                MiuixText(
+                EchoText(
                   subtitle!,
                   color: colors.onSurfaceVariantSummary,
                   fontSize: EchoUiSpec.fontSizeCaption,
@@ -406,14 +460,14 @@ class EchoEmptyState extends StatelessWidget {
               ),
             ),
             const SizedBox(height: EchoUiSpec.spaceLg),
-            MiuixText(
+            EchoText(
               title,
               fontSize: EchoUiSpec.fontSizeBody,
               fontWeight: EchoUiSpec.fontWeightTitle,
             ),
             if (subtitle != null && subtitle!.isNotEmpty) ...[
               const SizedBox(height: EchoUiSpec.spaceSm),
-              MiuixText(
+              EchoText(
                 subtitle!,
                 color: colors.onSurfaceVariantSummary,
                 fontSize: EchoUiSpec.fontSizeCaption,
@@ -499,7 +553,7 @@ class EchoBubble extends StatelessWidget {
                     foreground: foreground,
                     metaForeground: metaForeground,
                   )
-                : MiuixText(
+                : EchoText(
                     message.text ?? '',
                     color: foreground,
                     height: EchoUiSpec.lineHeightBody,
@@ -507,7 +561,7 @@ class EchoBubble extends StatelessWidget {
           ),
           if (showTime) ...[
             const SizedBox(height: EchoUiSpec.spaceXs),
-            MiuixText(
+            EchoText(
               _formatBubbleTime(message.time),
               color: colors.onSurfaceVariantSummary,
               fontSize: EchoUiSpec.fontSizeFootnote,
@@ -564,7 +618,7 @@ class _FileContent extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              MiuixText(
+              EchoText(
                 message.fileName ?? '文件',
                 color: foreground,
                 maxLines: 1,
@@ -573,7 +627,7 @@ class _FileContent extends StatelessWidget {
               ),
               if (metaParts.isNotEmpty) ...[
                 const SizedBox(height: EchoUiSpec.spaceXs),
-                MiuixText(
+                EchoText(
                   metaParts.join(' · '),
                   color: metaForeground,
                   fontSize: EchoUiSpec.fontSizeCaption,
