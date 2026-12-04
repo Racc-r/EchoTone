@@ -884,15 +884,23 @@ class _MessagePanelState extends State<_MessagePanel> {
   @override
   void initState() {
     super.initState();
-    widget.session.addListener(_scrollToLatest);
+    widget.session.addListener(_onSessionChanged);
   }
 
   @override
   void dispose() {
-    widget.session.removeListener(_scrollToLatest);
+    widget.session.removeListener(_onSessionChanged);
     _inputController.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _onSessionChanged() {
+    if (!mounted) return;
+    // 消息列表、连接状态和输入框可用状态都依赖会话；只滚动不重建会导致
+    // 「设备与消息」二级页停在本页时不跟随会话变化。
+    setState(() {});
+    _scrollToLatest();
   }
 
   void _scrollToLatest() {
