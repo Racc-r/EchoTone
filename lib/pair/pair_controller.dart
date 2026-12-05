@@ -8,9 +8,9 @@ import 'package:path_provider/path_provider.dart';
 /// 验证码配对：被控端生成 6 位数字，主控端输入后校验。
 ///
 /// 时效规则：
-/// - 验证码生成后 10 分钟内有效；杀掉后台再启动仍恢复显示，超过 10 分钟后界面自动恢复星号遮罩；
+/// - 验证码生成后 10 分钟内有效；冷启动不恢复明文验证码，过期后界面自动恢复星号遮罩；
 /// - 未被连接过时，生成后 15 分钟内不允许再次生成；被连接导致失效后，冷却缩短为 2 分钟；
-/// - 验证码、失效时间与生成时间写入本地文件，应用进程被杀掉后再次启动仍受冷却与有效期约束。
+/// - 失效时间与生成时间写入本地文件，应用进程被杀掉后再次启动仍受冷却与有效期约束。
 class PairController {
   static const Duration validWindow = Duration(minutes: 10);
   static const Duration refreshLockWindow = Duration(minutes: 15);
@@ -76,10 +76,8 @@ class PairController {
         if (millis != null) {
           _generatedAt = DateTime.fromMillisecondsSinceEpoch(millis.toInt());
         }
-        final savedCode = raw['code'] as String?;
-        if (savedCode != null && savedCode.isNotEmpty) {
-          _code = savedCode;
-        }
+        // 冷启动只恢复有效期、失效与冷却状态；明文验证码不随本地状态恢复，初始界面保持星号遮罩。
+        _code = null;
         _invalidated = raw['invalidated'] as bool? ?? false;
         final invalidatedMillis = raw['invalidatedAt'] as num?;
         if (invalidatedMillis != null) {
@@ -150,7 +148,6 @@ class PairController {
       await file.writeAsString(
         jsonEncode({
           'generatedAt': generatedAt.millisecondsSinceEpoch,
-          'code': _code,
           'invalidated': _invalidated,
           'invalidatedAt': _invalidatedAt?.millisecondsSinceEpoch,
         }),
