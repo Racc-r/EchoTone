@@ -9,7 +9,7 @@
 
 EchoTone 是一款在同一局域网内使用的直连型应用，核心能力包括：
 
-- 设备发现与验证码配对；
+- 控制流程设备发现与验证码配对；分享会话按局域网 IP:端口端点直连；
 - 文本聊天；
 - 文件发送与接收；
 - 屏幕采集、H.264 编码、分片传输、重组与解码预览；
@@ -32,7 +32,7 @@ EchoTone 是一款在同一局域网内使用的直连型应用，核心能力�
 | 权限 | `permission_handler` |
 | 文件选择 | `file_picker` |
 | 文件目录 | `path_provider` |
-| 加密 | `crypto`（HMAC-SHA256 配对响应） |
+| 加密 | `crypto`（预留中继 SDK 的 HMAC-SHA256；当前局域网分享会话不使用验证码握手） |
 
 ### 1.3 关键依赖
 
@@ -96,10 +96,10 @@ EchoTone 是一款在同一局域网内使用的直连型应用，核心能力�
 
 ### 2.2 运行时数据流
 
-1. `HomePage` 初始化配对控制器、局域网发现、权限守卫、连接状态、投屏媒体控制器和界面状态。
-2. `LanDiscovery` 通过 UDP 广播发现同网段端点；发现到的验证码进入 `PairController`。
-3. 用户输入验证码后，Dart 会话层建立 TCP Socket，并完成 `hello → challenge → auth → auth_ok/auth_fail` 握手。
-4. 认证通过后，文本、文件和投屏帧复用同一已认证 Socket。
+1. `HomePage` 初始化控制流程的配对控制器、局域网发现、权限守卫、连接状态、投屏媒体控制器和界面状态；分享标签页独立持有 `ShareSession`。
+2. `LanDiscovery` 通过 UDP 广播发现同网段端点；控制流程发现到的验证码进入 `PairController`。
+3. 控制流程在校验通过后建立 TCP Socket；分享会话不携带验证码，按端点 `host:port` 直连同一局域网内的对端。
+4. Socket 接入成功后，文本、文件和投屏帧复用同一条分享 Socket；分享会话不再执行验证码或 HMAC 握手。
 5. 投屏帧先在 Dart 层打包为分片；到达对端后优先交给 Rust FFI 重组，Rust 不可用时使用 Dart 兜底重组器。
 6. 重组完成的帧进入 Rust 有界帧队列，再交给 `ScreenMediaController`，通过 MethodChannel 调用 Android `MediaCodec` 解码并输出到 Flutter 纹理。
 7. 会话状态变化、消息列表、文件进度和帧列表通过 `ChangeNotifier` 驱动 Flutter 面板刷新。
@@ -132,11 +132,11 @@ EchoTone 是一款在同一局域网内使用的直连型应用，核心能力�
 
 | 路径 | 职责 |
 |---|---|
-| `lib/network/lan_endpoint.dart` | 局域网端点模型：主机、端口、设备型号、设备 ID、配对验证码、时间戳、本机标记 |
+| `lib/network/lan_endpoint.dart` | 局域网端点模型：主机、端口、设备型号、设备 ID、控制配对验证码、时间戳、本机标记 |
 | `lib/network/lan_discovery.dart` | UDP 端点发现、TCP 被控端监听、发现流与连接关闭回调 |
 | `lib/network/connection_session.dart` | 控制通道连接状态标记与远端端点附着 |
 | `lib/network/share_message.dart` | 聊天/文件消息模型、复制与进度更新 |
-| `lib/network/share_session.dart` | 分享会话主控制器：TCP 服务端/客户端、认证握手、文本、文件、投屏帧、进度、重连、通知触发、本地文件保存 |
+| `lib/network/share_session.dart` | 分享会话主控制器：TCP 服务端/客户端、按 IP:端口端点识别、文本、文件、投屏帧、进度、重连、通知触发、本地文件保存 |
 | `lib/network/ble_pairing.dart` | BLE 广播负载格式与占位流；真实 Android BLE 广播/扫描尚未接入 |
 
 ### 3.4 配对、投屏与原生桥接
@@ -183,7 +183,7 @@ EchoTone 是一款在同一局域网内使用的直连型应用，核心能力�
 |---|---|
 | `RemoteControlApp` | 应用根组件；`MiuixSystemTheme` 包裹 `MaterialApp`，明暗主题跟随系统，字体 MiSans，自定义页面转场 |
 | `HomePage` | 底部/侧边导航容器，持有控制页、分享页和我的页；维护导航索引、角色标签索引、连接状态与权限状态 |
-| `ShareTab` | 分享会话入口；持有 `ShareSession` 与配对、权限控制器 |
+| `ShareTab` | 分享会话入口；持有 `ShareSession` 与权限控制器，不持有控制验证码控制器 |
 | `_PeerPanel` | 本机卡片、远端设备卡片、配对/连接状态、设备发现空态与操作入口 |
 | `_MessagePanel` | 消息气泡列表、文件卡片、传输进度、消息输入栏、附件选择与发送、自动滚动到底部 |
 | `_ShareWorkspacePage` | 工作台内设备面板与消息面板的二级导航容器 |
@@ -233,27 +233,24 @@ EchoTone 是一款在同一局域网内使用的直连型应用，核心能力�
 - 生成后 **10 分钟内有效**；
 - 未被连接过时，生成后 **15 分钟内不允许再次生成**；
 - 被连接导致失效后，再次生成冷却缩短为 **2 分钟**；
-- 验证码、生成时间、失效标记和失效时间写入应用文档目录 `pair_state.json`；应用进程被杀后重启仍受有效期与冷却约束；
+- 验证码、生成时间、已生成标记、失效标记和失效时间写入应用文档目录 `pair_state.json`；应用进程被杀后重启仍受有效期与冷却约束，已生成且未失效的验证码继续显示；
 - 主控端收到的对端验证码只做本次数字匹配；本机验证码的过期/失效状态不会反向淘汰主控端保存的对端验证码。
 
-### 5.2 TCP 握手流程
+### 5.2 控制验证码校验与分享局域网直连
 
-会话类型：`hello`、`challenge`、`auth`、`auth_ok`、`auth_fail`。
+控制流程先由主控端输入验证码并在 `PairController` 完成数字匹配；验证码只保留在该流程，不进入分享会话。
+
+分享会话在同一 Wi-Fi 下直接连接端点 `host:port`：
 
 ```text
 Client                                          Host
-  │ ─────────── hello(role, deviceId, model, pairingCode) ──────▶ │
-  │ ◀──────────────── challenge(nonce) ────────────────────────── │
-  │ ─────────── auth(deviceId, model, pairingCode, response) ───▶ │
-  │ ◀──────────────── auth_ok(identity, pairingCode) ───────────── │
-  │ 或 ◀──────────────── auth_fail(reason) ───────────────────── │
+  │ ─────────────────── TCP connect(host, port) ───────────────▶ │
+  │ ◀──────────────── TCP Socket 接入成功 ─────────────────────── │
 ```
 
-- Host 先校验配对验证码；不匹配时直接认证失败。
-- Host 生成 16 字节安全随机数 `nonce`。
-- Client 使用 `Hmac(sha256, pairingCode)` 对 `nonce` 计算响应。
-- Host 再次校验验证码与 HMAC 响应；通过后标记 `_authenticated = true`，发送 `auth_ok`。
-- 认证通过前，所有业务帧（文本、文件、投屏帧）均被忽略。
+- 分享 Socket 接入成功后，会话内部把连接标记为可用；文本、文件和投屏帧在此连接上传输。
+- 分享流程不交换 `pairingCode`，不执行 challenge/nonce，也不计算 HMAC-SHA256 响应。
+- `LanEndpoint.pairingCode` 字段仅服务于控制流程的端点广播与校验；分享面板只展示 IP:端口端点。
 
 ### 5.3 本机端点保护
 
@@ -415,7 +412,7 @@ Rust 侧有界状态：
 
 | 数据 | 文件 / 位置 | 职责 |
 |---|---|---|
-| 配对验证码状态 | 应用文档目录 `pair_state.json` | 验证码、生成时间、失效标记、失效时间与冷却状态 |
+| 配对验证码状态 | 应用文档目录 `pair_state.json` | 验证码、生成时间、已生成标记、失效标记、失效时间与冷却状态 |
 | 公告展示状态 | 应用文档目录 `announcement_state.json` | 记录公告是否已确认展示 |
 | 接收文件 | 应用文档目录 `received_share/` | 保存完整接收的聊天文件 |
 | 运行日志 | `BugReportController` 内存环形缓冲 | 上限约 200 条，供反馈弹窗使用；不写入敏感账号信息 |
@@ -430,9 +427,9 @@ Rust 侧有界状态：
 
 | 测试文件 | 覆盖内容 |
 |---|---|
-| `test/pair_controller_test.dart` | 未连接时 15 分钟冷却；连接失效后 2 分钟冷却；本机失效不误判对端验证码过期 |
+| `test/pair_controller_test.dart` | 未连接时 15 分钟冷却；连接失效后 2 分钟冷却；生成前保持遮罩、生成后验证码可见；本机失效不误判对端验证码过期 |
 | `test/screen_frame_test.dart` | 分片按序还原；乱序分片补齐；空载荷单分片重组 |
-| `test/share_session_test.dart` | 关闭分享恢复初始状态；本机端点识别与隐藏；远端身份不被本机标记覆盖；连接前验证码拒绝本机端点；握手响应可复现且随随机数变化；文件进度更新且原消息不变 |
+| `test/share_session_test.dart` | 关闭分享恢复初始状态；本机端点识别与隐藏；远端身份不被本机标记覆盖；按 IP 或设备标识拒绝本机端点且不使用验证码；文件进度更新且原消息不变 |
 | `test/smoke_test.dart` | 平板横屏侧边导航、手机竖屏底部导航；浅色与深色模式可正常构建 |
 
 ### 10.2 Rust 单元测试
@@ -637,7 +634,7 @@ Debug 16.0.1 本次发布已完成以下复核：
 - [x] `flutter test --no-pub` 全部通过；
 - [x] `cd rust && cargo test` 全部通过；
 - [x] Kotlin Debug 编译校验通过；
-- [x] 冷启动不恢复明文验证码，初始界面保持星号遮罩；配对有效期、冷却、本机端点保护和握手响应逻辑未回归；
+- [x] 验证码本地持久化与重启恢复保留；本次启动手动生成前显示星号，生成后的验证码重启后继续显示至失效；配对有效期、冷却、本机端点保护和握手响应逻辑未回归；
 - [x] 文本、文件消息进度与接收文件路径逻辑未回归；
 - [x] 帧分片、乱序重组、队列淘汰和时间戳逻辑未回归；
 - [x] UI 导航、明暗主题、触控目标、Material 祖先和图标语义正常；

@@ -68,34 +68,28 @@ void main() {
     expect(remote.pairingCode, '123456');
   });
 
-  test('主控端连接前只通过验证码拒绝本机端点', () async {
+  test('分享连接前按 IP 或设备标识拒绝本机端点，不使用验证码', () async {
     final session = ShareSession();
     session.localEndpoint = LanEndpoint(
-      host: '127.0.0.1',
+      host: '192.168.1.10',
       port: 47831,
-      pairingCode: '123456',
       deviceId: 'local-device',
       isLocal: true,
     );
     final selfPeer = LanEndpoint(
+      host: '192.168.1.10',
+      port: 47832,
+      deviceId: 'remote-device',
+    );
+    final otherPeer = LanEndpoint(
       host: '192.168.1.12',
-      port: 47831,
-      pairingCode: '123456',
+      port: 47832,
       deviceId: 'remote-device',
     );
 
-    expect(session.hasSamePairingCode(selfPeer), isTrue);
+    expect(session.isSelfPeer(selfPeer), isTrue);
+    expect(session.isSelfPeer(otherPeer), isFalse);
     expect(() => session.connect(selfPeer), throwsStateError);
-  });
-
-  test('握手响应可复现，并随随机数变化', () {
-    const code = '123456';
-    final same = ShareSession.authResponse(code, 'nonce-a');
-    final repeated = ShareSession.authResponse(code, 'nonce-a');
-    final differentNonce = ShareSession.authResponse(code, 'nonce-b');
-
-    expect(same, repeated);
-    expect(same, isNot(differentNonce));
   });
 
   test('文件消息进度可更新且原消息保持不变', () {

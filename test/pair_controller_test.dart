@@ -25,6 +25,15 @@ void main() {
     expect(pair.startHost().ok, isTrue);
   });
 
+  test('生成后验证码对外可见；未生成前保持遮罩状态', () {
+    final pair = PairController();
+    expect(pair.activeCode, isNull);
+
+    final result = pair.startHost();
+    expect(result.ok, isTrue);
+    expect(pair.activeCode, result.code);
+  });
+
   test('本机失效状态不会导致对端验证码被误判过期', () {
     final pair = PairController();
     pair.startHost();

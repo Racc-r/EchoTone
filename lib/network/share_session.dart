@@ -4,7 +4,6 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -53,17 +52,13 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   final WifiMulticastController _multicast = WifiMulticastController.instance;
   final NotificationController _notification = NotificationController.instance;
   DeviceIdentity? _localIdentity;
-  String? _currentPairingCode;
   AppLifecycleState? _lifecycleState;
 
   bool _authenticated = false;
-  bool _authFailed = false;
   bool _disposed = false;
-  String? _pendingNonce;
   String? _pendingMessageId;
   LanEndpoint? _reconnectPeer;
   int _reconnectAttempts = 0;
-  Completer<void>? _authCompleter;
 
   ShareSession() {
     WidgetsBinding.instance.addObserver(this);
@@ -81,18 +76,16 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   bool get isHosting => _server != null;
   bool get isActive => isHosting || isConnected;
 
-  Future<void> startHost({String? pairingCode}) async {
+  Future<void> startHost() async {
     await startDiscovery();
     _server?.close();
     _server = await ServerSocket.bind(InternetAddress.anyIPv4, servicePort);
     final localIp = await _localIPv4();
     final identity = await DeviceInfoController.instance.getIdentity();
     _localIdentity = identity;
-    _currentPairingCode = pairingCode?.trim();
     final endpoint = LanEndpoint(
       host: localIp ?? '0.0.0.0',
       port: _server!.port,
-      pairingCode: pairingCode?.trim(),
       model: identity.model,
       deviceId: identity.deviceId,
       androidId: identity.androidId,
@@ -148,14 +141,8 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     return localId != null && localId.isNotEmpty && peerId == localId;
   }
 
-  /// 主控端连接被控端前，只通过双方当前验证码判断是否为同一台本机。
-  bool hasSamePairingCode(LanEndpoint endpoint) {
-    final localCode = _normalizePairingCode(
-      localEndpoint?.pairingCode ?? _currentPairingCode,
-    );
-    final remoteCode = _normalizePairingCode(endpoint.pairingCode);
-    return localCode.isNotEmpty && localCode == remoteCode;
-  }
+  /// 分享连接只按局域网 IP:端口与本机身份识别；连接前先排除本机端点。
+  bool isSelfPeer(LanEndpoint endpoint) => isSelfEndpoint(endpoint);
 
   bool _sameHost(String first, String second) {
     if (_isLoopback(first) || _isLoopback(second)) return true;
@@ -173,11 +160,6 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     return localValue != null &&
         localValue.isNotEmpty &&
         localValue == remoteValue;
-  }
-
-  String _normalizePairingCode(String? code) {
-    if (code == null) return '';
-    return code.replaceAll(RegExp(r'\D'), '');
   }
 
   Future<void> startDiscovery({bool rebind = false}) async {
@@ -229,8 +211,8 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> connect(LanEndpoint peer) async {
-    if (hasSamePairingCode(peer)) {
-      throw StateError('不能连接自己：主控端和被控端不能是同一台手机');
+    if (isSelfPeer(peer)) {
+      throw StateError('不能连接自己：本机端点不能作为分享对端');
     }
     _reconnectPeer = peer;
     final socket = await Socket.connect(peer.host, peer.port);
@@ -271,7 +253,6 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     peers.clear();
     _nativeQueue.clearPeers();
     localEndpoint = null;
-    _currentPairingCode = null;
     _cachedBroadcastAddresses = null;
     messages.clear();
     screenFrames.clear();
@@ -377,7 +358,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       return;
     }
     _attachHostSocket(socket);
-    status = '等待对端认证…';
+    status = '对端已接入 ${socket.remoteAddress.address}';
     notifyListeners();
   }
 
@@ -392,7 +373,6 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       onError: (_) => _handleDisconnect(),
       onDone: _handleDisconnect,
     );
-    await _clientHandshake(socket);
     _authenticated = true;
     _reconnectAttempts = 0;
   }
@@ -402,27 +382,12 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     unawaited(_socket?.close());
     _socket = socket;
     _resetConnectionFlags();
+    _authenticated = true;
     _socketSubscription = socket.listen(
       _onSocketData,
       onError: (_) => _handleDisconnect(),
       onDone: _handleDisconnect,
     );
-  }
-
-  Future<void> _clientHandshake(Socket socket) async {
-    final identity = _localIdentity;
-    final peerCode = _normalizePairingCode(_reconnectPeer?.pairingCode);
-    final localCode = _normalizePairingCode(_currentPairingCode);
-    final code = peerCode.isNotEmpty ? peerCode : localCode;
-    _sendJson(socket, <String, dynamic>{
-      'type': 'hello',
-      'role': 'client',
-      'deviceId': identity?.deviceId,
-      'model': identity?.model,
-      'pairingCode': code,
-    });
-    _authCompleter = Completer<void>();
-    await _authCompleter!.future;
   }
 
   void _onSocketData(List<int> data) {
@@ -493,11 +458,6 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
         continue;
       }
 
-      const handshakeTypes = {'hello', 'challenge', 'auth', 'auth_ok', 'auth_fail'};
-      if (handshakeTypes.contains(header['type'])) {
-        _handleHandshake(header);
-        continue;
-      }
       if (!_authenticated) continue;
 
       if (header['type'] == 'text') {
@@ -554,105 +514,6 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     return appended || progressUpdated;
   }
 
-  void _handleHandshake(Map<String, dynamic> header) {
-    switch (header['type']) {
-      case 'hello':
-        _onHello(header);
-      case 'challenge':
-        _onChallenge(header);
-      case 'auth':
-        _onHostAuth(header);
-      case 'auth_ok':
-        _onAuthOk(header);
-      case 'auth_fail':
-        _onAuthFail(header);
-    }
-  }
-
-  void _onHello(Map<String, dynamic> header) {
-    final remoteCode = _normalizePairingCode(header['pairingCode'] as String?);
-    final hostCode = _normalizePairingCode(_currentPairingCode);
-    if (hostCode.isEmpty || remoteCode != hostCode) {
-      _failAuth('验证码不匹配');
-      return;
-    }
-    final nonce = _randomNonce();
-    _pendingNonce = nonce;
-    _sendJson(_socket, <String, dynamic>{'type': 'challenge', 'nonce': nonce});
-  }
-
-  void _onChallenge(Map<String, dynamic> header) {
-    final nonce = header['nonce'] as String? ?? '';
-    final peerCode = _normalizePairingCode(_reconnectPeer?.pairingCode);
-    final localCode = _normalizePairingCode(_currentPairingCode);
-    final code = peerCode.isNotEmpty ? peerCode : localCode;
-    final response = authResponse(code, nonce);
-    _sendJson(_socket, <String, dynamic>{
-      'type': 'auth',
-      'deviceId': _localIdentity?.deviceId,
-      'model': _localIdentity?.model,
-      'pairingCode': code,
-      'response': response,
-    });
-  }
-
-  void _onHostAuth(Map<String, dynamic> header) {
-    final nonce = _pendingNonce ?? '';
-    final hostCode = _normalizePairingCode(_currentPairingCode);
-    final remoteCode = _normalizePairingCode(header['pairingCode'] as String?);
-    final response = header['response'];
-    if (remoteCode != hostCode || response != authResponse(hostCode, nonce)) {
-      _failAuth('认证失败');
-      return;
-    }
-    _authenticated = true;
-    _sendJson(_socket, <String, dynamic>{
-      'type': 'auth_ok',
-      'deviceId': _localIdentity?.deviceId,
-      'model': _localIdentity?.model,
-      'pairingCode': hostCode,
-    });
-    status = '对端已接入 ${_socket?.remoteAddress.address ?? ''}';
-    notifyListeners();
-  }
-
-  void _onAuthOk(Map<String, dynamic> header) {
-    final remoteCode = _normalizePairingCode(header['pairingCode'] as String?);
-    final expectedCode = _normalizePairingCode(_reconnectPeer?.pairingCode);
-    if (expectedCode.isNotEmpty && remoteCode != expectedCode) {
-      _failAuth('对端身份校验失败');
-      return;
-    }
-    _authenticated = true;
-    final completer = _authCompleter;
-    _authCompleter = null;
-    completer?.complete();
-  }
-
-  void _onAuthFail(Map<String, dynamic> header) {
-    _failAuth(header['reason'] as String? ?? '认证失败');
-  }
-
-  void _failAuth(String reason) {
-    _authFailed = true;
-    _authenticated = false;
-    _sendJson(_socket, <String, dynamic>{'type': 'auth_fail', 'reason': reason});
-    final completer = _authCompleter;
-    _authCompleter = null;
-    completer?.completeError(StateError(reason));
-    unawaited(_socket?.close());
-  }
-
-  static String authResponse(String code, String nonce) {
-    final hmac = Hmac(sha256, utf8.encode(code));
-    return hmac.convert(utf8.encode(nonce)).toString();
-  }
-
-  String _randomNonce() {
-    final random = math.Random.secure();
-    final bytes = List.generate(16, (_) => random.nextInt(256));
-    return bytes.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
-  }
 
   void _appendMessage(ShareMessage message) {
     messages.add(message);
@@ -762,7 +623,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     _clearReceiveBuffer();
 
     final peer = _reconnectPeer;
-    if (wasAuthenticated && peer != null && !_authFailed) {
+    if (wasAuthenticated && peer != null) {
       _reconnectAttempts++;
       final seconds = math.min(10, 1 << (_reconnectAttempts - 1));
       _reconnectTimer = Timer(
@@ -771,7 +632,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       );
       status = '连接已断开，正在重连…';
     } else {
-      status = _authFailed ? '认证失败，连接已断开' : '连接已断开';
+      status = '连接已断开';
     }
     notifyListeners();
   }
@@ -798,11 +659,6 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
 
   void _resetConnectionFlags() {
     _authenticated = false;
-    _authFailed = false;
-    _pendingNonce = null;
-    final completer = _authCompleter;
-    _authCompleter = null;
-    completer?.completeError(StateError('会话已重置'));
   }
 
   void _clearReceiveBuffer() {
@@ -873,10 +729,6 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       }
     }
     return null;
-  }
-
-  void _sendJson(Socket? socket, Map<String, dynamic> payload) {
-    socket?.add(utf8.encode('${jsonEncode(payload)}\n'));
   }
 
   void _notifyReceivedMessage(ShareMessage message) {

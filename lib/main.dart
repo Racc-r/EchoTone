@@ -714,16 +714,12 @@ class ShareTab extends StatefulWidget {
 
 class _ShareTabState extends State<ShareTab> {
   final ShareSession _session = ShareSession();
-  final PairController _pair = PairController();
   final PermissionGuard _permissions = PermissionGuard();
 
   @override
   void initState() {
     super.initState();
     _session.confirmIncoming = _confirmIncoming;
-    unawaited(_pair.init().then((_) {
-      if (mounted) setState(() {});
-    }));
   }
 
   Future<bool> _confirmIncoming(String remoteAddress, String? model) async {
@@ -767,8 +763,7 @@ class _ShareTabState extends State<ShareTab> {
     if (!discoveryReady || !mounted) return;
     final notificationReady = await _permissions.ensureNotifications();
     if (!notificationReady || !mounted) return;
-    final result = _pair.startHost();
-    await _session.startHost(pairingCode: result.code);
+    await _session.startHost();
   }
 
   @override
@@ -928,12 +923,12 @@ class _PeerPanelState extends State<_PeerPanel> {
   }
 
   Future<void> _connect(LanEndpoint peer) async {
-    if (widget.session.hasSamePairingCode(peer)) {
+    if (widget.session.isSelfPeer(peer)) {
       await showDialog<void>(
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('不能连接自己'),
-          content: const Text('主控端不能连接本机设备；本机只能作为被控端，被其他手机连接。'),
+          content: const Text('本机端点不能作为分享对端；请连接同一局域网内的其他手机。'),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(context).pop(),
@@ -1093,9 +1088,7 @@ class _PeerCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = MiuixTheme.of(context).colors;
     final title = peer.model ?? '${peer.host}:${peer.port}';
-    final subtitle = peer.model != null ? '${peer.host}:${peer.port}' : '';
-    final paired =
-        peer.pairingCode != null && peer.pairingCode!.isNotEmpty;
+    final subtitle = peer.host;
 
     return EchoCard(
       margin: EdgeInsets.zero,
@@ -1141,7 +1134,7 @@ class _PeerCard extends StatelessWidget {
                   ),
                 ],
                 const SizedBox(height: EchoUiSpec.spaceSm),
-                _PeerTag(text: paired ? '验证码配对' : '局域网'),
+                const _PeerTag(text: '局域网 IP'),
               ],
             ),
           ),

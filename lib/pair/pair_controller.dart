@@ -8,9 +8,9 @@ import 'package:path_provider/path_provider.dart';
 /// 验证码配对：被控端生成 6 位数字，主控端输入后校验。
 ///
 /// 时效规则：
-/// - 验证码生成后 10 分钟内有效；冷启动不恢复明文验证码，过期后界面自动恢复星号遮罩；
+/// - 验证码生成后 10 分钟内有效；本次启动手动生成前界面保持星号遮罩，已生成且未失效的验证码在应用重启后继续显示；
 /// - 未被连接过时，生成后 15 分钟内不允许再次生成；被连接导致失效后，冷却缩短为 2 分钟；
-/// - 失效时间与生成时间写入本地文件，应用进程被杀掉后再次启动仍受冷却与有效期约束。
+/// - 失效时间、生成时间与已生成标记写入本地文件，应用进程被杀掉后再次启动仍受冷却与有效期约束。
 class PairController {
   static const Duration validWindow = Duration(minutes: 10);
   static const Duration refreshLockWindow = Duration(minutes: 15);
@@ -22,6 +22,7 @@ class PairController {
   DateTime? _generatedAt;
   DateTime? _invalidatedAt;
   bool _invalidated = false;
+  bool _codeRevealed = false;
   File? _stateFile;
   bool _loaded = false;
 
@@ -34,9 +35,9 @@ class PairController {
   bool get hasPeerCode => _peerCode != null;
   DateTime? get generatedAt => _generatedAt;
 
-  /// 仅在 10 分钟有效期内对外暴露验证码；过期后返回空，由界面显示遮罩。
+  /// 仅在本次启动已生成、且 10 分钟有效期内对外暴露验证码；其余状态返回空，由界面显示遮罩。
   String? get activeCode {
-    if (_code == null || codeExpired) return null;
+    if (_code == null || !_codeRevealed || codeExpired) return null;
     return _code;
   }
 
@@ -76,8 +77,9 @@ class PairController {
         if (millis != null) {
           _generatedAt = DateTime.fromMillisecondsSinceEpoch(millis.toInt());
         }
-        // 冷启动只恢复有效期、失效与冷却状态；明文验证码不随本地状态恢复，初始界面保持星号遮罩。
-        _code = null;
+        // 恢复验证码、生成时间、失效与冷却状态；已生成且未失效的验证码在重启后继续显示。
+        _code = raw['code'] as String?;
+        _codeRevealed = raw['revealed'] as bool? ?? false;
         _invalidated = raw['invalidated'] as bool? ?? false;
         final invalidatedMillis = raw['invalidatedAt'] as num?;
         if (invalidatedMillis != null) {
@@ -96,6 +98,7 @@ class PairController {
     _invalidated = true;
     _invalidatedAt = _now;
     _code = null;
+    _codeRevealed = false;
     unawaited(_persistState());
   }
 
@@ -115,6 +118,7 @@ class PairController {
     _generatedAt = now;
     _invalidated = false;
     _invalidatedAt = null;
+    _codeRevealed = true;
     unawaited(_persistState());
     return PairResult.ok(_code!);
   }
@@ -148,6 +152,8 @@ class PairController {
       await file.writeAsString(
         jsonEncode({
           'generatedAt': generatedAt.millisecondsSinceEpoch,
+          'code': _code,
+          'revealed': _codeRevealed,
           'invalidated': _invalidated,
           'invalidatedAt': _invalidatedAt?.millisecondsSinceEpoch,
         }),
