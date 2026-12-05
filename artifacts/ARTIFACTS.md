@@ -2,10 +2,11 @@
 
 ## APK 清单
 
-> `ALPHA-0.0.2.3-261203.0.1`、`BETA-0.1.0.0-9.0.1`、`BETA-0.1.0.0-10.0.1`、`BETA-0.1.0.0-11.0.1`、`BETA-0.1.0.0-12.0.1`、`BETA-0.1.0.0-13.0.1` 与 `BETA-0.1.0.0-14.0.1` APK 已分别上传对应 GitHub Release；普通 Git 树中不保存 APK 文件。
+> `ALPHA-0.0.2.3-261203.0.1`、`BETA-0.1.0.0-9.0.1`、`BETA-0.1.0.0-10.0.1`、`BETA-0.1.0.0-11.0.1`、`BETA-0.1.0.0-12.0.1`、`BETA-0.1.0.0-13.0.1`、`BETA-0.1.0.0-14.0.1` 与 `BETA-0.1.0.0-15.0.1` APK 已分别上传对应 GitHub Release；普通 Git 树中不保存 APK 文件。
 
 | 类型 | 文件 | versionCode | versionName | 大小（字节） | SHA-256 |
 | --- | --- | --- | --- | --- | --- |
+| Debug | `apks/同频-EchoTone-BETA-0.1.0.0-15.0.1-debug.apk` | 15 | `BETA-0.1.0.0-15.0.1` | 182,163,577 | `8a0b89733ac379408f4dea7e42f7d3d9d892223b2a9b657dcb2be85e56d692c9` |
 | Release | `apks/同频-EchoTone-ALPHA-0.0.2.3-261203.0.1.apk` | 23 | `ALPHA-0.0.2.3-261203.0.1` | 66,844,266 | `86248fb85fb054c94c9f17faa1a387d74b4805d3751df4b40eb3e4a698e916bd` |
 | Debug | `apks/同频-EchoTone-BETA-0.1.0.0-14.0.1-debug.apk` | 14 | `BETA-0.1.0.0-14.0.1` | 208,643,419 | `281dbfec94aa6845cde575d9261ff20087ce809633d24ca0aeaf8615c072fdae` |
 | Debug | `apks/同频-EchoTone-BETA-0.1.0.0-13.0.1-debug.apk` | 13 | `BETA-0.1.0.0-13.0.1` | 182,159,685 | `39e2790481bc0ee117784960f9064424a58c9cf8e4243a55428fad15de8aee11` |
