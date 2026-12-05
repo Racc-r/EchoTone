@@ -500,7 +500,7 @@ cd android && ./gradlew :app:compileDebugKotlin --quiet
 |---|---|---|
 | `Racc-r/EchoTone_debug`（私有） | Debug 迭代源码、配置、文档同步 | Debug 阶段改动进入此仓库；Debug APK 构建完成后上传到私有 GitHub Release |
 | `Racc-r/EchoTone`（公开） | Release 前端基线 | Debug 迭代不向公开仓库推送；只有明确准备 Release 构建或发布时才更新 |
-| 后续 Release 后端私有仓库 | 后端实现预留 | 已合入的后端源码只进入私有 Debug 仓库；公开 Release 前端仓库不接收后端代码、API、账号内容或任何密钥 |
+| 后续 Release 后端私有仓库 | 后端实现预留 | 仓库中的后端源码只进入私有 Debug 仓库；本轮 Debug APK 另将后端源码与公开证书作为 assets 打包；公开 Release 前端仓库不接收后端代码、API、账号内容或任何密钥 |
 
 ### 11.3 APK 与忽略规则
 
