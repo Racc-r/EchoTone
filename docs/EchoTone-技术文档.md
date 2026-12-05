@@ -1,7 +1,7 @@
 # EchoTone（同频 EchoTone）项目技术文档
 
 > 文档对象：Flutter / Android 局域网投屏、聊天、文件传输应用 EchoTone。
-> 生成口径：基于 Debug 15.0.1 源码快照整理；本轮未生成 APK，历史 APK 大小、SHA-256 与版本记录以 `artifacts/ARTIFACTS.md` 和私有 Release 为准。
+> 生成口径：基于 Debug 15.0.1 源码快照整理；本轮已构建 Debug APK，APK 大小、SHA-256 与版本记录以 `artifacts/ARTIFACTS.md` 和私有 Release 为准。
 
 ## 1. 项目概览
 
@@ -57,7 +57,7 @@ EchoTone 是一款在同一局域网内使用的直连型应用，核心能力�
 | 构建类型 | 状态口径 | versionName | versionCode | applicationId |
 |---|---|---|---:|---|
 | Release 基线 | 当前不构建 Release APK；公开仓库保持旧基线 | `ALPHA-0.0.2.3-261203.0.1` | 23 | `com.qikexing.echotone` |
-| Debug | 本轮源码快照，未打包；`build.gradle.kts`、`gradle.properties`、README 与远端 Debug 仓库以最终同步结果为准 | `BETA-0.1.0.0-15.0.1` | 15 | `com.qikexing.echotone.debug` |
+| Debug | 本轮 Debug 快照；`build.gradle.kts`、`gradle.properties`、README 与远端 Debug 仓库以最终同步结果为准 | `BETA-0.1.0.0-15.0.1` | 15 | `com.qikexing.echotone.debug` |
 
 版本号仅在用户明确要求更新时同步调整；未明确要求时版本号与 `versionCode` 保持不变。Debug 与 Release 若同时构建，版本号和 `versionCode` 同步更新；当前默认只构建 Debug APK，Release 需用户明确要求恢复。
 
@@ -112,6 +112,7 @@ EchoTone 是一款在同一局域网内使用的直连型应用，核心能力�
 |---|---|
 | `lib/main.dart` | 应用根组件、首页导航、分享页、设备面板、消息面板、工作台、主控/被控标签页、公告弹窗、我的页、控制占位页及业务接线 |
 | `lib/ui/echo_ui.dart` | `EchoUiSpec` 间距/圆角/图标/字号 token、`EchoMotion` 动效分组、`EchoHaptic` 触感入口、`EchoCard`、`EchoGlassPanel`、`EchoButton`、`EchoIcon`、`EchoCardHeader`、`EchoEmptyState`、`EchoBubble`、文件内容卡片 |
+| `lib/ui/echo_layout.dart` | 首页与二级页共用的响应式页面骨架：安全区、水平边距、内容最大宽度、底部留白，以及标签栏与业务区域的统一布局 |
 
 ### 3.2 Dart 核心服务
 
@@ -466,12 +467,12 @@ cd android && ./gradlew :app:compileDebugKotlin --quiet
 
 ### 10.4 最近一次本地校验记录
 
-- `flutter analyze --no-pub`：6 条 info，0 error，0 warning；info 与改动前基线一致（4 条 Material 弃用提示、2 条测试 const 提示）。
+- `flutter analyze --no-pub`：7 条 info，0 error，0 warning；info 与改动前基线一致（5 条 Material 弃用提示、2 条测试 const 提示）。
 - `flutter test --no-pub`：15 个测试全部通过。
 - Rust：7 个单元测试全部通过；`backend/server` 尚未在当前 Linux 环境完成 Go 编译与 vet，原因是本地 Go 为 1.23，而 bbolt v1.5.0 与服务端 `go.mod` 要求 Go 1.25。
 - `cargo test`：7 个 Rust 测试全部通过，0 失败。
 - `:app:compileDebugKotlin`：Debug Kotlin 编译通过。
-- Debug APK：`applicationId` 为 `com.qikexing.echotone.debug`，versionCode 14，versionName `BETA-0.1.0.0-14.0.1`；APK 大小与 SHA-256 以 `artifacts/ARTIFACTS.md` 为准。
+- Debug APK：`applicationId` 为 `com.qikexing.echotone.debug`，versionCode 15，versionName `BETA-0.1.0.0-15.0.1`；APK 大小与 SHA-256 以 `artifacts/ARTIFACTS.md` 为准。
 
 ### 10.5 测试边界
 
@@ -564,6 +565,7 @@ cd android && ./gradlew :app:compileDebugKotlin --quiet
 ```text
 lib/main.dart
 lib/ui/echo_ui.dart
+lib/ui/echo_layout.dart
 lib/core/adaptive_layout.dart
 lib/core/permission_guard.dart
 lib/core/announcement_store.dart
@@ -629,7 +631,7 @@ test/smoke_test.dart
 
 ## 14. 交付复核记录
 
-Debug 14.0.1 本次发布已完成以下复核：
+Debug 15.0.1 本次发布已完成以下复核：
 
 - [x] `flutter analyze --no-pub` 无新增 error / warning；既有 info 基线与改动前一致；
 - [x] `flutter test --no-pub` 全部通过；
