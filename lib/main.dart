@@ -1769,7 +1769,7 @@ class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
           vertical: EchoUiSpec.spaceXl,
         ),
         shape: RoundedRectangleBorder(
-          borderRadius:
+            borderRadius:
                 BorderRadius.circular(EchoUiSpec.cardCornerRadius)),
         child: ConstrainedBox(
           constraints: BoxConstraints(
