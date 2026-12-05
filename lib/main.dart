@@ -17,6 +17,7 @@ import 'network/lan_endpoint.dart';
 import 'network/ble_pairing.dart';
 import 'network/share_session.dart';
 import 'remote/screen_media_controller.dart';
+import 'ui/echo_layout.dart';
 import 'ui/echo_ui.dart';
 
 void main() {
@@ -519,57 +520,38 @@ class _HomePageState extends State<HomePage> {
                 ),
           content: (padding) {
             Widget buildBody(BoxConstraints bodyConstraints) {
-              final bodyPadding =
-                  AdaptiveLayout.horizontalPadding(bodyConstraints);
-              final bodyMaxWidth =
-                  AdaptiveLayout.contentMaxWidth(bodyConstraints);
-              return SafeArea(
-                top: false,
-                left: true,
-                right: true,
-                bottom: true,
-                child: Material(
-                  type: MaterialType.transparency,
-                  child: Padding(
-                    padding: padding +
-                        EdgeInsets.fromLTRB(bodyPadding, 0, bodyPadding, 32),
-                    child: Align(
-                      alignment: Alignment.topCenter,
-                      child: SizedBox(
-                        width: bodyMaxWidth,
-                        child: IndexedStack(
-                          index: _bottomIndex,
-                          children: [
-                            _ControlPanel(
-                              roleIndex: _roleIndex,
-                              onRoleChanged: (index) =>
-                                  setState(() => _roleIndex = index),
-                              master: MasterTab(
-                                permissionsReady: _discoveryReady,
-                                status: _status,
-                                codeController: _codeController,
-                                onConnect: _connectRemote,
-                                onOpenSettings:
-                                    _permissions.openSettingsIfNeeded,
-                                textureId: _screenMedia.textureId,
-                                onPrepareDecoder: _prepareScreenDecoder,
-                              ),
-                              host: HostTab(
-                                permissionsReady: _discoveryReady,
-                                pairingCode: _pair.activeCode,
-                                codeExpired: _pair.codeExpired,
-                                connected: _hostConnected,
-                                onStart: _startHost,
-                                onStartCapture: _startScreenCapture,
-                              ),
-                            ),
-                            const ShareTab(),
-                            const ProfileTab(),
-                          ],
-                        ),
+              return EchoResponsiveBody(
+                scaffoldPadding: padding,
+                constraints: bodyConstraints,
+                child: IndexedStack(
+                  index: _bottomIndex,
+                  children: [
+                    _ControlPanel(
+                      roleIndex: _roleIndex,
+                      onRoleChanged: (index) =>
+                          setState(() => _roleIndex = index),
+                      master: MasterTab(
+                        permissionsReady: _discoveryReady,
+                        status: _status,
+                        codeController: _codeController,
+                        onConnect: _connectRemote,
+                        onOpenSettings:
+                            _permissions.openSettingsIfNeeded,
+                        textureId: _screenMedia.textureId,
+                        onPrepareDecoder: _prepareScreenDecoder,
+                      ),
+                      host: HostTab(
+                        permissionsReady: _discoveryReady,
+                        pairingCode: _pair.activeCode,
+                        codeExpired: _pair.codeExpired,
+                        connected: _hostConnected,
+                        onStart: _startHost,
+                        onStartCapture: _startScreenCapture,
                       ),
                     ),
-                  ),
+                    const ShareTab(),
+                    const ProfileTab(),
+                  ],
                 ),
               );
             }
@@ -686,17 +668,16 @@ class _ControlPanel extends StatelessWidget {
           title: '控制设备（暂不支持）',
           icon: Icons.touch_app_outlined,
         ),
-        MiuixTabRow(
-          tabs: const ['主控端', '被控端'],
-          selectedTabIndex: roleIndex,
-          onTabSelected: onRoleChanged,
-        ),
-        const SizedBox(height: EchoUiSpec.cardGap),
         Expanded(
-          child: SingleChildScrollView(
-            child: IndexedStack(
-              index: roleIndex,
-              children: [master, host],
+          child: EchoTabSection(
+            tabs: const ['主控端', '被控端'],
+            selectedIndex: roleIndex,
+            onSelected: onRoleChanged,
+            child: SingleChildScrollView(
+              child: IndexedStack(
+                index: roleIndex,
+                children: [master, host],
+              ),
             ),
           ),
         ),
@@ -1000,7 +981,7 @@ class _PeerPanelState extends State<_PeerPanel> {
     final connected = widget.session.isConnected;
 
     return ListView.builder(
-      padding: const EdgeInsets.all(EchoUiSpec.spaceLg),
+      padding: const EdgeInsets.symmetric(vertical: EchoUiSpec.spaceLg),
       itemCount: itemCount,
       itemBuilder: (context, index) {
         var localIndex = 0;
@@ -1301,7 +1282,9 @@ class _MessagePanelState extends State<_MessagePanel> {
                     )
                   : ListView.separated(
                       controller: _scrollController,
-                      padding: const EdgeInsets.all(EchoUiSpec.spaceLg),
+                      padding: const EdgeInsets.symmetric(
+                        vertical: EchoUiSpec.spaceLg,
+                      ),
                       itemCount: widget.session.messages.length,
                       separatorBuilder: (context, index) =>
                           const SizedBox(height: EchoUiSpec.listRowGap),
@@ -1318,9 +1301,9 @@ class _MessagePanelState extends State<_MessagePanel> {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(
-                EchoUiSpec.spaceLg,
+                0,
                 EchoUiSpec.spaceMd,
-                EchoUiSpec.spaceLg,
+                0,
                 EchoUiSpec.spaceLg,
               ),
               child: Center(
@@ -1421,15 +1404,26 @@ class _ShareWorkspacePageState extends State<_ShareWorkspacePage> {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final useRail = AdaptiveLayout.useSideNavigation(context, constraints);
-        final bottomBarPadding = AdaptiveLayout.bottomBarPadding(constraints);
-
-        Widget buildBody(BoxConstraints bodyConstraints) {
-          final bodyMaxWidth = AdaptiveLayout.contentMaxWidth(bodyConstraints);
-          return Align(
-            alignment: Alignment.topCenter,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: bodyMaxWidth),
+        return MiuixScaffold(
+          topBar: MiuixSmallTopAppBar(
+            title: '设备与消息',
+            navigationIcon: IconButton(
+              tooltip: '返回',
+              onPressed: () => Navigator.of(context).maybePop(),
+              icon: const EchoIcon(
+                icon: Icons.arrow_back_outlined,
+                size: EchoUiSpec.iconSizeCard,
+              ),
+            ),
+          ),
+          content: (padding) => EchoResponsiveBody(
+            scaffoldPadding: padding,
+            constraints: constraints,
+            child: EchoTabSection(
+              tabs: const ['设备', '消息'],
+              selectedIndex: _sectionIndex,
+              onSelected: (index) =>
+                  setState(() => _sectionIndex = index),
               child: IndexedStack(
                 index: _sectionIndex,
                 children: [
@@ -1438,95 +1432,7 @@ class _ShareWorkspacePageState extends State<_ShareWorkspacePage> {
                 ],
               ),
             ),
-          );
-        }
-
-        return MiuixScaffold(
-          topBar: const MiuixSmallTopAppBar(title: '设备与消息'),
-          bottomBar: useRail
-              ? null
-              : Padding(
-                  padding: bottomBarPadding,
-                  child: MiuixGlassNavigationBar(
-                    height: 54,
-                    items: [
-                      MiuixGlassNavigationItem(
-                        icon: EchoIcon(
-                          icon: Icons.devices_outlined,
-                          size: EchoUiSpec.iconSizeNav,
-                          selected: _sectionIndex == 0,
-                          label: '设备',
-                        ),
-                        label: '设备',
-                        contentDescription: '设备',
-                      ),
-                      MiuixGlassNavigationItem(
-                        icon: EchoIcon(
-                          icon: Icons.chat_bubble_outline,
-                          size: EchoUiSpec.iconSizeNav,
-                          selected: _sectionIndex == 1,
-                          label: '消息',
-                        ),
-                        label: '消息',
-                        contentDescription: '消息',
-                      ),
-                    ],
-                    selectedIndex: _sectionIndex,
-                    onSelect: (index) => setState(() => _sectionIndex = index),
-                  ),
-                ),
-          content: (padding) {
-            return SafeArea(
-              top: false,
-              left: true,
-              right: true,
-              bottom: true,
-              child: Padding(
-                padding: padding,
-                child: useRail
-                    ? Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          MiuixNavigationRail(
-                            children: [
-                              MiuixNavigationRailItem(
-                                selected: _sectionIndex == 0,
-                                onPressed: () =>
-                                    setState(() => _sectionIndex = 0),
-                                icon: EchoIcon(
-                                  icon: Icons.devices_outlined,
-                                  size: EchoUiSpec.iconSizeNav,
-                                  selected: _sectionIndex == 0,
-                                  label: '设备',
-                                ),
-                                label: '设备',
-                              ),
-                              MiuixNavigationRailItem(
-                                selected: _sectionIndex == 1,
-                                onPressed: () =>
-                                    setState(() => _sectionIndex = 1),
-                                icon: EchoIcon(
-                                  icon: Icons.chat_bubble_outline,
-                                  size: EchoUiSpec.iconSizeNav,
-                                  selected: _sectionIndex == 1,
-                                  label: '消息',
-                                ),
-                                label: '消息',
-                              ),
-                            ],
-                          ),
-                          Expanded(
-                            child: LayoutBuilder(
-                              builder: (context, innerConstraints) =>
-                                  buildBody(innerConstraints),
-                            ),
-                          ),
-                        ],
-                      )
-                    : buildBody(constraints),
-              ),
-            );
-          },
+          ),
         );
       },
     );
@@ -1863,7 +1769,7 @@ class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
           vertical: EchoUiSpec.spaceXl,
         ),
         shape: RoundedRectangleBorder(
-            borderRadius:
+          borderRadius:
                 BorderRadius.circular(EchoUiSpec.cardCornerRadius)),
         child: ConstrainedBox(
           constraints: BoxConstraints(
