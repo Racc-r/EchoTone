@@ -1,7 +1,7 @@
 # EchoTone（同频 EchoTone）项目技术文档
 
 > 文档对象：Flutter / Android 局域网投屏、聊天、文件传输应用 EchoTone。
-> 生成口径：基于 Debug 15.0.1 源码快照整理；本轮已构建 Debug APK，APK 大小、SHA-256 与版本记录以 `artifacts/ARTIFACTS.md` 和私有 Release 为准。
+> 生成口径：基于 Debug 16.0.1 源码快照整理；本轮已构建 Debug APK，APK 大小、SHA-256 与版本记录以 `artifacts/ARTIFACTS.md` 和私有 Release 为准。
 
 ## 1. 项目概览
 
@@ -16,7 +16,7 @@ EchoTone 是一款在同一局域网内使用的直连型应用，核心能力�
 - 后台服务保活、分享消息通知、桌面分享入口小部件；
 - 手机竖屏底部导航、平板/横屏宽窗侧边导航的自适应界面。
 
-当前运行时优先使用同一 Wi-Fi 下的 TCP Socket 直连。账号、设备心跳与 WebSocket 中继的 Go 服务端源码、Dart 客户端接入层和公开证书资产已纳入私有 Debug 仓库 `backend/`；这些后端能力尚未在应用界面正式接线，服务部署、线上 API 与跨网真机验证属于后续工作。
+当前运行时优先使用同一 Wi-Fi 下的 TCP Socket 直连。账号、设备心跳与 WebSocket 中继的 Go 服务端源码、Dart 客户端接入层和公开证书资产已纳入私有 Debug 仓库 `backend/`，并作为 Flutter assets 打包进本轮 Debug APK；这些后端能力尚未在应用界面正式接线，服务部署、线上 API 与跨网真机验证属于后续工作。
 
 ### 1.2 技术栈
 
@@ -57,7 +57,7 @@ EchoTone 是一款在同一局域网内使用的直连型应用，核心能力�
 | 构建类型 | 状态口径 | versionName | versionCode | applicationId |
 |---|---|---|---:|---|
 | Release 基线 | 当前不构建 Release APK；公开仓库保持旧基线 | `ALPHA-0.0.2.3-261203.0.1` | 23 | `com.qikexing.echotone` |
-| Debug | 本轮 Debug 快照；`build.gradle.kts`、`gradle.properties`、README 与远端 Debug 仓库以最终同步结果为准 | `BETA-0.1.0.0-15.0.1` | 15 | `com.qikexing.echotone.debug` |
+| Debug | 本轮 Debug 快照；`build.gradle.kts`、`gradle.properties`、README 与远端 Debug 仓库以最终同步结果为准 | `BETA-0.1.0.0-16.0.1` | 16 | `com.qikexing.echotone.debug` |
 
 版本号仅在用户明确要求更新时同步调整；未明确要求时版本号与 `versionCode` 保持不变。Debug 与 Release 若同时构建，版本号和 `versionCode` 同步更新；当前默认只构建 Debug APK，Release 需用户明确要求恢复。
 
@@ -472,7 +472,7 @@ cd android && ./gradlew :app:compileDebugKotlin --quiet
 - Rust：7 个单元测试全部通过；`backend/server` 尚未在当前 Linux 环境完成 Go 编译与 vet，原因是本地 Go 为 1.23，而 bbolt v1.5.0 与服务端 `go.mod` 要求 Go 1.25。
 - `cargo test`：7 个 Rust 测试全部通过，0 失败。
 - `:app:compileDebugKotlin`：Debug Kotlin 编译通过。
-- Debug APK：`applicationId` 为 `com.qikexing.echotone.debug`，versionCode 15，versionName `BETA-0.1.0.0-15.0.1`；APK 大小与 SHA-256 以 `artifacts/ARTIFACTS.md` 为准。
+- Debug APK：`applicationId` 为 `com.qikexing.echotone.debug`，versionCode 16，versionName `BETA-0.1.0.0-16.0.1`；`backend/server`、`backend/client-sdk` 与公开证书已作为 assets 打包进 APK；APK 大小与 SHA-256 以 `artifacts/ARTIFACTS.md` 为准。
 
 ### 10.5 测试边界
 
@@ -631,16 +631,17 @@ test/smoke_test.dart
 
 ## 14. 交付复核记录
 
-Debug 15.0.1 本次发布已完成以下复核：
+Debug 16.0.1 本次发布已完成以下复核：
 
 - [x] `flutter analyze --no-pub` 无新增 error / warning；既有 info 基线与改动前一致；
 - [x] `flutter test --no-pub` 全部通过；
 - [x] `cd rust && cargo test` 全部通过；
 - [x] Kotlin Debug 编译校验通过；
-- [x] 配对有效期、冷却、本机端点保护和握手响应逻辑未回归；
+- [x] 冷启动不恢复明文验证码，初始界面保持星号遮罩；配对有效期、冷却、本机端点保护和握手响应逻辑未回归；
 - [x] 文本、文件消息进度与接收文件路径逻辑未回归；
 - [x] 帧分片、乱序重组、队列淘汰和时间戳逻辑未回归；
 - [x] UI 导航、明暗主题、触控目标、Material 祖先和图标语义正常；
+- [x] `backend/server`、`backend/client-sdk` 与公开证书已作为 assets 打包进 Debug APK；
 - [x] 版本号、`versionCode`、版本名与产物记录一致；
 - [x] APK 大小、SHA-256 写入产物记录；
 - [x] 源码、配置、文档同步私有 Debug 仓库；APK 上传私有 Release；公开仓库未被误改；
