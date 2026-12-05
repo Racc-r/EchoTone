@@ -1,0 +1,84 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
+
+import '../core/adaptive_layout.dart';
+import 'echo_ui.dart';
+
+/// 首页与二级页共用的响应式页面骨架。
+///
+/// 安全区、透明 Material、水平边距、内容最大宽度和底部留白统一取自
+/// [AdaptiveLayout]，页面内容只关心自身业务组件，不再复制一套适配规则。
+class EchoResponsiveBody extends StatelessWidget {
+  const EchoResponsiveBody({
+    super.key,
+    required this.scaffoldPadding,
+    required this.constraints,
+    required this.child,
+  });
+
+  final EdgeInsets scaffoldPadding;
+  final BoxConstraints constraints;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final bodyPadding = AdaptiveLayout.horizontalPadding(constraints);
+    final bodyMaxWidth = AdaptiveLayout.contentMaxWidth(constraints);
+
+    return SafeArea(
+      top: false,
+      left: true,
+      right: true,
+      bottom: true,
+      child: Material(
+        type: MaterialType.transparency,
+        child: Padding(
+          padding: scaffoldPadding +
+              EdgeInsets.fromLTRB(bodyPadding, 0, bodyPadding, 32),
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: SizedBox(
+              width: bodyMaxWidth,
+              height: double.infinity,
+              child: child,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 首页角色切换与二级页“设备 / 消息”切换共用的标签栏布局。
+///
+/// 标签栏高度、标签间距、分组卡片间距和下方可滚动业务区域统一复用同一套结构。
+class EchoTabSection extends StatelessWidget {
+  const EchoTabSection({
+    super.key,
+    required this.tabs,
+    required this.selectedIndex,
+    required this.onSelected,
+    required this.child,
+  });
+
+  final List<String> tabs;
+  final int selectedIndex;
+  final ValueChanged<int> onSelected;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        MiuixTabRow(
+          tabs: tabs,
+          selectedTabIndex: selectedIndex,
+          onTabSelected: onSelected,
+        ),
+        const SizedBox(height: EchoUiSpec.cardGap),
+        Expanded(child: child),
+      ],
+    );
+  }
+}
