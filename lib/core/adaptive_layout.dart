@@ -10,7 +10,6 @@ class AdaptiveLayout {
   static const double minTouchTarget = 48;
   static const double narrowBreakpoint = 360;
   static const double tabletBreakpoint = 600;
-  static const double floatingNavReserve = 112;
 
   /// 限制系统字体缩放范围，避免小窗、分屏或大字档下输入区、气泡和按钮溢出。
   static MediaQueryData mediaQuery(BuildContext context) {
