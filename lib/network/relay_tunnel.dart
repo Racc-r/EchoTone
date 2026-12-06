@@ -26,6 +26,7 @@ class RelayTunnel {
   bool _ready = false;
   bool _closed = false;
   String peerDeviceId = '';
+  String roomId = '';
 
   Stream<List<int>> get incoming => _controller.stream;
 
@@ -112,6 +113,7 @@ class RelayTunnel {
       if (type == 'relay_ready') {
         _ready = true;
         peerDeviceId = message['peer'] as String? ?? '';
+        roomId = message['room'] as String? ?? '';
         _buffer.clear();
         if (!_readyCompleter.isCompleted) {
           _readyCompleter.complete(peerDeviceId);

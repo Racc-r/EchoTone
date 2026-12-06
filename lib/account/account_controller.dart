@@ -91,12 +91,21 @@ class AccountController extends ChangeNotifier {
   bool busy = false;
   String? lastError;
   bool registrationOpen = true;
+  String serverVersion = '';
+
+  /// 本机是否已开启中继主机；随心跳上报，服务端据此判断“对方设备是否可接入”。
+  bool relayReady = false;
 
   Timer? _heartbeatTimer;
   DeviceIdentity? _identity;
   bool _disposed = false;
 
   bool get isLoggedIn => token != null && user != null;
+
+  /// 除本机外、处于中继待命状态的设备。
+  List<AccountDevice> get remoteDevices => devices
+      .where((device) => !device.isCurrent && device.relayReady)
+      .toList(growable: false);
 
   Future<DeviceIdentity> identity() async {
     return _identity ??= await DeviceInfoController.instance.getIdentity();
@@ -123,6 +132,7 @@ class AccountController extends ChangeNotifier {
     }
     booting = false;
     _notify();
+    unawaited(loadServerInfo());
     if (isLoggedIn) {
       unawaited(refreshDevices());
       _startHeartbeat();
@@ -149,6 +159,18 @@ class AccountController extends ChangeNotifier {
       'platform': Platform.operatingSystem,
       'name': id.model,
     };
+  }
+
+  /// 读取服务端能力与版本（是否开放注册等），失败时静默忽略。
+  Future<void> loadServerInfo() async {
+    try {
+      final result = await ApiClient.instance.get('/api/v1/server');
+      registrationOpen = result['registration'] as bool? ?? true;
+      serverVersion = result['version'] as String? ?? '';
+      _notify();
+    } catch (_) {
+      // 离线时不阻塞界面。
+    }
   }
 
   Future<void> register({
@@ -206,6 +228,7 @@ class AccountController extends ChangeNotifier {
     token = null;
     user = null;
     devices = const [];
+    relayReady = false;
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
     _notify();
@@ -216,6 +239,30 @@ class AccountController extends ChangeNotifier {
       } catch (_) {
         // 本地已经退出，网络失败不阻塞。
       }
+    }
+  }
+
+  /// 换发新令牌（旧令牌立即作废）；服务端返回 401 时按登录失效处理。
+  Future<void> refreshToken() async {
+    final current = token;
+    if (current == null) return;
+    try {
+      final result = await ApiClient.instance.post(
+        '/api/v1/auth/refresh',
+        token: current,
+      );
+      final next = result['token'] as String?;
+      if (next != null && next.isNotEmpty) {
+        token = next;
+        await _save();
+        _notify();
+      }
+    } on ApiException catch (error) {
+      if (error.isUnauthorized) {
+        await _expireSession();
+      }
+    } catch (_) {
+      // 网络抖动时保持现状，下一次心跳再试。
     }
   }
 
@@ -233,7 +280,7 @@ class AccountController extends ChangeNotifier {
         _notify();
       }
     } on ApiException catch (error) {
-      if (error.statusCode == 401) {
+      if (error.isUnauthorized) {
         await _expireSession();
       } else {
         lastError = error.message;
@@ -254,11 +301,29 @@ class AccountController extends ChangeNotifier {
     );
   }
 
+  Future<void> updateNickname(String nickname) async {
+    final current = token;
+    if (current == null) throw ApiException(401, '请先登录');
+    final result = await ApiClient.instance.post(
+      '/api/v1/me/profile',
+      body: {'nickname': nickname},
+      token: current,
+    );
+    final rawUser = result['user'];
+    if (rawUser is Map<String, dynamic>) {
+      user = AccountUser.fromMap(rawUser);
+      await _save();
+      _notify();
+    }
+  }
+
   Future<void> _expireSession() async {
     token = null;
     user = null;
     devices = const [];
+    relayReady = false;
     _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
     await _save();
     _notify();
   }
@@ -296,11 +361,11 @@ class AccountController extends ChangeNotifier {
       final payload = await _devicePayload();
       await ApiClient.instance.post(
         '/api/v1/devices/heartbeat',
-        body: {'device': payload},
+        body: {'device': payload, 'relay': relayReady},
         token: current,
       );
     } on ApiException catch (error) {
-      if (error.statusCode == 401) {
+      if (error.isUnauthorized) {
         await _expireSession();
       }
     } catch (_) {
