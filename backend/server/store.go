@@ -18,14 +18,12 @@ import (
 	bolt "go.etcd.io/bbolt"
 )
 
-// 账号、设备、登录会话、审计与小时级统计都落在独立的 bbolt 文件里，
-// 与服务器上其它站点不共享任何数据。
+// 账号、设备与登录会话都落在独立 bbolt 文件里，和服务器上其它站点不共享任何数据。
 var (
 	bucketUsers     = []byte("users")
 	bucketUsernames = []byte("usernames")
 	bucketDevices   = []byte("devices")
 	bucketSessions  = []byte("sessions")
-	bucketStats     = []byte("stats")
 )
 
 var errNotFound = errors.New("not found")
@@ -37,9 +35,6 @@ type User struct {
 	PasswordHash string `json:"passwordHash"`
 	CreatedAt    int64  `json:"createdAt"`
 	Disabled     bool   `json:"disabled"`
-	LastLoginAt  int64  `json:"lastLoginAt"`
-	LastLoginIP  string `json:"lastLoginIp"`
-	LoginCount   int64  `json:"loginCount"`
 }
 
 type Device struct {
@@ -53,19 +48,15 @@ type Device struct {
 }
 
 type Session struct {
-	TokenHash  string `json:"tokenHash"`
-	UserID     string `json:"userId"`
-	DeviceID   string `json:"deviceId"`
-	CreatedAt  int64  `json:"createdAt"`
-	LastSeenAt int64  `json:"lastSeenAt"`
-	ExpiresAt  int64  `json:"expiresAt"`
-	IP         string `json:"ip"`
-	UA         string `json:"ua"`
+	TokenHash string `json:"tokenHash"`
+	UserID    string `json:"userId"`
+	DeviceID  string `json:"deviceId"`
+	CreatedAt int64  `json:"createdAt"`
+	ExpiresAt int64  `json:"expiresAt"`
 }
 
 type Store struct {
-	db         *bolt.DB
-	auditCount int
+	db *bolt.DB
 }
 
 func OpenStore(path string) (*Store, error) {
@@ -73,37 +64,22 @@ func OpenStore(path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{db: db}
 	err = db.Update(func(tx *bolt.Tx) error {
-		for _, name := range [][]byte{bucketUsers, bucketUsernames, bucketDevices, bucketSessions, bucketAudit, bucketStats} {
+		for _, name := range [][]byte{bucketUsers, bucketUsernames, bucketDevices, bucketSessions} {
 			if _, err := tx.CreateBucketIfNotExists(name); err != nil {
 				return err
 			}
 		}
-		_ = tx.Bucket(bucketAudit).ForEach(func(_, _ []byte) error {
-			s.auditCount++
-			return nil
-		})
 		return nil
 	})
 	if err != nil {
 		_ = db.Close()
 		return nil, err
 	}
-	return s, nil
+	return &Store{db: db}, nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }
-
-// Ping 确认数据库可读，用于就绪探针。
-func (s *Store) Ping() error {
-	return s.db.View(func(tx *bolt.Tx) error {
-		if tx.Bucket(bucketUsers) == nil {
-			return errors.New("数据文件结构不完整")
-		}
-		return nil
-	})
-}
 
 func randomHex(n int) string {
 	buf := make([]byte, n)
@@ -311,92 +287,18 @@ func (s *Store) UpdatePassword(userID, oldPassword, newPassword string) error {
 	})
 }
 
-// ResetUserPassword 供后台直接重置密码（不需要原密码）。
-func (s *Store) ResetUserPassword(userID, newPassword string) error {
-	if err := validatePassword(newPassword); err != nil {
-		return err
-	}
-	return s.db.Update(func(tx *bolt.Tx) error {
-		b := tx.Bucket(bucketUsers)
-		raw := b.Get([]byte(userID))
-		if raw == nil {
-			return errNotFound
-		}
-		u := new(User)
-		if err := json.Unmarshal(raw, u); err != nil {
-			return err
-		}
-		u.PasswordHash = hashPassword(newPassword)
-		updated, _ := json.Marshal(u)
-		return b.Put([]byte(userID), updated)
-	})
-}
-
-// SetUserNickname 修改昵称。
-func (s *Store) SetUserNickname(userID, nickname string) error {
-	nickname = strings.TrimSpace(nickname)
-	if nickname == "" || len([]rune(nickname)) > 24 {
-		return errors.New("昵称长度需为 1-24 个字符")
-	}
-	return s.db.Update(func(tx *bolt.Tx) error {
-		b := tx.Bucket(bucketUsers)
-		raw := b.Get([]byte(userID))
-		if raw == nil {
-			return errNotFound
-		}
-		u := new(User)
-		if err := json.Unmarshal(raw, u); err != nil {
-			return err
-		}
-		u.Nickname = nickname
-		updated, _ := json.Marshal(u)
-		return b.Put([]byte(userID), updated)
-	})
-}
-
-// MarkLogin 记录最近一次成功登录的时间、来源与累计次数。
-func (s *Store) MarkLogin(userID, ip string) {
-	_ = s.db.Update(func(tx *bolt.Tx) error {
-		b := tx.Bucket(bucketUsers)
-		raw := b.Get([]byte(userID))
-		if raw == nil {
-			return nil
-		}
-		u := new(User)
-		if err := json.Unmarshal(raw, u); err != nil {
-			return nil
-		}
-		u.LastLoginAt = time.Now().Unix()
-		u.LastLoginIP = truncate(ip, 64)
-		u.LoginCount++
-		updated, err := json.Marshal(u)
-		if err != nil {
-			return err
-		}
-		return b.Put([]byte(userID), updated)
-	})
-}
-
 // ---------- 会话 ----------
 
 const sessionTTL = 30 * 24 * time.Hour
 
-// sessionTouchInterval 是会话续期的最小间隔：超过这个时间没续过才写一次库，
-// 避免每个请求都触发一次写事务。
-const sessionTouchInterval = int64(time.Hour / time.Second)
-
-func (s *Store) CreateSession(userID, deviceID, ip, ua string) (string, *Session, error) {
+func (s *Store) CreateSession(userID, deviceID string) (string, *Session, error) {
 	token := randomHex(32)
-	now := time.Now()
 	session := &Session{
-		TokenHash:  hashToken(token),
-		UserID:     userID,
-		DeviceID:   deviceID,
-		CreatedAt:  now.Unix(),
-		LastSeenAt: now.Unix(),
-		ExpiresAt:  now.Add(sessionTTL).Unix(),
-		IP:         truncate(ip, 64),
-		UA:         truncate(ua, 200),
+		TokenHash: hashToken(token),
+		UserID:    userID,
+		DeviceID:  deviceID,
+		CreatedAt: time.Now().Unix(),
+		ExpiresAt: time.Now().Add(sessionTTL).Unix(),
 	}
 	err := s.db.Update(func(tx *bolt.Tx) error {
 		raw, _ := json.Marshal(session)
@@ -429,74 +331,6 @@ func (s *Store) GetSession(token string) (*Session, error) {
 	return session, err
 }
 
-// TouchSession 做滑动续期：距离上次续期超过一小时才把有效期重新推满 30 天。
-func (s *Store) TouchSession(token string) {
-	sum := hashToken(token)
-	now := time.Now().Unix()
-	_ = s.db.Update(func(tx *bolt.Tx) error {
-		b := tx.Bucket(bucketSessions)
-		raw := b.Get([]byte(sum))
-		if raw == nil {
-			return nil
-		}
-		var sess Session
-		if err := json.Unmarshal(raw, &sess); err != nil {
-			return nil
-		}
-		if now-sess.LastSeenAt < sessionTouchInterval {
-			return nil
-		}
-		sess.LastSeenAt = now
-		sess.ExpiresAt = time.Now().Add(sessionTTL).Unix()
-		updated, err := json.Marshal(&sess)
-		if err != nil {
-			return err
-		}
-		return b.Put([]byte(sum), updated)
-	})
-}
-
-// RotateSession 换发新令牌并作废旧令牌，用于 /api/v1/auth/refresh。
-func (s *Store) RotateSession(oldToken string) (string, *Session, error) {
-	sum := hashToken(oldToken)
-	var newToken string
-	var out *Session
-	err := s.db.Update(func(tx *bolt.Tx) error {
-		b := tx.Bucket(bucketSessions)
-		raw := b.Get([]byte(sum))
-		if raw == nil {
-			return errNotFound
-		}
-		var sess Session
-		if err := json.Unmarshal(raw, &sess); err != nil {
-			return err
-		}
-		if sess.ExpiresAt < time.Now().Unix() {
-			return errNotFound
-		}
-		if err := b.Delete([]byte(sum)); err != nil {
-			return err
-		}
-		newToken = randomHex(32)
-		sess.TokenHash = hashToken(newToken)
-		sess.LastSeenAt = time.Now().Unix()
-		sess.ExpiresAt = time.Now().Add(sessionTTL).Unix()
-		encoded, err := json.Marshal(&sess)
-		if err != nil {
-			return err
-		}
-		if err := b.Put([]byte(sess.TokenHash), encoded); err != nil {
-			return err
-		}
-		out = &sess
-		return nil
-	})
-	if err != nil {
-		return "", nil, err
-	}
-	return newToken, out, nil
-}
-
 func (s *Store) DeleteSession(token string) {
 	sum := hashToken(token)
 	_ = s.db.Update(func(tx *bolt.Tx) error {
@@ -522,70 +356,6 @@ func (s *Store) DeleteSessionsForDevice(userID, deviceID string) {
 		}
 		return nil
 	})
-}
-
-func (s *Store) DeleteSessionsForUser(userID string) int {
-	removed := 0
-	_ = s.db.Update(func(tx *bolt.Tx) error {
-		b := tx.Bucket(bucketSessions)
-		var stale [][]byte
-		_ = b.ForEach(func(k, v []byte) error {
-			var sess Session
-			if json.Unmarshal(v, &sess) == nil && sess.UserID == userID {
-				stale = append(stale, append([]byte(nil), k...))
-			}
-			return nil
-		})
-		for _, k := range stale {
-			if err := b.Delete(k); err == nil {
-				removed++
-			}
-		}
-		return nil
-	})
-	return removed
-}
-
-func (s *Store) ListSessionsForUser(userID string) ([]*Session, error) {
-	var out []*Session
-	err := s.db.View(func(tx *bolt.Tx) error {
-		return tx.Bucket(bucketSessions).ForEach(func(_, v []byte) error {
-			var sess Session
-			if err := json.Unmarshal(v, &sess); err != nil {
-				return nil
-			}
-			if sess.UserID == userID && sess.ExpiresAt >= time.Now().Unix() {
-				out = append(out, &sess)
-			}
-			return nil
-		})
-	})
-	sort.Slice(out, func(i, j int) bool { return out[i].LastSeenAt > out[j].LastSeenAt })
-	return out, err
-}
-
-// PruneExpiredSessions 清掉已过期的会话，返回清理条数。
-func (s *Store) PruneExpiredSessions() int {
-	removed := 0
-	now := time.Now().Unix()
-	_ = s.db.Update(func(tx *bolt.Tx) error {
-		b := tx.Bucket(bucketSessions)
-		var stale [][]byte
-		_ = b.ForEach(func(k, v []byte) error {
-			var sess Session
-			if json.Unmarshal(v, &sess) == nil && sess.ExpiresAt < now {
-				stale = append(stale, append([]byte(nil), k...))
-			}
-			return nil
-		})
-		for _, k := range stale {
-			if err := b.Delete(k); err == nil {
-				removed++
-			}
-		}
-		return nil
-	})
-	return removed
 }
 
 // ---------- 设备 ----------
@@ -701,8 +471,6 @@ func truncate(s string, max int) string {
 	return string(r)
 }
 
-// ---------- 后台与统计 ----------
-
 // ListAllUsers 供管理后台使用：按创建时间倒序返回全部账号。
 func (s *Store) ListAllUsers() ([]*User, error) {
 	var users []*User
@@ -762,52 +530,6 @@ func (s *Store) SetUserDisabled(userID string, disabled bool) error {
 	})
 }
 
-// DeleteUser 连同用户名索引、设备与登录态一起删除。
-func (s *Store) DeleteUser(userID string) error {
-	return s.db.Update(func(tx *bolt.Tx) error {
-		users := tx.Bucket(bucketUsers)
-		raw := users.Get([]byte(userID))
-		if raw == nil {
-			return errNotFound
-		}
-		var u User
-		if err := json.Unmarshal(raw, &u); err != nil {
-			return err
-		}
-		if err := users.Delete([]byte(userID)); err != nil {
-			return err
-		}
-		if err := tx.Bucket(bucketUsernames).Delete([]byte(normalizeUsername(u.Username))); err != nil {
-			return err
-		}
-		devices := tx.Bucket(bucketDevices)
-		var devKeys [][]byte
-		_ = devices.ForEach(func(k, v []byte) error {
-			var d Device
-			if json.Unmarshal(v, &d) == nil && d.UserID == userID {
-				devKeys = append(devKeys, append([]byte(nil), k...))
-			}
-			return nil
-		})
-		for _, k := range devKeys {
-			_ = devices.Delete(k)
-		}
-		sessions := tx.Bucket(bucketSessions)
-		var sessKeys [][]byte
-		_ = sessions.ForEach(func(k, v []byte) error {
-			var sess Session
-			if json.Unmarshal(v, &sess) == nil && sess.UserID == userID {
-				sessKeys = append(sessKeys, append([]byte(nil), k...))
-			}
-			return nil
-		})
-		for _, k := range sessKeys {
-			_ = sessions.Delete(k)
-		}
-		return nil
-	})
-}
-
 func (s *Store) DeleteDevice(deviceID string) error {
 	return s.db.Update(func(tx *bolt.Tx) error {
 		if err := tx.Bucket(bucketDevices).Delete([]byte(deviceID)); err != nil {
@@ -832,124 +554,4 @@ func (s *Store) DeleteDevice(deviceID string) error {
 		}
 		return nil
 	})
-}
-
-func (s *Store) CountUsers() int    { return s.countBucket(bucketUsers) }
-func (s *Store) CountDevices() int  { return s.countBucket(bucketDevices) }
-func (s *Store) CountSessions() int { return s.countBucket(bucketSessions) }
-
-func (s *Store) countBucket(name []byte) int {
-	n := 0
-	_ = s.db.View(func(tx *bolt.Tx) error {
-		return tx.Bucket(name).ForEach(func(_, _ []byte) error {
-			n++
-			return nil
-		})
-	})
-	return n
-}
-
-// ---------- 小时级统计 ----------
-
-// HourStat 是一个自然小时的累计计数，用于后台趋势曲线；保留最近 7 天。
-type HourStat struct {
-	Hour          int64 `json:"hour"`
-	Requests      int64 `json:"requests"`
-	Errors        int64 `json:"errors"`
-	Registrations int64 `json:"registrations"`
-	Logins        int64 `json:"logins"`
-	LoginFails    int64 `json:"loginFails"`
-	RelaySessions int64 `json:"relaySessions"`
-	RelayBytes    int64 `json:"relayBytes"`
-}
-
-const statsKeepHours = 7 * 24
-
-func statKey(hour int64) []byte {
-	var b [8]byte
-	binary.BigEndian.PutUint64(b[:], uint64(hour))
-	return b[:]
-}
-
-// BumpStat 给当前小时桶的指定字段加 delta，并顺手淘汰 7 天之前的数据。
-func (s *Store) BumpStat(field string, delta int64) {
-	hour := time.Now().Unix() / 3600
-	_ = s.db.Update(func(tx *bolt.Tx) error {
-		b := tx.Bucket(bucketStats)
-		st := HourStat{Hour: hour}
-		if raw := b.Get(statKey(hour)); raw != nil {
-			_ = json.Unmarshal(raw, &st)
-		}
-		switch field {
-		case "requests":
-			st.Requests += delta
-		case "errors":
-			st.Errors += delta
-		case "registrations":
-			st.Registrations += delta
-		case "logins":
-			st.Logins += delta
-		case "loginFails":
-			st.LoginFails += delta
-		case "relaySessions":
-			st.RelaySessions += delta
-		case "relayBytes":
-			st.RelayBytes += delta
-		default:
-			return nil
-		}
-		encoded, err := json.Marshal(&st)
-		if err != nil {
-			return err
-		}
-		if err := b.Put(statKey(hour), encoded); err != nil {
-			return err
-		}
-		var stale [][]byte
-		_ = b.ForEach(func(k, _ []byte) error {
-			if len(k) == 8 && int64(binary.BigEndian.Uint64(k)) < hour-statsKeepHours {
-				stale = append(stale, append([]byte(nil), k...))
-			}
-			return nil
-		})
-		for _, k := range stale {
-			_ = b.Delete(k)
-		}
-		return nil
-	})
-}
-
-// ListStats 返回最近 hours 个小时的统计，缺口用零值补齐，方便直接画曲线。
-func (s *Store) ListStats(hours int) ([]HourStat, error) {
-	if hours <= 0 || hours > statsKeepHours {
-		hours = 24
-	}
-	now := time.Now().Unix() / 3600
-	byHour := map[int64]HourStat{}
-	err := s.db.View(func(tx *bolt.Tx) error {
-		return tx.Bucket(bucketStats).ForEach(func(k, v []byte) error {
-			if len(k) != 8 {
-				return nil
-			}
-			var st HourStat
-			if err := json.Unmarshal(v, &st); err != nil {
-				return nil
-			}
-			byHour[int64(binary.BigEndian.Uint64(k))] = st
-			return nil
-		})
-	})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]HourStat, 0, hours)
-	for i := int64(hours - 1); i >= 0; i-- {
-		hour := now - i
-		if st, ok := byHour[hour]; ok {
-			out = append(out, st)
-			continue
-		}
-		out = append(out, HourStat{Hour: hour})
-	}
-	return out, nil
 }

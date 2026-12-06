@@ -32,15 +32,11 @@ android {
     }
 
     signingConfigs {
-        // 没有 android/app/key.properties 时不创建 release 签名配置，
-        // release 构建会退回 debug 签名（见下方 buildTypes），保证任何环境都能出包。
-        if (keystorePropertiesFile.exists()) {
-            create("release") {
-                storeFile = file(keystoreProperties["storeFile"] as String)
-                storePassword = keystoreProperties["storePassword"] as String
-                keyAlias = keystoreProperties["keyAlias"] as String
-                keyPassword = keystoreProperties["keyPassword"] as String
-            }
+        create("release") {
+            storeFile = file(keystoreProperties["storeFile"] as String)
+            storePassword = keystoreProperties["storePassword"] as String
+            keyAlias = keystoreProperties["keyAlias"] as String
+            keyPassword = keystoreProperties["keyPassword"] as String
         }
     }
 
@@ -61,12 +57,7 @@ android {
             applicationIdSuffix = ".debug"
         }
         release {
-            // 正式发版请在 android/app/key.properties 配置签名；缺省时退回 debug 签名。
-            signingConfig = if (keystorePropertiesFile.exists()) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
-            }
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 }

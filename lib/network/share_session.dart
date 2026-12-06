@@ -13,11 +13,9 @@ import '../core/native_frame_queue.dart';
 import '../core/notification_controller.dart';
 import '../core/remote_service_controller.dart';
 import '../core/wifi_multicast_controller.dart';
-import '../account/account_controller.dart';
 import '../remote/screen_frame.dart';
 import '../remote/screen_media_controller.dart';
 import 'lan_endpoint.dart';
-import 'relay_tunnel.dart';
 import 'share_message.dart';
 
 /// 局域网聊天与文件传输会话。
@@ -29,7 +27,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   static const int discoveryPort = 47832;
 
   ServerSocket? _server;
-  SessionLink? _link;
+  Socket? _socket;
   RawDatagramSocket? _datagram;
   RawDatagramSocket? _sender;
   Timer? _advertiseTimer;
@@ -62,13 +60,6 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   LanEndpoint? _reconnectPeer;
   int _reconnectAttempts = 0;
 
-  // 跨网中继状态：待命隧道、当前隧道会话与重连计时器。
-  RelayTunnel? _pendingRelayHost;
-  String? _relayHostToken;
-  bool _relayHostEnabled = false;
-  String? _relayTargetDeviceId;
-  Timer? _relayRetryTimer;
-
   ShareSession() {
     WidgetsBinding.instance.addObserver(this);
     unawaited(startDiscovery());
@@ -79,17 +70,11 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   final BytesBuilder _pendingFile = BytesBuilder();
   Directory? _receivedDirectory;
 
-  bool get isConnected => _link != null;
+  bool get isConnected => _socket != null;
   bool get isAuthenticated => _authenticated;
   bool get isReconnecting => _reconnectTimer != null;
   bool get isHosting => _server != null;
-  bool get isActive => isHosting || isConnected || isRelayHostWaiting;
-
-  /// 跨网中继：是否已开启主机待命、当前会话是否走中继、是否正在等待对端接入。
-  bool get isRelayHostEnabled => _relayHostEnabled;
-  bool get isRelaySession => _link is _TunnelLink;
-  bool get isRelayHostWaiting => _pendingRelayHost != null;
-  String? get relayTargetDeviceId => _relayTargetDeviceId;
+  bool get isActive => isHosting || isConnected;
 
   Future<void> startHost() async {
     await startDiscovery();
@@ -256,8 +241,8 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     _reconnectTimer = null;
     _socketSubscription?.cancel();
     _socketSubscription = null;
-    await _link?.close();
-    _link = null;
+    await _socket?.close();
+    _socket = null;
     await _server?.close();
     _server = null;
     _datagram?.close();
@@ -294,8 +279,8 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     final payload = utf8.encode(
       '${jsonEncode({'type': 'text', 'text': trimmed})}\n',
     );
-    _link?.add(payload);
-    await _link?.flush();
+    _socket?.add(payload);
+    await _socket?.flush();
   }
 
   Future<void> sendFile(File file) async {
@@ -321,12 +306,12 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       'size': length,
       'messageId': message.id,
     };
-    _link?.add(utf8.encode('${jsonEncode(header)}\n'));
+    _socket?.add(utf8.encode('${jsonEncode(header)}\n'));
 
     var sentBytes = 0;
     await for (final chunk in file.openRead()) {
-      _link?.add(chunk);
-      await _link?.flush();
+      _socket?.add(chunk);
+      await _socket?.flush();
       sentBytes += chunk.length;
       final progress = length <= 0 ? 1.0 : sentBytes / length;
       _replaceMessage(message.id, message.copyWith(progress: progress));
@@ -338,10 +323,10 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> sendScreenFrame(ScreenFrame frame) async {
     if (!isConnected || !_authenticated) return;
     for (final packet in _framePacketizer.split(frame)) {
-      _link?.add(utf8.encode('${jsonEncode(packet.toHeader())}\n'));
-      _link?.add(packet.payload);
+      _socket?.add(utf8.encode('${jsonEncode(packet.toHeader())}\n'));
+      _socket?.add(packet.payload);
     }
-    await _link?.flush();
+    await _socket?.flush();
   }
 
   /// 绑定投屏编解码控制器；收到重组完成的远端帧后交给解码器输出到纹理 Surface。
@@ -379,11 +364,10 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> _attachClientSocket(Socket socket, LanEndpoint peer) async {
     _socketSubscription?.cancel();
-    await _link?.close();
-    _link = _SocketLink(socket);
+    await _socket?.close();
+    _socket = socket;
     _resetConnectionFlags();
     _reconnectPeer = peer;
-    _relayTargetDeviceId = null;
     _socketSubscription = socket.listen(
       _onSocketData,
       onError: (_) => _handleDisconnect(),
@@ -395,25 +379,11 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
 
   void _attachHostSocket(Socket socket) {
     _socketSubscription?.cancel();
-    unawaited(_link?.close());
-    _link = _SocketLink(socket);
+    unawaited(_socket?.close());
+    _socket = socket;
     _resetConnectionFlags();
     _authenticated = true;
     _socketSubscription = socket.listen(
-      _onSocketData,
-      onError: (_) => _handleDisconnect(),
-      onDone: _handleDisconnect,
-    );
-  }
-
-  /// 把一条已经完成配对的中继隧道接成当前会话链路。
-  void _attachTunnel(RelayTunnel tunnel, {required String peerLabel}) {
-    _socketSubscription?.cancel();
-    unawaited(_link?.close());
-    _link = _TunnelLink(tunnel, peerLabel);
-    _resetConnectionFlags();
-    _authenticated = true;
-    _socketSubscription = tunnel.incoming.listen(
       _onSocketData,
       onError: (_) => _handleDisconnect(),
       onDone: _handleDisconnect,
@@ -648,21 +618,12 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   void _handleDisconnect() {
     final wasAuthenticated = _authenticated;
     _socketSubscription?.cancel();
-    unawaited(_link?.close());
-    _link = null;
+    unawaited(_socket?.close());
+    _socket = null;
     _clearReceiveBuffer();
 
-    final relayTarget = _relayTargetDeviceId;
     final peer = _reconnectPeer;
-    if (wasAuthenticated && relayTarget != null) {
-      _reconnectAttempts++;
-      final seconds = math.min(10, 1 << (_reconnectAttempts - 1));
-      _reconnectTimer = Timer(
-        Duration(seconds: seconds),
-        () => _reconnectRelay(relayTarget),
-      );
-      status = '中继连接已断开，正在重连…';
-    } else if (wasAuthenticated && peer != null) {
+    if (wasAuthenticated && peer != null) {
       _reconnectAttempts++;
       final seconds = math.min(10, 1 << (_reconnectAttempts - 1));
       _reconnectTimer = Timer(
@@ -672,10 +633,6 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       status = '连接已断开，正在重连…';
     } else {
       status = '连接已断开';
-    }
-    // 主机侧：会话结束后重新挂回待命房间，保证下次还能被同账号设备接入。
-    if (_relayHostEnabled && _pendingRelayHost == null) {
-      _scheduleRelayHostRetry();
     }
     notifyListeners();
   }
@@ -778,7 +735,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     if (message.mine) return;
     if (_lifecycleState == AppLifecycleState.resumed) return;
 
-    final peer = _link?.peerLabel ?? '局域网设备';
+    final peer = _socket?.remoteAddress.address ?? '局域网设备';
     final preview = _messagePreview(message);
     unawaited(
       _notification.showShareMessage(peer: peer, preview: preview),
@@ -806,10 +763,8 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _advertiseTimer?.cancel();
     _reconnectTimer?.cancel();
-    _relayRetryTimer?.cancel();
     _socketSubscription?.cancel();
-    _link?.close();
-    unawaited(_pendingRelayHost?.close());
+    _socket?.close();
     _server?.close();
     _datagram?.close();
     _sender?.close();
@@ -821,207 +776,4 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     unawaited(_stopBackgroundService());
     super.dispose();
   }
-
-  // ---------------------------------------------------------------------------
-  // 跨网中继（账号内设备通过服务器中继互通，字节流端到端不变）
-  // ---------------------------------------------------------------------------
-
-  /// 被控端开启中继待命：把本机设备挂到中继服务器，等待同账号设备接入。
-  /// 需要先登录账号；[token] 留空时使用 [AccountController] 里的登录令牌。
-  Future<void> enableRelayHost({String? token}) async {
-    _relayHostToken = token ?? AccountController.instance.token;
-    if (_relayHostToken == null) {
-      throw StateError('请先登录账号');
-    }
-    _relayHostEnabled = true;
-    AccountController.instance.relayReady = true;
-    if (_pendingRelayHost == null && _link is! _TunnelLink) {
-      await _openRelayHost();
-    }
-    notifyListeners();
-  }
-
-  /// 关闭中继待命并释放待命隧道。
-  Future<void> disableRelayHost() async {
-    _relayHostEnabled = false;
-    AccountController.instance.relayReady = false;
-    _relayRetryTimer?.cancel();
-    _relayRetryTimer = null;
-    final pending = _pendingRelayHost;
-    _pendingRelayHost = null;
-    if (pending != null) await pending.close();
-    if (_link is _TunnelLink && _relayTargetDeviceId == null) {
-      unawaited(_link?.close());
-      _link = null;
-      status = '中继待命已关闭';
-    }
-    notifyListeners();
-  }
-
-  Future<void> _openRelayHost() async {
-    if (!_relayHostEnabled || _disposed) return;
-    if (_link is _TunnelLink || _pendingRelayHost != null) return;
-    final token = _relayHostToken ?? AccountController.instance.token;
-    if (token == null) return;
-    RelayTunnel? tunnel;
-    try {
-      final identity = await AccountController.instance.identity();
-      tunnel = await RelayTunnel.open(
-        token: token,
-        deviceId: identity.deviceId,
-        model: identity.model,
-        role: 'host',
-      );
-      if (!_relayHostEnabled) {
-        await tunnel.close();
-        return;
-      }
-      _pendingRelayHost = tunnel;
-      status = '中继已就绪，等待跨网设备接入…';
-      notifyListeners();
-      await tunnel.ready;
-      if (identical(_pendingRelayHost, tunnel)) _pendingRelayHost = null;
-      if (!_relayHostEnabled) {
-        await tunnel.close();
-        return;
-      }
-      if (_link != null) {
-        await tunnel.close();
-        _scheduleRelayHostRetry();
-        return;
-      }
-      _relayTargetDeviceId = null;
-      _attachTunnel(tunnel, peerLabel: tunnel.peerDeviceId.isEmpty ? '跨网设备' : tunnel.peerDeviceId);
-      status = '跨网设备已接入';
-      notifyListeners();
-    } catch (error) {
-      if (identical(_pendingRelayHost, tunnel)) _pendingRelayHost = null;
-      if (_relayHostEnabled && !_disposed) {
-        status = '中继暂不可用：$error';
-        notifyListeners();
-        _scheduleRelayHostRetry();
-      }
-    }
-  }
-
-  void _scheduleRelayHostRetry() {
-    if (!_relayHostEnabled || _disposed) return;
-    _relayRetryTimer?.cancel();
-    _relayRetryTimer = Timer(const Duration(seconds: 3), () {
-      unawaited(_openRelayHost());
-    });
-  }
-
-  /// 主控端通过中继连接同账号的设备。
-  Future<void> connectRelayDevice({
-    required String targetDeviceId,
-    String? label,
-  }) async {
-    final token = AccountController.instance.token;
-    if (token == null) {
-      throw StateError('请先登录账号');
-    }
-    final tunnel = await _openClientTunnel(targetDeviceId);
-    _socketSubscription?.cancel();
-    await _link?.close();
-    _relayTargetDeviceId = targetDeviceId;
-    _reconnectPeer = null;
-    _attachTunnel(tunnel, peerLabel: label ?? tunnel.peerDeviceId);
-    _reconnectAttempts = 0;
-    _reconnectTimer?.cancel();
-    _reconnectTimer = null;
-    status = '已通过中继连接 ${label ?? targetDeviceId}';
-    notifyListeners();
-  }
-
-  Future<RelayTunnel> _openClientTunnel(String targetDeviceId) async {
-    final token = AccountController.instance.token;
-    if (token == null) throw StateError('请先登录账号');
-    final identity = await AccountController.instance.identity();
-    final tunnel = await RelayTunnel.open(
-      token: token,
-      deviceId: identity.deviceId,
-      model: identity.model,
-      role: 'client',
-      target: targetDeviceId,
-    );
-    await tunnel.ready.timeout(
-      const Duration(seconds: 20),
-      onTimeout: () => throw StateError('中继配对超时'),
-    );
-    return tunnel;
-  }
-
-  Future<void> _reconnectRelay(String targetDeviceId) async {
-    if (_disposed) return;
-    try {
-      final tunnel = await _openClientTunnel(targetDeviceId);
-      _socketSubscription?.cancel();
-      _attachTunnel(tunnel, peerLabel: tunnel.peerDeviceId);
-      _reconnectAttempts = 0;
-      _reconnectTimer = null;
-      status = '中继重连成功';
-    } catch (_) {
-      _reconnectAttempts++;
-      final seconds = math.min(10, 1 << (_reconnectAttempts - 1));
-      _reconnectTimer = Timer(
-        Duration(seconds: seconds),
-        () => _reconnectRelay(targetDeviceId),
-      );
-      status = '中继连接已断开，正在重连…';
-    }
-    notifyListeners();
-  }
-}
-
-/// 会话承载链路：局域网 Socket 与跨网中继隧道共用同一套读写接口，
-/// 上层收发逻辑不用关心字节来自哪条链路。
-abstract class SessionLink {
-  String get peerLabel;
-  Stream<List<int>> get stream;
-  void add(List<int> data);
-  Future<void> flush();
-  Future<void> close();
-}
-
-class _SocketLink implements SessionLink {
-  _SocketLink(this._socket);
-
-  final Socket _socket;
-
-  @override
-  String get peerLabel => _socket.remoteAddress.address;
-
-  @override
-  Stream<List<int>> get stream => _socket;
-
-  @override
-  void add(List<int> data) => _socket.add(data);
-
-  @override
-  Future<void> flush() => _socket.flush();
-
-  @override
-  Future<void> close() => _socket.close();
-}
-
-class _TunnelLink implements SessionLink {
-  _TunnelLink(this._tunnel, this.peerLabel);
-
-  final RelayTunnel _tunnel;
-
-  @override
-  final String peerLabel;
-
-  @override
-  Stream<List<int>> get stream => _tunnel.incoming;
-
-  @override
-  void add(List<int> data) => _tunnel.send(data);
-
-  @override
-  Future<void> flush() => _tunnel.flush();
-
-  @override
-  Future<void> close() => _tunnel.close();
 }
