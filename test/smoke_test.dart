@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:remote_control_app/main.dart';
+import 'package:remote_control_app/ui/echo_layout.dart';
 
 void main() {
   testWidgets('平板横屏使用侧边导航，手机竖屏保留底部导航', (tester) async {
@@ -20,6 +22,30 @@ void main() {
     await tester.pumpWidget(const RemoteControlApp());
     expect(find.text('分享'), findsOneWidget);
     expect(find.text('开发中版本，可能有异常问题，请及时反馈'), findsOneWidget);
+    expect(find.byType(MiuixNavigationBar), findsOneWidget);
+  });
+
+  testWidgets('消息输入栏按输入法 inset 跟随上移', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(
+            viewInsets: EdgeInsets.only(bottom: 240),
+          ),
+          child: EchoKeyboardInsetPadding(
+            child: const SizedBox(height: 48),
+          ),
+        ),
+      ),
+    );
+
+    final padding = tester.widget<Padding>(
+      find.descendant(
+        of: find.byType(EchoKeyboardInsetPadding),
+        matching: find.byType(Padding),
+      ).first,
+    );
+    expect(padding.padding, const EdgeInsets.only(bottom: 240));
   });
 
   testWidgets('浅色与深色模式可正常构建', (tester) async {

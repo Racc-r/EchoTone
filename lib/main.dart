@@ -135,7 +135,8 @@ class RemoteControlApp extends StatelessWidget {
       useMaterial3: true,
       fontFamily: 'MiSans',
       brightness: miuixTheme.brightness,
-      textTheme: _noDecorationTextTheme(ThemeData(brightness: miuixTheme.brightness).textTheme),
+      textTheme: _noDecorationTextTheme(
+          ThemeData(brightness: miuixTheme.brightness).textTheme),
       colorScheme: ColorScheme.fromSeed(
         seedColor: miuixTheme.colors.primary,
         brightness: miuixTheme.brightness,
@@ -454,7 +455,6 @@ class _HomePageState extends State<HomePage> {
       builder: (context, constraints) {
         final useRail = AdaptiveLayout.useSideNavigation(context, constraints);
         final horizontalPadding = AdaptiveLayout.horizontalPadding(constraints);
-        final bottomBarPadding = AdaptiveLayout.bottomBarPadding(constraints);
 
         return MiuixScaffold(
           topBar: const MiuixSmallTopAppBar(title: '同频 EchoTone'),
@@ -476,45 +476,42 @@ class _HomePageState extends State<HomePage> {
                         ),
                       ),
                     ),
-                    Padding(
-                      padding: bottomBarPadding,
-                      child: MiuixGlassNavigationBar(
-                        items: [
-                          MiuixGlassNavigationItem(
-                            icon: EchoIcon(
-                              icon: Icons.touch_app_outlined,
-                              size: EchoUiSpec.iconSizeNav,
-                              selected: _bottomIndex == 0,
-                              label: '控制',
-                            ),
+                    MiuixNavigationBar(
+                      children: [
+                        MiuixNavigationBarItem(
+                          selected: _bottomIndex == 0,
+                          onPressed: () => setState(() => _bottomIndex = 0),
+                          icon: EchoIcon(
+                            icon: Icons.touch_app_outlined,
+                            size: EchoUiSpec.iconSizeNav,
+                            selected: _bottomIndex == 0,
                             label: '控制',
-                            contentDescription: '控制',
                           ),
-                          MiuixGlassNavigationItem(
-                            icon: EchoIcon(
-                              icon: Icons.screen_share_outlined,
-                              size: EchoUiSpec.iconSizeNav,
-                              selected: _bottomIndex == 1,
-                              label: '分享',
-                            ),
+                          label: '控制',
+                        ),
+                        MiuixNavigationBarItem(
+                          selected: _bottomIndex == 1,
+                          onPressed: () => setState(() => _bottomIndex = 1),
+                          icon: EchoIcon(
+                            icon: Icons.screen_share_outlined,
+                            size: EchoUiSpec.iconSizeNav,
+                            selected: _bottomIndex == 1,
                             label: '分享',
-                            contentDescription: '分享',
                           ),
-                          MiuixGlassNavigationItem(
-                            icon: EchoIcon(
-                              icon: Icons.person_outline,
-                              size: EchoUiSpec.iconSizeNav,
-                              selected: _bottomIndex == 2,
-                              label: '我的',
-                            ),
+                          label: '分享',
+                        ),
+                        MiuixNavigationBarItem(
+                          selected: _bottomIndex == 2,
+                          onPressed: () => setState(() => _bottomIndex = 2),
+                          icon: EchoIcon(
+                            icon: Icons.person_outline,
+                            size: EchoUiSpec.iconSizeNav,
+                            selected: _bottomIndex == 2,
                             label: '我的',
-                            contentDescription: '我的',
                           ),
-                        ],
-                        selectedIndex: _bottomIndex,
-                        onSelect: (index) =>
-                            setState(() => _bottomIndex = index),
-                      ),
+                          label: '我的',
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -535,8 +532,7 @@ class _HomePageState extends State<HomePage> {
                         status: _status,
                         codeController: _codeController,
                         onConnect: _connectRemote,
-                        onOpenSettings:
-                            _permissions.openSettingsIfNeeded,
+                        onOpenSettings: _permissions.openSettingsIfNeeded,
                         textureId: _screenMedia.textureId,
                         onPrepareDecoder: _prepareScreenDecoder,
                       ),
@@ -686,25 +682,6 @@ class _ControlPanel extends StatelessWidget {
   }
 }
 
-/// 把输入法 inset 的监听限制在独立组件内，避免键盘弹起时整页卡片和会话树跟随重建。
-class _KeyboardInsetPadding extends StatelessWidget {
-  const _KeyboardInsetPadding({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final inset = MediaQuery.viewInsetsOf(context).bottom;
-    return AnimatedContainer(
-      // 内边距引起布局位置 / 尺寸变化，属空间类动画，使用空间曲线与时长。
-      duration: EchoMotion.spatialDuration,
-      curve: EchoMotion.spatialCurve,
-      padding: EdgeInsets.only(bottom: inset),
-      child: child,
-    );
-  }
-}
-
 class ShareTab extends StatefulWidget {
   const ShareTab({super.key});
 
@@ -770,105 +747,103 @@ class _ShareTabState extends State<ShareTab> {
   Widget build(BuildContext context) {
     final miuixTheme = MiuixTheme.of(context);
     final colors = miuixTheme.colors;
-    return _KeyboardInsetPadding(
-      child: ListenableBuilder(
-        listenable: _session,
-        builder: (context, _) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const _PageTitle(
-                title: '分享',
-                icon: Icons.screen_share_outlined,
-              ),
-              const SizedBox(height: EchoUiSpec.cardGap),
-              EchoCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    EchoCardHeader(
-                      icon: Icons.wifi_outlined,
-                      title: '局域网聊天与文件传输',
-                      subtitle: _session.status,
-                    ),
-                    const SizedBox(height: EchoUiSpec.spaceLg),
-                    if (_session.isActive)
-                      SizedBox(
-                        width: double.infinity,
-                        child: EchoButton(
-                          onPressed: _session.stopHost,
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              EchoIcon(
-                                icon: Icons.stop_circle_outlined,
-                                size: EchoUiSpec.iconSizeButton,
-                              ),
-                              SizedBox(width: EchoUiSpec.spaceSm),
-                              EchoText('关闭本机分享'),
-                            ],
-                          ),
-                        ),
-                      )
-                    else
-                      SizedBox(
-                        width: double.infinity,
-                        child: EchoButton(
-                          onPressed: _startShare,
-                          colors:
-                              MiuixButtonDefaults.buttonColorsPrimary(context),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              EchoIcon(
-                                icon: Icons.wifi_tethering_outlined,
-                                size: EchoUiSpec.iconSizeButton,
-                              ),
-                              SizedBox(width: EchoUiSpec.spaceSm),
-                              EchoText('开启本机分享'),
-                            ],
-                          ),
+    return ListenableBuilder(
+      listenable: _session,
+      builder: (context, _) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const _PageTitle(
+              title: '分享',
+              icon: Icons.screen_share_outlined,
+            ),
+            const SizedBox(height: EchoUiSpec.cardGap),
+            EchoCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  EchoCardHeader(
+                    icon: Icons.wifi_outlined,
+                    title: '局域网聊天与文件传输',
+                    subtitle: _session.status,
+                  ),
+                  const SizedBox(height: EchoUiSpec.spaceLg),
+                  if (_session.isActive)
+                    SizedBox(
+                      width: double.infinity,
+                      child: EchoButton(
+                        onPressed: _session.stopHost,
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            EchoIcon(
+                              icon: Icons.stop_circle_outlined,
+                              size: EchoUiSpec.iconSizeButton,
+                            ),
+                            SizedBox(width: EchoUiSpec.spaceSm),
+                            EchoText('关闭本机分享'),
+                          ],
                         ),
                       ),
-                  ],
+                    )
+                  else
+                    SizedBox(
+                      width: double.infinity,
+                      child: EchoButton(
+                        onPressed: _startShare,
+                        colors:
+                            MiuixButtonDefaults.buttonColorsPrimary(context),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            EchoIcon(
+                              icon: Icons.wifi_tethering_outlined,
+                              size: EchoUiSpec.iconSizeButton,
+                            ),
+                            SizedBox(width: EchoUiSpec.spaceSm),
+                            EchoText('开启本机分享'),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: EchoUiSpec.spaceMd),
+            if (_session.isActive)
+              SizedBox(
+                width: double.infinity,
+                child: EchoButton(
+                  onPressed: _openWorkspace,
+                  colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      EchoIcon(
+                        icon: Icons.swap_horiz_outlined,
+                        size: EchoUiSpec.iconSizeButton,
+                      ),
+                      SizedBox(width: EchoUiSpec.spaceSm),
+                      EchoText('进入设备与消息'),
+                    ],
+                  ),
+                ),
+              )
+            else
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: EchoUiSpec.spaceXs,
+                    vertical: EchoUiSpec.spaceXs),
+                child: EchoText(
+                  '开启本机分享后，可连接同一 Wi-Fi 下的设备并收发消息。',
+                  color: colors.onSurfaceVariantSummary,
+                  fontSize: EchoUiSpec.fontSizeFootnote,
+                  textAlign: TextAlign.start,
                 ),
               ),
-              const SizedBox(height: EchoUiSpec.spaceMd),
-              if (_session.isActive)
-                SizedBox(
-                  width: double.infinity,
-                  child: EchoButton(
-                    onPressed: _openWorkspace,
-                    colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        EchoIcon(
-                          icon: Icons.swap_horiz_outlined,
-                          size: EchoUiSpec.iconSizeButton,
-                        ),
-                        SizedBox(width: EchoUiSpec.spaceSm),
-                        EchoText('进入设备与消息'),
-                      ],
-                    ),
-                  ),
-                )
-              else
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: EchoUiSpec.spaceXs,
-                      vertical: EchoUiSpec.spaceXs),
-                  child: EchoText(
-                    '开启本机分享后，可连接同一 Wi-Fi 下的设备并收发消息。',
-                    color: colors.onSurfaceVariantSummary,
-                    fontSize: EchoUiSpec.fontSizeFootnote,
-                    textAlign: TextAlign.start,
-                  ),
-                ),
-            ],
-          );
-        },
-      ),
+          ],
+        );
+      },
     );
   }
 }
@@ -1036,8 +1011,7 @@ class _LocalPeerCard extends StatelessWidget {
             height: EchoUiSpec.leadingBoxSize,
             decoration: BoxDecoration(
               color: colors.surfaceContainerHigh,
-              borderRadius:
-                  BorderRadius.circular(EchoUiSpec.chipCornerRadius),
+              borderRadius: BorderRadius.circular(EchoUiSpec.chipCornerRadius),
             ),
             child: const EchoIcon(
               icon: Icons.smartphone_outlined,
@@ -1104,8 +1078,7 @@ class _PeerCard extends StatelessWidget {
             height: EchoUiSpec.leadingBoxSize,
             decoration: BoxDecoration(
               color: colors.surfaceContainerHigh,
-              borderRadius:
-                  BorderRadius.circular(EchoUiSpec.chipCornerRadius),
+              borderRadius: BorderRadius.circular(EchoUiSpec.chipCornerRadius),
             ),
             child: const EchoIcon(
               icon: Icons.devices_outlined,
@@ -1292,14 +1265,15 @@ class _MessagePanelState extends State<_MessagePanel> {
                       },
                     ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                0,
-                EchoUiSpec.spaceMd,
-                0,
-                EchoUiSpec.spaceLg,
-              ),
-              child: Center(
+            EchoKeyboardInsetPadding(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  0,
+                  EchoUiSpec.spaceMd,
+                  0,
+                  EchoUiSpec.spaceLg,
+                ),
+                child: Center(
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 480),
                     child: EchoGlassPanel(
@@ -1373,6 +1347,7 @@ class _MessagePanelState extends State<_MessagePanel> {
                     ),
                   ),
                 ),
+              ),
             ),
           ],
         );
@@ -1415,8 +1390,7 @@ class _ShareWorkspacePageState extends State<_ShareWorkspacePage> {
             child: EchoTabSection(
               tabs: const ['设备', '消息'],
               selectedIndex: _sectionIndex,
-              onSelected: (index) =>
-                  setState(() => _sectionIndex = index),
+              onSelected: (index) => setState(() => _sectionIndex = index),
               child: IndexedStack(
                 index: _sectionIndex,
                 children: [
@@ -1465,8 +1439,7 @@ class MasterTab extends StatelessWidget {
               const EchoCardHeader(
                 icon: Icons.security_outlined,
                 title: '验证码配对',
-                subtitle:
-                    '定位与蓝牙用于发现同一 Wi-Fi 或近距离配对设备；通知用于后台分享状态提示。',
+                subtitle: '定位与蓝牙用于发现同一 Wi-Fi 或近距离配对设备；通知用于后台分享状态提示。',
               ),
               const SizedBox(height: EchoUiSpec.spaceLg),
               MiuixTextField(
@@ -1525,8 +1498,8 @@ class MasterTab extends StatelessWidget {
                   AspectRatio(
                     aspectRatio: 16 / 9,
                     child: ClipRRect(
-                      borderRadius: BorderRadius.circular(
-                          EchoUiSpec.controlCornerRadius),
+                      borderRadius:
+                          BorderRadius.circular(EchoUiSpec.controlCornerRadius),
                       child: Texture(textureId: textureId!),
                     ),
                   ),
@@ -1609,8 +1582,7 @@ class HostTab extends StatelessWidget {
               const EchoCardHeader(
                 icon: Icons.smartphone_outlined,
                 title: '本机作为被控端',
-                subtitle:
-                    '开启本机屏幕共享，主控端输入验证码后即可查看并操控这台手机。',
+                subtitle: '开启本机屏幕共享，主控端输入验证码后即可查看并操控这台手机。',
               ),
               const SizedBox(height: EchoUiSpec.spaceLg),
               _CodeBadge(
@@ -1762,8 +1734,7 @@ class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
           vertical: EchoUiSpec.spaceXl,
         ),
         shape: RoundedRectangleBorder(
-            borderRadius:
-                BorderRadius.circular(EchoUiSpec.cardCornerRadius)),
+            borderRadius: BorderRadius.circular(EchoUiSpec.cardCornerRadius)),
         child: ConstrainedBox(
           constraints: BoxConstraints(
             maxWidth: 420,
@@ -1904,7 +1875,7 @@ class _ProfileTabState extends State<ProfileTab> {
                       enabled: false,
                       keyboardType: TextInputType.name,
                       label: '用户名（暂不支持）',
-                    leadingIcon: Padding(
+                      leadingIcon: Padding(
                         padding: EdgeInsets.only(left: 12, right: 10),
                         child: EchoIcon(
                           icon: Icons.account_circle_outlined,
@@ -1933,7 +1904,8 @@ class _ProfileTabState extends State<ProfileTab> {
                       width: double.infinity,
                       child: EchoButton(
                         onPressed: null,
-                        colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                        colors:
+                            MiuixButtonDefaults.buttonColorsPrimary(context),
                         child: const Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -1959,8 +1931,7 @@ class _ProfileTabState extends State<ProfileTab> {
                     const EchoCardHeader(
                       icon: Icons.bug_report_outlined,
                       title: '问题反馈',
-                      subtitle:
-                          '遇到卡顿、闪退或异常时，可在这里打开原生反馈弹窗；运行日志会随反馈内容一并带出。',
+                      subtitle: '遇到卡顿、闪退或异常时，可在这里打开原生反馈弹窗；运行日志会随反馈内容一并带出。',
                     ),
                     const SizedBox(height: EchoUiSpec.spaceLg),
                     SizedBox(
@@ -1968,10 +1939,10 @@ class _ProfileTabState extends State<ProfileTab> {
                       child: EchoButton(
                         onPressed: () =>
                             BugReportController.instance.showFeedback(
-                          message:
-                              '手动反馈：请描述遇到的现象、操作步骤和设备信息。',
+                          message: '手动反馈：请描述遇到的现象、操作步骤和设备信息。',
                         ),
-                        colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                        colors:
+                            MiuixButtonDefaults.buttonColorsPrimary(context),
                         child: const Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -2002,9 +1973,10 @@ class _ProfileTabState extends State<ProfileTab> {
                     SizedBox(
                       width: double.infinity,
                       child: EchoButton(
-                        onPressed: () => showUpdateAnnouncement(
-                            context, enforceReading: false),
-                        colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                        onPressed: () => showUpdateAnnouncement(context,
+                            enforceReading: false),
+                        colors:
+                            MiuixButtonDefaults.buttonColorsPrimary(context),
                         child: const Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -2044,8 +2016,7 @@ class _CodeBadge extends StatelessWidget {
       ),
       decoration: BoxDecoration(
         color: colors.surfaceContainerHigh,
-        borderRadius:
-            BorderRadius.circular(EchoUiSpec.controlCornerRadius),
+        borderRadius: BorderRadius.circular(EchoUiSpec.controlCornerRadius),
         border: Border.all(
           color: colors.outline.withValues(alpha: 0.14),
         ),

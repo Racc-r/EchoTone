@@ -49,6 +49,25 @@ class EchoResponsiveBody extends StatelessWidget {
   }
 }
 
+/// 输入区跟随键盘上移的共享 inset 容器。
+///
+/// `MiuixScaffold` 的内容内边距只处理系统安全区；输入法高度通过
+/// [MediaQuery.viewInsetsOf] 单独提供给底部输入栏，避免首页与二级页各自复制一套键盘适配。
+class EchoKeyboardInsetPadding extends StatelessWidget {
+  const EchoKeyboardInsetPadding({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
+    return Padding(
+      padding: EdgeInsets.only(bottom: keyboardInset),
+      child: child,
+    );
+  }
+}
+
 /// 首页角色切换与二级页“设备 / 消息”切换共用的标签栏布局。
 ///
 /// 标签栏高度、标签间距、分组卡片间距和下方可滚动业务区域统一复用同一套结构。
