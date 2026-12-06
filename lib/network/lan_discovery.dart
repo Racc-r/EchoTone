@@ -113,7 +113,8 @@ class LanDiscovery with WidgetsBindingObserver {
       final datagram = _datagram?.receive();
       if (datagram == null) return;
       try {
-        final map = jsonDecode(utf8.decode(datagram.data)) as Map<String, dynamic>;
+        final map =
+            jsonDecode(utf8.decode(datagram.data)) as Map<String, dynamic>;
         _found.add(LanEndpoint.fromMap(map));
       } catch (_) {
         // 忽略损坏的发现广播包。
@@ -153,8 +154,7 @@ class LanDiscovery with WidgetsBindingObserver {
             continue;
           }
           final octets = address.address.split('.').map(int.parse).toList();
-          final broadcast =
-              '${octets[0]}.${octets[1]}.${octets[2]}.255';
+          final broadcast = '${octets[0]}.${octets[1]}.${octets[2]}.255';
           final broadcastAddress = InternetAddress(broadcast);
           if (!addresses.contains(broadcastAddress)) {
             addresses.add(broadcastAddress);

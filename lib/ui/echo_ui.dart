@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
 
+import '../core/platform_compatibility.dart';
 import '../network/share_message.dart';
 
 /// EchoTone 共享设计系统：设计 token、动效/触感入口与统一外观组件。
@@ -308,6 +309,18 @@ class EchoGlassPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = MiuixTheme.of(context);
+    if (PlatformCompatibility.instance.legacyUi) {
+      return Container(
+        decoration: ShapeDecoration(
+          color: theme.colors.surfaceContainerHigh,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(cornerRadius),
+          ),
+        ),
+        child: Padding(padding: padding, child: child),
+      );
+    }
+
     final dark = theme.brightness == Brightness.dark;
     return MiuixGlassPanel(
       // 未接入 backdrop 捕获时，面板由组件内部降级为实色；填充取语义
@@ -381,8 +394,7 @@ class EchoCardHeader extends StatelessWidget {
           height: EchoUiSpec.leadingBoxSize,
           decoration: BoxDecoration(
             color: colors.surfaceContainerHigh,
-            borderRadius:
-                BorderRadius.circular(EchoUiSpec.chipCornerRadius),
+            borderRadius: BorderRadius.circular(EchoUiSpec.chipCornerRadius),
           ),
           child: EchoIcon(
             icon: icon,
@@ -505,9 +517,8 @@ class EchoBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = MiuixTheme.of(context).colors;
-    final background = message.mine
-        ? colors.primary
-        : colors.surfaceContainerHigh;
+    final background =
+        message.mine ? colors.primary : colors.surfaceContainerHigh;
     final foreground = message.mine ? colors.onPrimary : colors.onSurface;
     final metaForeground = message.mine
         ? colors.onPrimary.withValues(alpha: 0.82)
@@ -534,9 +545,8 @@ class EchoBubble extends StatelessWidget {
       alignment: message.mine ? Alignment.centerRight : Alignment.centerLeft,
       child: Column(
         mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: message.mine
-            ? CrossAxisAlignment.end
-            : CrossAxisAlignment.start,
+        crossAxisAlignment:
+            message.mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
         children: [
           Container(
             constraints: BoxConstraints(maxWidth: maxBubbleWidth),
@@ -603,8 +613,7 @@ class _FileContent extends StatelessWidget {
           height: EchoUiSpec.leadingBoxSize * 0.84,
           decoration: BoxDecoration(
             color: foreground.withValues(alpha: 0.12),
-            borderRadius:
-                BorderRadius.circular(EchoUiSpec.chipCornerRadius),
+            borderRadius: BorderRadius.circular(EchoUiSpec.chipCornerRadius),
           ),
           child: MiuixIcon(
             icon: Icons.insert_drive_file_outlined,

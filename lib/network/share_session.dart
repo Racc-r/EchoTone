@@ -128,11 +128,15 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     if (local != null && _sameHost(endpoint.host, local.host)) return true;
 
     final identity = _localIdentity;
-    if (identity != null && _sameIdentity(identity.androidId, endpoint.androidId)) {
+    if (identity != null &&
+        _sameIdentity(identity.androidId, endpoint.androidId)) {
       return true;
     }
-    if (identity != null && _sameIdentity(identity.imei, endpoint.imei)) return true;
-    if (identity != null && _sameIdentity(identity.deviceId, endpoint.deviceId)) {
+    if (identity != null && _sameIdentity(identity.imei, endpoint.imei)) {
+      return true;
+    }
+    if (identity != null &&
+        _sameIdentity(identity.deviceId, endpoint.deviceId)) {
       return true;
     }
 
@@ -194,8 +198,8 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       if (datagram == null) return;
       () async {
         try {
-          final map = jsonDecode(utf8.decode(datagram.data))
-              as Map<String, dynamic>;
+          final map =
+              jsonDecode(utf8.decode(datagram.data)) as Map<String, dynamic>;
           final endpoint = LanEndpoint.fromMap(map);
           if (!endpoint.isValid || isSelfEndpoint(endpoint)) return;
           final isNew = _nativeQueue.isPeerNew(endpoint.host, endpoint.port);
@@ -514,7 +518,6 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     return appended || progressUpdated;
   }
 
-
   void _appendMessage(ShareMessage message) {
     messages.add(message);
     if (messages.length > _maxMessages) {
@@ -548,8 +551,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     return _finishFramePacket(header, payload);
   }
 
-  bool _finishFramePacket(
-      Map<String, dynamic>? header, Uint8List payload) {
+  bool _finishFramePacket(Map<String, dynamic>? header, Uint8List payload) {
     if (header == null) return false;
     final packet = ScreenFramePacket(
       sequence: (header['sequence'] as num? ?? 0).toInt(),
@@ -701,8 +703,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
             continue;
           }
           final octets = address.address.split('.').map(int.parse).toList();
-          final broadcast =
-              '${octets[0]}.${octets[1]}.${octets[2]}.255';
+          final broadcast = '${octets[0]}.${octets[1]}.${octets[2]}.255';
           final broadcastAddress = InternetAddress(broadcast);
           if (!addresses.contains(broadcastAddress)) {
             addresses.add(broadcastAddress);

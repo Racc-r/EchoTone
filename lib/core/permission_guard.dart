@@ -7,6 +7,7 @@ import 'package:permission_handler/permission_handler.dart';
 class PermissionGuard {
   static const List<Permission> _discoveryPermissions = <Permission>[
     Permission.location,
+    Permission.nearbyWifiDevices,
     Permission.bluetoothConnect,
     Permission.bluetoothScan,
   ];
@@ -15,9 +16,7 @@ class PermissionGuard {
 
   Future<T> _serialize<T>(Future<T> Function() action) {
     final previous = _requestQueue;
-    final next = previous == null
-        ? action()
-        : previous.then((_) => action());
+    final next = previous == null ? action() : previous.then((_) => action());
     _requestQueue = next.then((_) {}, onError: (_) {});
     return next;
   }

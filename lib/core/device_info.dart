@@ -4,6 +4,20 @@ import 'package:flutter/services.dart';
 ///
 /// Android 10 起普通应用通常无法读取 IMEI；这里优先读取系统允许的机型与 Android ID，
 /// IMEI 不可用时只保留空值，复合设备 ID 由可获取的标识组合生成。
+class PlatformSdkInfo {
+  final int sdkInt;
+  final String release;
+
+  const PlatformSdkInfo({required this.sdkInt, required this.release});
+
+  factory PlatformSdkInfo.fromMap(Map<dynamic, dynamic> map) {
+    return PlatformSdkInfo(
+      sdkInt: (map['sdkInt'] as num?)?.toInt() ?? 0,
+      release: (map['release'] as String? ?? '').trim(),
+    );
+  }
+}
+
 class DeviceIdentity {
   final String model;
   final String androidId;
@@ -45,5 +59,13 @@ class DeviceInfoController {
         ) ??
         const <dynamic, dynamic>{};
     return DeviceIdentity.fromMap(map);
+  }
+
+  Future<PlatformSdkInfo> getPlatformInfo() async {
+    final map = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+          'getPlatformInfo',
+        ) ??
+        const <dynamic, dynamic>{};
+    return PlatformSdkInfo.fromMap(map);
   }
 }

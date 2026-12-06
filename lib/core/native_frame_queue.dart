@@ -24,17 +24,10 @@ class NativeFrameQueue {
   void Function()? _clearFrameQueue;
 
   int Function(
-      int,
-      int,
-      int,
-      int,
-      int,
-      Pointer<Uint8>,
-      int,
-      Pointer<Uint8>,
-      int)? _reassemblerAdd;
-  int Function(Pointer<Uint64>, Pointer<Int32>, Pointer<Int32>, Pointer<Uint8>, int,
-      Pointer<UintPtr>)? _reassemblerNext;
+          int, int, int, int, int, Pointer<Uint8>, int, Pointer<Uint8>, int)?
+      _reassemblerAdd;
+  int Function(Pointer<Uint64>, Pointer<Int32>, Pointer<Int32>, Pointer<Uint8>,
+      int, Pointer<UintPtr>)? _reassemblerNext;
   int Function(Pointer<Uint8>, int)? _reassemblerDispatch;
   void Function()? _reassemblerReset;
 
@@ -51,34 +44,37 @@ class NativeFrameQueue {
       _peerSeen = _library!.lookupFunction<
           Int32 Function(Pointer<Uint8>, IntPtr, Int32),
           int Function(Pointer<Uint8>, int, int)>('rc_peer_seen');
-      _peerClear =
-          _library!.lookupFunction<Void Function(), void Function()>('rc_peer_clear');
-      _nextMessageId =
-          _library!.lookupFunction<Int32 Function(), int Function()>('rc_next_message_id');
+      _peerClear = _library!
+          .lookupFunction<Void Function(), void Function()>('rc_peer_clear');
+      _nextMessageId = _library!
+          .lookupFunction<Int32 Function(), int Function()>(
+              'rc_next_message_id');
 
       _pushFrameMeta = _library!.lookupFunction<
           Int32 Function(Pointer<Uint8>, IntPtr, Uint64, Uint64),
           int Function(Pointer<Uint8>, int, int, int)>('rc_push_frame_meta');
-      _frameCount =
-          _library!.lookupFunction<Int32 Function(), int Function()>('rc_frame_count');
-      _clearFrameQueue =
-          _library!.lookupFunction<Void Function(), void Function()>('rc_frame_queue_clear');
+      _frameCount = _library!
+          .lookupFunction<Int32 Function(), int Function()>('rc_frame_count');
+      _clearFrameQueue = _library!
+          .lookupFunction<Void Function(), void Function()>(
+              'rc_frame_queue_clear');
 
       _reassemblerAdd = _library!.lookupFunction<
-          Int32 Function(Uint64, Uint32, Uint32, Int32, Int32, Pointer<Uint8>, IntPtr,
-              Pointer<Uint8>, IntPtr),
-          int Function(int, int, int, int, int, Pointer<Uint8>, int, Pointer<Uint8>,
-              int)>('rc_reassembler_add');
+          Int32 Function(Uint64, Uint32, Uint32, Int32, Int32, Pointer<Uint8>,
+              IntPtr, Pointer<Uint8>, IntPtr),
+          int Function(int, int, int, int, int, Pointer<Uint8>, int,
+              Pointer<Uint8>, int)>('rc_reassembler_add');
       _reassemblerNext = _library!.lookupFunction<
-          Int32 Function(Pointer<Uint64>, Pointer<Int32>, Pointer<Int32>, Pointer<Uint8>,
-              IntPtr, Pointer<UintPtr>),
-          int Function(Pointer<Uint64>, Pointer<Int32>, Pointer<Int32>, Pointer<Uint8>, int,
-              Pointer<UintPtr>)>('rc_reassembler_next');
+          Int32 Function(Pointer<Uint64>, Pointer<Int32>, Pointer<Int32>,
+              Pointer<Uint8>, IntPtr, Pointer<UintPtr>),
+          int Function(Pointer<Uint64>, Pointer<Int32>, Pointer<Int32>,
+              Pointer<Uint8>, int, Pointer<UintPtr>)>('rc_reassembler_next');
       _reassemblerDispatch = _library!.lookupFunction<
           Int32 Function(Pointer<Uint8>, IntPtr),
           int Function(Pointer<Uint8>, int)>('rc_reassembler_dispatch');
-      _reassemblerReset =
-          _library!.lookupFunction<Void Function(), void Function()>('rc_reassembler_reset');
+      _reassemblerReset = _library!
+          .lookupFunction<Void Function(), void Function()>(
+              'rc_reassembler_reset');
 
       _initialized = true;
       return true;
@@ -123,7 +119,9 @@ class NativeFrameQueue {
     if (!ensureInitialized() || _pushFrameMeta == null) return null;
     final payload = frame.payload;
     final payloadPointer = calloc<Uint8>(payload.length);
-    payloadPointer.asTypedList(payload.length).setRange(0, payload.length, payload);
+    payloadPointer
+        .asTypedList(payload.length)
+        .setRange(0, payload.length, payload);
     try {
       return _pushFrameMeta!(
         payloadPointer,
@@ -137,8 +135,7 @@ class NativeFrameQueue {
   }
 
   /// 当前原生帧队列长度；原生不可用返回 0。
-  int frameQueueCount() =>
-      ensureInitialized() ? (_frameCount?.call() ?? 0) : 0;
+  int frameQueueCount() => ensureInitialized() ? (_frameCount?.call() ?? 0) : 0;
 
   /// 清空原生帧队列；原生不可用时为空操作。
   void clearFrameQueue() {
@@ -158,9 +155,13 @@ class NativeFrameQueue {
     final codecBytes = utf8.encode(packet.codec.wireName);
     final payloadBytes = packet.payload;
     final codecPointer = calloc<Uint8>(codecBytes.length);
-    codecPointer.asTypedList(codecBytes.length).setRange(0, codecBytes.length, codecBytes);
+    codecPointer
+        .asTypedList(codecBytes.length)
+        .setRange(0, codecBytes.length, codecBytes);
     final payloadPointer = calloc<Uint8>(payloadBytes.length);
-    payloadPointer.asTypedList(payloadBytes.length).setRange(0, payloadBytes.length, payloadBytes);
+    payloadPointer
+        .asTypedList(payloadBytes.length)
+        .setRange(0, payloadBytes.length, payloadBytes);
 
     int addResult;
     try {
@@ -186,7 +187,8 @@ class NativeFrameQueue {
     final height = calloc<Int32>();
     final outCodecPointer = calloc<Uint8>(16);
     final length = calloc<UintPtr>();
-    final ready = _reassemblerNext!(sequence, width, height, outCodecPointer, 16, length);
+    final ready =
+        _reassemblerNext!(sequence, width, height, outCodecPointer, 16, length);
     if (ready == 0) {
       _freeReassemblerOut(sequence, width, height, outCodecPointer, length);
       return null;
@@ -197,7 +199,8 @@ class NativeFrameQueue {
     try {
       dispatched = _reassemblerDispatch!(outPayloadPointer, length.value);
       if (dispatched > 0) {
-        final payload = Uint8List.fromList(outPayloadPointer.asTypedList(dispatched));
+        final payload =
+            Uint8List.fromList(outPayloadPointer.asTypedList(dispatched));
         final codecBytes = outCodecPointer
             .asTypedList(16)
             .takeWhile((byte) => byte != 0)

@@ -10,6 +10,7 @@ import 'core/announcement_store.dart';
 import 'core/bug_report.dart';
 import 'core/notification_controller.dart';
 import 'core/permission_guard.dart';
+import 'core/platform_compatibility.dart';
 import 'pair/pair_controller.dart';
 import 'network/connection_session.dart';
 import 'network/lan_discovery.dart';
@@ -24,7 +25,7 @@ void main() {
   final report = BugReportController.instance;
 
   runZonedGuarded(
-    () {
+    () async {
       WidgetsFlutterBinding.ensureInitialized();
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
 
@@ -38,6 +39,7 @@ void main() {
         debugPrint('FlutterError: ${details.exception}');
       };
 
+      await PlatformCompatibility.instance.ensureInitialized();
       runApp(const RemoteControlApp());
     },
     (error, stack) => report.recordError(error, stack, context: 'Zone'),
@@ -454,67 +456,13 @@ class _HomePageState extends State<HomePage> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final useRail = AdaptiveLayout.useSideNavigation(context, constraints);
+        final legacyUi = PlatformCompatibility.instance.legacyUi;
         final horizontalPadding = AdaptiveLayout.horizontalPadding(constraints);
 
         return MiuixScaffold(
           topBar: const MiuixSmallTopAppBar(title: '同频 EchoTone'),
           snackbarHost: MiuixSnackbarHost(state: _snackbarHostState),
-          bottomBar: useRail
-              ? null
-              : Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(
-                          horizontalPadding, 0, horizontalPadding, 6),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: EchoText(
-                          '开发中版本，可能有异常问题，请及时反馈',
-                          color: colors.onSurfaceVariantSummary,
-                          fontSize: EchoUiSpec.fontSizeCaption,
-                        ),
-                      ),
-                    ),
-                    MiuixNavigationBar(
-                      children: [
-                        MiuixNavigationBarItem(
-                          selected: _bottomIndex == 0,
-                          onPressed: () => setState(() => _bottomIndex = 0),
-                          icon: EchoIcon(
-                            icon: Icons.touch_app_outlined,
-                            size: EchoUiSpec.iconSizeNav,
-                            selected: _bottomIndex == 0,
-                            label: '控制',
-                          ),
-                          label: '控制',
-                        ),
-                        MiuixNavigationBarItem(
-                          selected: _bottomIndex == 1,
-                          onPressed: () => setState(() => _bottomIndex = 1),
-                          icon: EchoIcon(
-                            icon: Icons.screen_share_outlined,
-                            size: EchoUiSpec.iconSizeNav,
-                            selected: _bottomIndex == 1,
-                            label: '分享',
-                          ),
-                          label: '分享',
-                        ),
-                        MiuixNavigationBarItem(
-                          selected: _bottomIndex == 2,
-                          onPressed: () => setState(() => _bottomIndex = 2),
-                          icon: EchoIcon(
-                            icon: Icons.person_outline,
-                            size: EchoUiSpec.iconSizeNav,
-                            selected: _bottomIndex == 2,
-                            label: '我的',
-                          ),
-                          label: '我的',
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+          bottomBar: null,
           content: (padding) {
             Widget buildBody(BoxConstraints bodyConstraints) {
               return EchoResponsiveBody(
@@ -552,41 +500,159 @@ class _HomePageState extends State<HomePage> {
               );
             }
 
-            if (!useRail) {
-              return buildBody(constraints);
-            }
+            final Widget railNavigation = legacyUi
+                ? NavigationRail(
+                    selectedIndex: _bottomIndex,
+                    onDestinationSelected: (index) =>
+                        setState(() => _bottomIndex = index),
+                    destinations: const [
+                      NavigationRailDestination(
+                        icon: Icon(Icons.touch_app_outlined),
+                        label: Text('控制'),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.screen_share_outlined),
+                        label: Text('分享'),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.person_outline),
+                        label: Text('我的'),
+                      ),
+                    ],
+                  )
+                : MiuixNavigationRail(
+                    children: [
+                      MiuixNavigationRailItem(
+                        selected: _bottomIndex == 0,
+                        onPressed: () => setState(() => _bottomIndex = 0),
+                        icon: const SizedBox.shrink(),
+                        label: '控制',
+                      ),
+                      MiuixNavigationRailItem(
+                        selected: _bottomIndex == 1,
+                        onPressed: () => setState(() => _bottomIndex = 1),
+                        icon: const SizedBox.shrink(),
+                        label: '分享',
+                      ),
+                      MiuixNavigationRailItem(
+                        selected: _bottomIndex == 2,
+                        onPressed: () => setState(() => _bottomIndex = 2),
+                        icon: const SizedBox.shrink(),
+                        label: '我的',
+                      ),
+                    ],
+                  );
 
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+            final Widget body = useRail
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      railNavigation,
+                      Expanded(
+                        child: LayoutBuilder(
+                          builder: (context, innerConstraints) =>
+                              buildBody(innerConstraints),
+                        ),
+                      ),
+                    ],
+                  )
+                : buildBody(constraints);
+
+            return Stack(
               children: [
-                MiuixNavigationRail(
-                  children: [
-                    MiuixNavigationRailItem(
-                      selected: _bottomIndex == 0,
-                      onPressed: () => setState(() => _bottomIndex = 0),
-                      icon: const SizedBox.shrink(),
-                      label: '控制',
+                body,
+                if (!useRail)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Padding(
+                          padding: EdgeInsets.fromLTRB(
+                              horizontalPadding, 0, horizontalPadding, 6),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: EchoText(
+                              '开发中版本，可能有异常问题，请及时反馈',
+                              color: colors.onSurfaceVariantSummary,
+                              fontSize: EchoUiSpec.fontSizeCaption,
+                            ),
+                          ),
+                        ),
+                        legacyUi
+                            ? NavigationBar(
+                                selectedIndex: _bottomIndex,
+                                onDestinationSelected: (index) =>
+                                    setState(() => _bottomIndex = index),
+                                destinations: [
+                                  NavigationDestination(
+                                    icon: EchoIcon(
+                                      icon: Icons.touch_app_outlined,
+                                      size: EchoUiSpec.iconSizeNav,
+                                      selected: _bottomIndex == 0,
+                                    ),
+                                    label: '控制',
+                                  ),
+                                  NavigationDestination(
+                                    icon: EchoIcon(
+                                      icon: Icons.screen_share_outlined,
+                                      size: EchoUiSpec.iconSizeNav,
+                                      selected: _bottomIndex == 1,
+                                    ),
+                                    label: '分享',
+                                  ),
+                                  NavigationDestination(
+                                    icon: EchoIcon(
+                                      icon: Icons.person_outline,
+                                      size: EchoUiSpec.iconSizeNav,
+                                      selected: _bottomIndex == 2,
+                                    ),
+                                    label: '我的',
+                                  ),
+                                ],
+                              )
+                            : MiuixFloatingNavigationBar(
+                                children: [
+                                  MiuixFloatingNavigationBarItem(
+                                    selected: _bottomIndex == 0,
+                                    onPressed: () =>
+                                        setState(() => _bottomIndex = 0),
+                                    icon: EchoIcon(
+                                      icon: Icons.touch_app_outlined,
+                                      size: EchoUiSpec.iconSizeNav,
+                                      selected: _bottomIndex == 0,
+                                    ),
+                                    label: '控制',
+                                  ),
+                                  MiuixFloatingNavigationBarItem(
+                                    selected: _bottomIndex == 1,
+                                    onPressed: () =>
+                                        setState(() => _bottomIndex = 1),
+                                    icon: EchoIcon(
+                                      icon: Icons.screen_share_outlined,
+                                      size: EchoUiSpec.iconSizeNav,
+                                      selected: _bottomIndex == 1,
+                                    ),
+                                    label: '分享',
+                                  ),
+                                  MiuixFloatingNavigationBarItem(
+                                    selected: _bottomIndex == 2,
+                                    onPressed: () =>
+                                        setState(() => _bottomIndex = 2),
+                                    icon: EchoIcon(
+                                      icon: Icons.person_outline,
+                                      size: EchoUiSpec.iconSizeNav,
+                                      selected: _bottomIndex == 2,
+                                    ),
+                                    label: '我的',
+                                  ),
+                                ],
+                              ),
+                      ],
                     ),
-                    MiuixNavigationRailItem(
-                      selected: _bottomIndex == 1,
-                      onPressed: () => setState(() => _bottomIndex = 1),
-                      icon: const SizedBox.shrink(),
-                      label: '分享',
-                    ),
-                    MiuixNavigationRailItem(
-                      selected: _bottomIndex == 2,
-                      onPressed: () => setState(() => _bottomIndex = 2),
-                      icon: const SizedBox.shrink(),
-                      label: '我的',
-                    ),
-                  ],
-                ),
-                Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, innerConstraints) =>
-                        buildBody(innerConstraints),
                   ),
-                ),
               ],
             );
           },
@@ -642,22 +708,34 @@ class _ControlPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final landscape = AdaptiveLayout.isLandscape(context);
+    const title = _PageTitle(
+      title: '控制设备（暂不支持）',
+      icon: Icons.touch_app_outlined,
+    );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const _PageTitle(
-          title: '控制设备（暂不支持）',
-          icon: Icons.touch_app_outlined,
-        ),
+        if (!landscape) title,
         Expanded(
           child: EchoTabSection(
             tabs: const ['主控端', '被控端'],
             selectedIndex: roleIndex,
             onSelected: onRoleChanged,
             child: SingleChildScrollView(
-              child: IndexedStack(
-                index: roleIndex,
-                children: [master, host],
+              physics: const EchoFitContentScrollPhysics(),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (landscape) title,
+                  IndexedStack(
+                    index: roleIndex,
+                    children: [master, host],
+                  ),
+                  if (!landscape)
+                    const SizedBox(height: AdaptiveLayout.floatingNavReserve),
+                ],
               ),
             ),
           ),
@@ -732,12 +810,15 @@ class _ShareTabState extends State<ShareTab> {
   Widget build(BuildContext context) {
     final miuixTheme = MiuixTheme.of(context);
     final colors = miuixTheme.colors;
+    final landscape = AdaptiveLayout.isLandscape(context);
     return ListenableBuilder(
       listenable: _session,
       builder: (context, _) {
         return SingleChildScrollView(
+          physics: const EchoFitContentScrollPhysics(),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
             children: [
               const _PageTitle(
                 title: '分享',
@@ -827,6 +908,8 @@ class _ShareTabState extends State<ShareTab> {
                     textAlign: TextAlign.start,
                   ),
                 ),
+              if (!landscape)
+                const SizedBox(height: AdaptiveLayout.floatingNavReserve),
             ],
           ),
         );
@@ -1418,6 +1501,7 @@ class MasterTab extends StatelessWidget {
     final colors = MiuixTheme.of(context).colors;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: [
         EchoCard(
           child: Column(
@@ -1561,6 +1645,7 @@ class HostTab extends StatelessWidget {
     final colors = MiuixTheme.of(context).colors;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: [
         EchoCard(
           child: Column(
@@ -1831,18 +1916,23 @@ class _ProfileTabState extends State<ProfileTab> {
   @override
   Widget build(BuildContext context) {
     final colors = MiuixTheme.of(context).colors;
+    final landscape = AdaptiveLayout.isLandscape(context);
+    const title = _PageTitle(
+      title: '我的',
+      icon: Icons.person_outline,
+    );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const _PageTitle(
-          title: '我的',
-          icon: Icons.person_outline,
-        ),
+        if (!landscape) title,
         Expanded(
           child: ListView(
             controller: _scrollController,
+            physics: const EchoFitContentScrollPhysics(),
             padding: EdgeInsets.zero,
             children: [
+              if (landscape) title,
               const SizedBox(height: EchoUiSpec.spaceLg),
               EchoCard(
                 child: Column(
@@ -1980,6 +2070,8 @@ class _ProfileTabState extends State<ProfileTab> {
                   ],
                 ),
               ),
+              if (!landscape)
+                const SizedBox(height: AdaptiveLayout.floatingNavReserve),
             ],
           ),
         ),

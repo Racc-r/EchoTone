@@ -68,6 +68,19 @@ class EchoKeyboardInsetPadding extends StatelessWidget {
   }
 }
 
+/// 内容超出视口时才响应滚动；内容刚好放下时不允许空滑或回弹。
+class EchoFitContentScrollPhysics extends ClampingScrollPhysics {
+  const EchoFitContentScrollPhysics({super.parent});
+
+  @override
+  EchoFitContentScrollPhysics? buildParent(ScrollPhysics? ancestor) =>
+      EchoFitContentScrollPhysics(parent: ancestor);
+
+  @override
+  bool shouldAcceptUserOffset(ScrollMetrics position) =>
+      position.maxScrollExtent > 0;
+}
+
 /// 首页角色切换与二级页“设备 / 消息”切换共用的标签栏布局。
 ///
 /// 标签栏高度、标签间距、分组卡片间距和下方可滚动业务区域统一复用同一套结构。

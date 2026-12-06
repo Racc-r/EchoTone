@@ -10,6 +10,7 @@ class AdaptiveLayout {
   static const double minTouchTarget = 48;
   static const double narrowBreakpoint = 360;
   static const double tabletBreakpoint = 600;
+  static const double floatingNavReserve = 112;
 
   /// 限制系统字体缩放范围，避免小窗、分屏或大字档下输入区、气泡和按钮溢出。
   static MediaQueryData mediaQuery(BuildContext context) {
@@ -37,12 +38,16 @@ class AdaptiveLayout {
     return (constraints.maxWidth * 0.72).clamp(220.0, 360.0).toDouble();
   }
 
+  /// 当前窗口是否处于横屏。页面标题区在横屏进入滚动流，竖屏保持固定。
+  static bool isLandscape(BuildContext context) {
+    return MediaQuery.orientationOf(context) == Orientation.landscape;
+  }
+
   /// 平板横屏（宽屏断点且处于横屏）使用侧边导航栏；手机竖屏、窄分屏保留底部导航。
   static bool useSideNavigation(
     BuildContext context,
     BoxConstraints constraints,
   ) {
-    return MediaQuery.orientationOf(context) == Orientation.landscape &&
-        constraints.maxWidth >= tabletBreakpoint;
+    return isLandscape(context) && constraints.maxWidth >= tabletBreakpoint;
   }
 }

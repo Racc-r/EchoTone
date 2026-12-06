@@ -104,6 +104,12 @@ class MainActivity : FlutterActivity() {
                         "imei" to imei
                     ))
                 }
+                "getPlatformInfo" -> {
+                    result.success(mapOf(
+                        "sdkInt" to Build.VERSION.SDK_INT,
+                        "release" to Build.VERSION.RELEASE.orEmpty()
+                    ))
+                }
                 else -> result.notImplemented()
             }
         }

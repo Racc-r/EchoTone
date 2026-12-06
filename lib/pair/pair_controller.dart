@@ -43,8 +43,7 @@ class PairController {
 
   bool get codeExpired =>
       _invalidated ||
-      (_generatedAt != null &&
-          _now.difference(_generatedAt!) > validWindow);
+      (_generatedAt != null && _now.difference(_generatedAt!) > validWindow);
 
   bool get isRefreshLocked {
     final now = _now;
@@ -83,7 +82,8 @@ class PairController {
         _invalidated = raw['invalidated'] as bool? ?? false;
         final invalidatedMillis = raw['invalidatedAt'] as num?;
         if (invalidatedMillis != null) {
-          _invalidatedAt = DateTime.fromMillisecondsSinceEpoch(invalidatedMillis.toInt());
+          _invalidatedAt =
+              DateTime.fromMillisecondsSinceEpoch(invalidatedMillis.toInt());
         }
       }
     } catch (_) {
