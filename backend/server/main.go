@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/tls"
 	"flag"
 	"log"
@@ -13,15 +14,19 @@ import (
 )
 
 type Config struct {
-	DataDir      string
-	HTTPAddr     string
-	RelayAddr    string
-	PlainAddr    string
-	CertFile     string
-	KeyFile      string
-	Registration bool
-	PublicHost   string
-	PublicPort   int
+	DataDir         string
+	HTTPAddr        string
+	RelayAddr       string
+	PlainAddr       string
+	CertFile        string
+	KeyFile         string
+	Registration    bool
+	PublicHost      string
+	PublicPort      int
+	MetricsToken    string
+	MaxRooms        int
+	MaxRoomsPerUser int
+	RelayIdle       time.Duration
 }
 
 func main() {
@@ -33,8 +38,12 @@ func main() {
 	flag.StringVar(&cfg.CertFile, "cert", "", "TLS 证书；与 -key 同时提供时直接以 HTTPS 提供服务")
 	flag.StringVar(&cfg.KeyFile, "key", "", "TLS 私钥；留空则由 nginx 终结 TLS")
 	flag.BoolVar(&cfg.Registration, "registration", true, "是否开放注册")
-	flag.StringVar(&cfg.PublicHost, "public-host", "127.0.0.1", "对外公布的中继地址")
-	flag.IntVar(&cfg.PublicPort, "public-port", 18444, "对外公布的中继端口")
+	flag.StringVar(&cfg.PublicHost, "public-host", "echotone.xingchenwang.cn", "对外公布的入口域名")
+	flag.IntVar(&cfg.PublicPort, "public-port", 443, "对外公布的入口端口")
+	flag.StringVar(&cfg.MetricsToken, "metrics-token", os.Getenv("ECHOTONE_METRICS_TOKEN"), "/metrics 访问令牌，留空则仅后台可读")
+	flag.IntVar(&cfg.MaxRooms, "max-rooms", 256, "中继房间总数上限")
+	flag.IntVar(&cfg.MaxRoomsPerUser, "max-rooms-per-user", 8, "单账号中继房间上限")
+	flag.DurationVar(&cfg.RelayIdle, "relay-idle", 15*time.Minute, "中继房间空闲超时")
 	flag.Parse()
 
 	log.SetFlags(log.LstdFlags | log.LUTC)
@@ -49,24 +58,58 @@ func main() {
 	}
 	defer store.Close()
 
+	metrics := NewMetrics()
 	presence := NewPresence()
-	relay := NewRelayServer(store, presence)
+	relay := NewRelayServer(store, presence, metrics)
 	relay.PublicHost = cfg.PublicHost
 	relay.PublicPort = cfg.PublicPort
+	relay.MaxRooms = cfg.MaxRooms
+	relay.MaxRoomsPerUser = cfg.MaxRoomsPerUser
+	relay.IdleTimeout = cfg.RelayIdle
 
-	api := NewAPI(store, presence, relay, cfg.Registration)
+	host := newHostMonitor("/", cfg.DataDir)
+	admin := NewAdmin(store, presence, relay, metrics, host, cfg.DataDir)
+	api := NewAPI(store, presence, relay, metrics, host, admin, cfg.Registration, cfg.PublicHost, cfg.MetricsToken)
+
+	// 每分钟把请求与错误计数落到小时统计里，避免每个请求都写一次库。
+	go func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		var lastReq, lastErr int64
+		for range ticker.C {
+			req, errs := metrics.Requests.Load(), metrics.Errors.Load()
+			if d := req - lastReq; d > 0 {
+				store.BumpStat("requests", d)
+			}
+			if d := errs - lastErr; d > 0 {
+				store.BumpStat("errors", d)
+			}
+			lastReq, lastErr = req, errs
+		}
+	}()
+
+	// 每小时清一次过期会话。
+	go func() {
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		for range ticker.C {
+			if n := store.PruneExpiredSessions(); n > 0 {
+				log.Printf("清理过期会话 %d 个", n)
+			}
+		}
+	}()
 
 	httpServer := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           api.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      30 * time.Second,
+		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    1 << 16,
 	}
 	var tlsConfig *tls.Config
 	if cfg.CertFile != "" && cfg.KeyFile != "" {
-		var err error
 		tlsConfig, err = loadTLSConfig(cfg.CertFile, cfg.KeyFile)
 		if err != nil {
 			log.Fatalf("加载证书失败: %v", err)
@@ -110,10 +153,19 @@ func main() {
 		}()
 	}
 
+	log.Printf("对外入口: https://%s:%d · 后台: https://%s/admin/ · 数据目录: %s",
+		cfg.PublicHost, cfg.PublicPort, cfg.PublicHost, cfg.DataDir)
+
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 	<-stop
 	log.Print("收到退出信号，正在关闭…")
-	_ = httpServer.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := httpServer.Shutdown(ctx); err != nil {
+		log.Printf("API 关闭超时: %v", err)
+	}
 	relay.Close()
+	log.Print("已安全退出")
 }
