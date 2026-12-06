@@ -44,9 +44,9 @@ android {
         applicationId = "com.qikexing.echotone"
         minSdk = 24
         targetSdk = 35
-        // versionCode 必须为纯整数；19 对应用户口头的 019。
+        // versionCode 必须为纯整数；20 对应用户口头的 020。
         versionCode = if (buildingDebug) debugVersionCode else 23
-        versionName = if (buildingDebug) debugVersionName ?: "BETA-0.1.0.0-19.0.1" else "ALPHA-0.0.2.3-261203.0.1"
+        versionName = if (buildingDebug) debugVersionName ?: "BETA-0.1.0.0-20.0.1" else "ALPHA-0.0.2.3-261203.0.1"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }

@@ -29,12 +29,12 @@ class EchoResponsiveBody extends StatelessWidget {
       top: false,
       left: true,
       right: true,
-      bottom: true,
+      bottom: false,
       child: Material(
         type: MaterialType.transparency,
         child: Padding(
           padding: scaffoldPadding +
-              EdgeInsets.fromLTRB(bodyPadding, 0, bodyPadding, 32),
+              EdgeInsets.fromLTRB(bodyPadding, 0, bodyPadding, 0),
           child: Align(
             alignment: Alignment.topCenter,
             child: SizedBox(

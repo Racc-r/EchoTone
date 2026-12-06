@@ -541,7 +541,7 @@ class _HomePageState extends State<HomePage> {
                   children: [
                     Padding(
                       padding: EdgeInsets.fromLTRB(
-                          horizontalPadding, 0, horizontalPadding, 6),
+                          horizontalPadding, 0, horizontalPadding, 0),
                       child: Align(
                         alignment: Alignment.centerLeft,
                         child: EchoText(
@@ -1715,7 +1715,7 @@ class HostTab extends StatelessWidget {
 
 class UpdateAnnouncementDialog extends StatefulWidget {
   static const String announcementBody = '''
-【更新公告】BETA-0.1.0.0-19.0.1版本现已发布，感谢大家的耐心等待，同时欢迎大家安装体验新版本内容。
+【更新公告】BETA-0.1.0.0-20.0.1版本现已发布，感谢大家的耐心等待，同时欢迎大家安装体验新版本内容。
 
 更新日志：
 • 新增 白色剪影通知小图标

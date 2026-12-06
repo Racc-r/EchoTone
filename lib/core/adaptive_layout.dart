@@ -37,10 +37,10 @@ class AdaptiveLayout {
     return (constraints.maxWidth * 0.72).clamp(220.0, 360.0).toDouble();
   }
 
-  /// 底部导航在窄分屏里收窄两侧留白，保证控件仍可点击。
+  /// 底部导航在窄分屏里收窄两侧留白；不再额外保留导航下方的底部底衬空白。
   static EdgeInsets bottomBarPadding(BoxConstraints constraints) {
     final side = constraints.maxWidth <= narrowBreakpoint ? 16.0 : 28.0;
-    return EdgeInsets.only(left: side, right: side, bottom: 24);
+    return EdgeInsets.only(left: side, right: side);
   }
 
   /// 当前窗口是否处于横屏。页面标题区在横屏进入滚动流，竖屏保持固定。
