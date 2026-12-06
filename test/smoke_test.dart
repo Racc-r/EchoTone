@@ -25,42 +25,64 @@ void main() {
     expect(find.byType(MiuixNavigationBar), findsOneWidget);
   });
 
+  testWidgets('横屏窄高度切换侧边标签不发生底部溢出', (tester) async {
+    tester.view.physicalSize = const Size(720, 320);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const RemoteControlApp());
+    expect(find.byType(MiuixNavigationRail), findsOneWidget);
+
+    for (final label in ['分享', '我的', '控制']) {
+      await tester.tap(
+        find.descendant(
+          of: find.byType(MiuixNavigationRail),
+          matching: find.text(label),
+        ),
+      );
+      await tester.pump();
+    }
+  });
+
   testWidgets('消息输入栏按输入法 inset 跟随上移', (tester) async {
     await tester.pumpWidget(
-      MaterialApp(
+      const MaterialApp(
         home: MediaQuery(
-          data: const MediaQueryData(
+          data: MediaQueryData(
             viewInsets: EdgeInsets.only(bottom: 240),
           ),
           child: EchoKeyboardInsetPadding(
-            child: const SizedBox(height: 48),
+            child: SizedBox(height: 48),
           ),
         ),
       ),
     );
 
     final padding = tester.widget<Padding>(
-      find.descendant(
-        of: find.byType(EchoKeyboardInsetPadding),
-        matching: find.byType(Padding),
-      ).first,
+      find
+          .descendant(
+            of: find.byType(EchoKeyboardInsetPadding),
+            matching: find.byType(Padding),
+          )
+          .first,
     );
     expect(padding.padding, const EdgeInsets.only(bottom: 240));
   });
 
   testWidgets('浅色与深色模式可正常构建', (tester) async {
     await tester.pumpWidget(
-      MediaQuery(
-        data: const MediaQueryData(platformBrightness: Brightness.light),
-        child: const RemoteControlApp(),
+      const MediaQuery(
+        data: MediaQueryData(platformBrightness: Brightness.light),
+        child: RemoteControlApp(),
       ),
     );
     expect(find.text('分享'), findsOneWidget);
 
     await tester.pumpWidget(
-      MediaQuery(
-        data: const MediaQueryData(platformBrightness: Brightness.dark),
-        child: const RemoteControlApp(),
+      const MediaQuery(
+        data: MediaQueryData(platformBrightness: Brightness.dark),
+        child: RemoteControlApp(),
       ),
     );
     expect(find.text('分享'), findsOneWidget);
@@ -72,7 +94,8 @@ void main() {
     for (final element in find.byType(Text).evaluate()) {
       final text = element.widget as Text;
       final decoration = text.style?.decoration;
-      expect(decoration == null || identical(decoration, TextDecoration.none), isTrue);
+      expect(decoration == null || identical(decoration, TextDecoration.none),
+          isTrue);
     }
   });
 }

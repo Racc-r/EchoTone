@@ -564,34 +564,19 @@ class _HomePageState extends State<HomePage> {
                     MiuixNavigationRailItem(
                       selected: _bottomIndex == 0,
                       onPressed: () => setState(() => _bottomIndex = 0),
-                      icon: EchoIcon(
-                        icon: Icons.touch_app_outlined,
-                        size: EchoUiSpec.iconSizeNav,
-                        selected: _bottomIndex == 0,
-                        label: '控制',
-                      ),
+                      icon: const SizedBox.shrink(),
                       label: '控制',
                     ),
                     MiuixNavigationRailItem(
                       selected: _bottomIndex == 1,
                       onPressed: () => setState(() => _bottomIndex = 1),
-                      icon: EchoIcon(
-                        icon: Icons.screen_share_outlined,
-                        size: EchoUiSpec.iconSizeNav,
-                        selected: _bottomIndex == 1,
-                        label: '分享',
-                      ),
+                      icon: const SizedBox.shrink(),
                       label: '分享',
                     ),
                     MiuixNavigationRailItem(
                       selected: _bottomIndex == 2,
                       onPressed: () => setState(() => _bottomIndex = 2),
-                      icon: EchoIcon(
-                        icon: Icons.person_outline,
-                        size: EchoUiSpec.iconSizeNav,
-                        selected: _bottomIndex == 2,
-                        label: '我的',
-                      ),
+                      icon: const SizedBox.shrink(),
                       label: '我的',
                     ),
                   ],
@@ -750,98 +735,100 @@ class _ShareTabState extends State<ShareTab> {
     return ListenableBuilder(
       listenable: _session,
       builder: (context, _) {
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const _PageTitle(
-              title: '分享',
-              icon: Icons.screen_share_outlined,
-            ),
-            const SizedBox(height: EchoUiSpec.cardGap),
-            EchoCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  EchoCardHeader(
-                    icon: Icons.wifi_outlined,
-                    title: '局域网聊天与文件传输',
-                    subtitle: _session.status,
-                  ),
-                  const SizedBox(height: EchoUiSpec.spaceLg),
-                  if (_session.isActive)
-                    SizedBox(
-                      width: double.infinity,
-                      child: EchoButton(
-                        onPressed: _session.stopHost,
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            EchoIcon(
-                              icon: Icons.stop_circle_outlined,
-                              size: EchoUiSpec.iconSizeButton,
-                            ),
-                            SizedBox(width: EchoUiSpec.spaceSm),
-                            EchoText('关闭本机分享'),
-                          ],
-                        ),
-                      ),
-                    )
-                  else
-                    SizedBox(
-                      width: double.infinity,
-                      child: EchoButton(
-                        onPressed: _startShare,
-                        colors:
-                            MiuixButtonDefaults.buttonColorsPrimary(context),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            EchoIcon(
-                              icon: Icons.wifi_tethering_outlined,
-                              size: EchoUiSpec.iconSizeButton,
-                            ),
-                            SizedBox(width: EchoUiSpec.spaceSm),
-                            EchoText('开启本机分享'),
-                          ],
-                        ),
-                      ),
+        return SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const _PageTitle(
+                title: '分享',
+                icon: Icons.screen_share_outlined,
+              ),
+              const SizedBox(height: EchoUiSpec.cardGap),
+              EchoCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    EchoCardHeader(
+                      icon: Icons.wifi_outlined,
+                      title: '局域网聊天与文件传输',
+                      subtitle: _session.status,
                     ),
-                ],
-              ),
-            ),
-            const SizedBox(height: EchoUiSpec.spaceMd),
-            if (_session.isActive)
-              SizedBox(
-                width: double.infinity,
-                child: EchoButton(
-                  onPressed: _openWorkspace,
-                  colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      EchoIcon(
-                        icon: Icons.swap_horiz_outlined,
-                        size: EchoUiSpec.iconSizeButton,
+                    const SizedBox(height: EchoUiSpec.spaceLg),
+                    if (_session.isActive)
+                      SizedBox(
+                        width: double.infinity,
+                        child: EchoButton(
+                          onPressed: _session.stopHost,
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              EchoIcon(
+                                icon: Icons.stop_circle_outlined,
+                                size: EchoUiSpec.iconSizeButton,
+                              ),
+                              SizedBox(width: EchoUiSpec.spaceSm),
+                              EchoText('关闭本机分享'),
+                            ],
+                          ),
+                        ),
+                      )
+                    else
+                      SizedBox(
+                        width: double.infinity,
+                        child: EchoButton(
+                          onPressed: _startShare,
+                          colors:
+                              MiuixButtonDefaults.buttonColorsPrimary(context),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              EchoIcon(
+                                icon: Icons.wifi_tethering_outlined,
+                                size: EchoUiSpec.iconSizeButton,
+                              ),
+                              SizedBox(width: EchoUiSpec.spaceSm),
+                              EchoText('开启本机分享'),
+                            ],
+                          ),
+                        ),
                       ),
-                      SizedBox(width: EchoUiSpec.spaceSm),
-                      EchoText('进入设备与消息'),
-                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: EchoUiSpec.spaceMd),
+              if (_session.isActive)
+                SizedBox(
+                  width: double.infinity,
+                  child: EchoButton(
+                    onPressed: _openWorkspace,
+                    colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        EchoIcon(
+                          icon: Icons.swap_horiz_outlined,
+                          size: EchoUiSpec.iconSizeButton,
+                        ),
+                        SizedBox(width: EchoUiSpec.spaceSm),
+                        EchoText('进入设备与消息'),
+                      ],
+                    ),
+                  ),
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: EchoUiSpec.spaceXs,
+                      vertical: EchoUiSpec.spaceXs),
+                  child: EchoText(
+                    '开启本机分享后，可连接同一 Wi-Fi 下的设备并收发消息。',
+                    color: colors.onSurfaceVariantSummary,
+                    fontSize: EchoUiSpec.fontSizeFootnote,
+                    textAlign: TextAlign.start,
                   ),
                 ),
-              )
-            else
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: EchoUiSpec.spaceXs,
-                    vertical: EchoUiSpec.spaceXs),
-                child: EchoText(
-                  '开启本机分享后，可连接同一 Wi-Fi 下的设备并收发消息。',
-                  color: colors.onSurfaceVariantSummary,
-                  fontSize: EchoUiSpec.fontSizeFootnote,
-                  textAlign: TextAlign.start,
-                ),
-              ),
-          ],
+            ],
+          ),
         );
       },
     );
