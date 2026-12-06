@@ -17,7 +17,7 @@ void main() {
     expect(find.text('控制设备（暂不支持）'), findsOneWidget);
     expect(find.text('开发中版本，可能有异常问题，请及时反馈'), findsNothing);
 
-    // 切换为竖屏窄窗口后，保留 MIUIX 标准悬浮底部导航与开发提示。
+    // 切换为竖屏窄窗口后，保留原有 Glass 悬浮底部导航与开发提示。
     tester.view.physicalSize = const Size(400, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -25,7 +25,7 @@ void main() {
 
     await tester.pumpWidget(const RemoteControlApp());
     expect(find.text('开发中版本，可能有异常问题，请及时反馈'), findsOneWidget);
-    expect(find.byType(MiuixFloatingNavigationBar), findsOneWidget);
+    expect(find.byType(MiuixGlassNavigationBar), findsOneWidget);
 
     final portraitControlTitle = find.text('控制设备（暂不支持）');
     expect(

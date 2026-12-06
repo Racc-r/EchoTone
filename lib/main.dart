@@ -491,39 +491,44 @@ class _HomePageState extends State<HomePage> {
                   ),
                 ],
               )
-            : MiuixFloatingNavigationBar(
-                children: [
-                  MiuixFloatingNavigationBarItem(
-                    selected: _bottomIndex == 0,
-                    onPressed: () => setState(() => _bottomIndex = 0),
-                    icon: EchoIcon(
-                      icon: Icons.touch_app_outlined,
-                      size: EchoUiSpec.iconSizeNav,
-                      selected: _bottomIndex == 0,
+            : Padding(
+                padding: AdaptiveLayout.bottomBarPadding(constraints),
+                child: MiuixGlassNavigationBar(
+                  items: [
+                    MiuixGlassNavigationItem(
+                      icon: EchoIcon(
+                        icon: Icons.touch_app_outlined,
+                        size: EchoUiSpec.iconSizeNav,
+                        selected: _bottomIndex == 0,
+                        label: '控制',
+                      ),
+                      label: '控制',
+                      contentDescription: '控制',
                     ),
-                    label: '控制',
-                  ),
-                  MiuixFloatingNavigationBarItem(
-                    selected: _bottomIndex == 1,
-                    onPressed: () => setState(() => _bottomIndex = 1),
-                    icon: EchoIcon(
-                      icon: Icons.screen_share_outlined,
-                      size: EchoUiSpec.iconSizeNav,
-                      selected: _bottomIndex == 1,
+                    MiuixGlassNavigationItem(
+                      icon: EchoIcon(
+                        icon: Icons.screen_share_outlined,
+                        size: EchoUiSpec.iconSizeNav,
+                        selected: _bottomIndex == 1,
+                        label: '分享',
+                      ),
+                      label: '分享',
+                      contentDescription: '分享',
                     ),
-                    label: '分享',
-                  ),
-                  MiuixFloatingNavigationBarItem(
-                    selected: _bottomIndex == 2,
-                    onPressed: () => setState(() => _bottomIndex = 2),
-                    icon: EchoIcon(
-                      icon: Icons.person_outline,
-                      size: EchoUiSpec.iconSizeNav,
-                      selected: _bottomIndex == 2,
+                    MiuixGlassNavigationItem(
+                      icon: EchoIcon(
+                        icon: Icons.person_outline,
+                        size: EchoUiSpec.iconSizeNav,
+                        selected: _bottomIndex == 2,
+                        label: '我的',
+                      ),
+                      label: '我的',
+                      contentDescription: '我的',
                     ),
-                    label: '我的',
-                  ),
-                ],
+                  ],
+                  selectedIndex: _bottomIndex,
+                  onSelect: (index) => setState(() => _bottomIndex = index),
+                ),
               );
 
         return MiuixScaffold(
