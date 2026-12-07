@@ -627,6 +627,7 @@ class _HomePageState extends State<HomePage> {
         );
 
         return MiuixScaffold(
+          containerColor: navTheme.colors.surface,
           topBar: const MiuixSmallTopAppBar(title: '同频 EchoTone'),
           snackbarHost: MiuixSnackbarHost(state: _snackbarHostState),
           bottomBar: useRail ? null : (legacyUi ? legacyNavigation : null),
