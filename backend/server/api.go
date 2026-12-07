@@ -167,8 +167,8 @@ type appReleaseInfo struct {
 // latestAppRelease 保存后端记录的最新客户端版本。后续上传新版本时更新这里，
 // 前端进入“我的”页后通过 /api/v1/app/release 检测并弹窗提醒。
 var latestAppRelease = appReleaseInfo{
-	VersionName: "26.0.1",
-	VersionCode: 26,
+	VersionName: "27.0.1",
+	VersionCode: 27,
 	ReleaseURL:  "",
 	Notes:       "当前已是最新版本。",
 }

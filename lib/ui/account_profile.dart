@@ -339,8 +339,8 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
   }
 }
 
-/// 会员入口与状态结构。支付流程、订单和会员状态持久化属于后端；
-/// 前端只展示会员机制与远程文件传输限制。
+/// 紧凑会员入口与状态结构。支付流程、订单和会员状态持久化属于后端；
+/// 前端只展示当前档位。
 class EchoMemberPanel extends StatelessWidget {
   const EchoMemberPanel({super.key, required this.tier});
 
@@ -356,36 +356,38 @@ class EchoMemberPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = MiuixTheme.of(context).colors;
     return EchoCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      padding: const EdgeInsets.symmetric(
+        horizontal: EchoUiSpec.spaceMd,
+        vertical: EchoUiSpec.spaceSm,
+      ),
+      child: Row(
         children: [
-          EchoCardHeader(
+          const EchoIcon(
             icon: Icons.workspace_premium_outlined,
-            title: '会员',
-            subtitle: '当前为$_tierLabel',
-            trailing: Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: EchoUiSpec.spaceSm,
-                vertical: EchoUiSpec.spaceXs,
-              ),
-              decoration: BoxDecoration(
-                color: colors.primary.withValues(alpha: 0.12),
-                borderRadius:
-                    BorderRadius.circular(EchoUiSpec.chipCornerRadius),
-              ),
-              child: EchoText(
-                _tierLabel,
-                color: colors.primary,
-                fontSize: EchoUiSpec.fontSizeCaption,
-              ),
+            size: EchoUiSpec.iconSizeCard,
+            selected: true,
+          ),
+          const SizedBox(width: EchoUiSpec.spaceMd),
+          const Expanded(
+            child: EchoText(
+              '会员',
+              fontWeight: EchoUiSpec.fontWeightTitle,
             ),
           ),
-          const SizedBox(height: EchoUiSpec.spaceMd),
-          EchoText(
-            '远程分享仅允许聊天；文件上传需年度会员，月度会员不可上传文件。局域网传输不区分会员。',
-            color: colors.onSurfaceVariantSummary,
-            fontSize: EchoUiSpec.fontSizeCaption,
-            height: EchoUiSpec.lineHeightBody,
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: EchoUiSpec.spaceSm,
+              vertical: EchoUiSpec.spaceXs,
+            ),
+            decoration: BoxDecoration(
+              color: colors.primary.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(EchoUiSpec.chipCornerRadius),
+            ),
+            child: EchoText(
+              _tierLabel,
+              color: colors.primary,
+              fontSize: EchoUiSpec.fontSizeCaption,
+            ),
           ),
         ],
       ),

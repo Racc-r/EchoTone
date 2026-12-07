@@ -62,7 +62,6 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
 
   ShareSession() {
     WidgetsBinding.instance.addObserver(this);
-    unawaited(startDiscovery());
   }
 
   final BytesBuilder _buffer = BytesBuilder();

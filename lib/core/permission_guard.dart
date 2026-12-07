@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 /// 按业务场景拆分权限申请。
@@ -11,6 +14,10 @@ class PermissionGuard {
     Permission.bluetoothConnect,
     Permission.bluetoothScan,
   ];
+
+  static const MethodChannel _localNetworkChannel = MethodChannel(
+    'com.qikexing.echotone/local_network',
+  );
 
   static Future<void>? _requestQueue;
 
@@ -27,19 +34,42 @@ class PermissionGuard {
   Future<Map<Permission, PermissionStatus>> requestNotifications() =>
       _serialize(() => <Permission>[Permission.notification].request());
 
+  Future<bool> _localNetworkGranted() async {
+    if (!Platform.isAndroid) return true;
+    try {
+      return await _localNetworkChannel.invokeMethod<bool>('checkPermission') ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> ensureLocalNetwork() async {
+    if (!Platform.isAndroid) return true;
+    if (await _localNetworkGranted()) return true;
+    try {
+      return await _localNetworkChannel
+              .invokeMethod<bool>('requestPermission') ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<bool> checkDiscovery() async {
     final statuses = await Future.wait(
       _discoveryPermissions.map((permission) => permission.status),
     );
-    return statuses.every(
+    final permissionsReady = statuses.every(
       (status) => status.isGranted || status.isLimited,
     );
+    return permissionsReady && await _localNetworkGranted();
   }
 
   Future<bool> ensureDiscovery() async {
-    if (await checkDiscovery()) return true;
+    if (await ensureLocalNetwork() && await checkDiscovery()) return true;
     final statuses = await requestDiscovery();
-    return _grantedAll(statuses);
+    return _grantedAll(statuses) && await ensureLocalNetwork();
   }
 
   Future<bool> checkNotifications() async {

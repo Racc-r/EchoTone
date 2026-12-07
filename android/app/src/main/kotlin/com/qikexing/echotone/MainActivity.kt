@@ -9,7 +9,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.wifi.WifiManager
+import androidx.core.app.ActivityCompat
 import android.provider.Settings
 import android.telephony.TelephonyManager
 import android.view.Surface
@@ -37,6 +39,10 @@ class MainActivity : FlutterActivity() {
         const val OPEN_SHARE_EXTRA = "open_share"
         const val DIALOG_LOG_LIMIT = 6000
         const val PROJECTION_REQUEST_CODE = 1001
+        const val LOCAL_NETWORK_CHANNEL = "com.qikexing.echotone/local_network"
+        const val LOCAL_NETWORK_REQUEST_CODE = 1002
+        const val PERMISSION_ACCESS_LOCAL_NETWORK =
+            "android.permission.ACCESS_LOCAL_NETWORK"
     }
 
     private var messageNotificationId = 0
@@ -49,6 +55,7 @@ class MainActivity : FlutterActivity() {
     private var projectionResultCode = 0
     private var projectionData: Intent? = null
     private var pendingProjectionResult: MethodChannel.Result? = null
+    private var pendingLocalNetworkResult: MethodChannel.Result? = null
 
     private val projectionManager: MediaProjectionManager by lazy {
         getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
@@ -128,6 +135,27 @@ class MainActivity : FlutterActivity() {
                     multicastLock?.release()
                     multicastLock = null
                     result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        MethodChannel(engine.dartExecutor.binaryMessenger, LOCAL_NETWORK_CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "checkPermission" -> {
+                    val granted = ActivityCompat.checkSelfPermission(
+                        this,
+                        PERMISSION_ACCESS_LOCAL_NETWORK,
+                    ) == PackageManager.PERMISSION_GRANTED
+                    result.success(granted)
+                }
+                "requestPermission" -> {
+                    pendingLocalNetworkResult = result
+                    ActivityCompat.requestPermissions(
+                        this,
+                        arrayOf(PERMISSION_ACCESS_LOCAL_NETWORK),
+                        LOCAL_NETWORK_REQUEST_CODE,
+                    )
                 }
                 else -> result.notImplemented()
             }
@@ -267,6 +295,20 @@ class MainActivity : FlutterActivity() {
         pendingProjection = null
         pendingProjectionResult?.success(resultCode == RESULT_OK && data != null)
         pendingProjectionResult = null
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != LOCAL_NETWORK_REQUEST_CODE) return
+
+        val granted = grantResults.isNotEmpty() &&
+            grantResults[0] == PackageManager.PERMISSION_GRANTED
+        pendingLocalNetworkResult?.success(granted)
+        pendingLocalNetworkResult = null
     }
 
     private fun startProjectionService() {

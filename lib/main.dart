@@ -213,7 +213,6 @@ class _HomePageState extends State<HomePage> {
   LanEndpoint? _discovered;
   int _bottomIndex = 0;
   int _roleIndex = 0;
-  bool _glassBackdropActive = false;
   final GlobalKey _bodyKey = GlobalKey();
 
   @override
@@ -233,7 +232,6 @@ class _HomePageState extends State<HomePage> {
         setState(() => _hostConnected = true);
       }
     };
-    _lan.startDiscovery();
     unawaited(_pair.init().then((_) {
       if (!mounted) return;
       setState(() {});
@@ -244,8 +242,6 @@ class _HomePageState extends State<HomePage> {
       setState(() => _bottomIndex = 1);
     }));
     unawaited(_checkInitialPermissions());
-    WidgetsBinding.instance
-        .addPostFrameCallback((_) => _evaluateGlassBackdrop());
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       final shouldShow = await AnnouncementStore.shouldShow();
@@ -264,6 +260,9 @@ class _HomePageState extends State<HomePage> {
   Future<void> _checkInitialPermissions() async {
     final discoveryReady = await _permissions.checkDiscovery();
     final notificationReady = await _permissions.checkNotifications();
+    if (discoveryReady) {
+      await _lan.startDiscovery();
+    }
     if (!mounted) return;
     setState(() {
       _discoveryReady = discoveryReady;
@@ -277,6 +276,9 @@ class _HomePageState extends State<HomePage> {
       ready = await _permissions.ensureDiscovery();
     } catch (_) {
       ready = false;
+    }
+    if (ready) {
+      await _lan.startDiscovery();
     }
     if (!mounted) return;
     setState(() {
@@ -459,40 +461,8 @@ class _HomePageState extends State<HomePage> {
     super.dispose();
   }
 
-  void _updateGlassBackdrop(ScrollNotification notification) {
-    final metrics = notification.metrics;
-    final active = metrics.maxScrollExtent > 0;
-    if (active != _glassBackdropActive) {
-      setState(() => _glassBackdropActive = active);
-    }
-  }
-
-  void _evaluateGlassBackdrop() {
-    if (!mounted) return;
-    var active = false;
-    void visit(Element element) {
-      if (element.widget is Scrollable) {
-        final state = (element as StatefulElement).state;
-        if (state is ScrollableState) {
-          final metrics = state.position;
-          if (metrics.maxScrollExtent > 0) {
-            active = true;
-          }
-        }
-      }
-      element.visitChildren(visit);
-    }
-
-    _bodyKey.currentContext?.visitChildElements(visit);
-    if (active != _glassBackdropActive) {
-      setState(() => _glassBackdropActive = active);
-    }
-  }
-
   void _selectTab(int index) {
     setState(() => _bottomIndex = index);
-    WidgetsBinding.instance
-        .addPostFrameCallback((_) => _evaluateGlassBackdrop());
   }
 
   @override
@@ -504,10 +474,21 @@ class _HomePageState extends State<HomePage> {
         final navTheme = MiuixTheme.of(context);
         final navDark = navTheme.colors.background.computeLuminance() < .5;
         final navFill =
-            navDark ? const Color(0xFF2C2C2C) : const Color(0xFFFFFFFF);
-        final navMaterial = MiuixGlassMaterials.puredThinGlass(
-          navDark,
-        ).copyWith(blurRadius: 12);
+            navDark ? const Color(0xFF2C2C2C) : const Color(0xFFFFF7EA);
+        final navMaterial = navDark
+            ? MiuixGlassMaterials.puredThinGlass(navDark)
+                .copyWith(blurRadius: 8)
+            : MiuixGlassMaterial(
+                blurRadius: 8,
+                first: MiuixGlassColorLayer(
+                  navFill.withValues(alpha: 0.95),
+                  MiuixGlassColorBlendMode.srcOver,
+                ),
+                second: const MiuixGlassColorLayer(
+                  Color(0x14FFFFFF),
+                  MiuixGlassColorBlendMode.softLight,
+                ),
+              );
 
         final Widget legacyNavigation = NavigationBar(
           selectedIndex: _bottomIndex,
@@ -550,7 +531,7 @@ class _HomePageState extends State<HomePage> {
                 shape: const StadiumBorder(),
               ),
               child: MiuixGlassNavigationBar(
-                backdrop: _glassBackdropActive ? _navBackdrop : null,
+                backdrop: _navBackdrop,
                 material: navMaterial,
                 items: [
                   MiuixGlassNavigationItem(
@@ -603,41 +584,35 @@ class _HomePageState extends State<HomePage> {
                 child: MiuixLayerBackdropCapture(
                   backdrop: _navBackdrop,
                   pixelRatio: 1.0,
-                  child: NotificationListener<ScrollNotification>(
-                    onNotification: (notification) {
-                      _updateGlassBackdrop(notification);
-                      return false;
-                    },
-                    child: IndexedStack(
-                      key: _bodyKey,
-                      index: _bottomIndex,
-                      children: [
-                        _ControlPanel(
-                          roleIndex: _roleIndex,
-                          onRoleChanged: (index) =>
-                              setState(() => _roleIndex = index),
-                          master: MasterTab(
-                            permissionsReady: _discoveryReady,
-                            status: _status,
-                            codeController: _codeController,
-                            onConnect: _connectRemote,
-                            onOpenSettings: _permissions.openSettingsIfNeeded,
-                            textureId: _screenMedia.textureId,
-                            onPrepareDecoder: _prepareScreenDecoder,
-                          ),
-                          host: HostTab(
-                            permissionsReady: _discoveryReady,
-                            pairingCode: _pair.activeCode,
-                            codeExpired: _pair.codeExpired,
-                            connected: _hostConnected,
-                            onStart: _startHost,
-                            onStartCapture: _startScreenCapture,
-                          ),
+                  child: IndexedStack(
+                    key: _bodyKey,
+                    index: _bottomIndex,
+                    children: [
+                      _ControlPanel(
+                        roleIndex: _roleIndex,
+                        onRoleChanged: (index) =>
+                            setState(() => _roleIndex = index),
+                        master: MasterTab(
+                          permissionsReady: _discoveryReady,
+                          status: _status,
+                          codeController: _codeController,
+                          onConnect: _connectRemote,
+                          onOpenSettings: _permissions.openSettingsIfNeeded,
+                          textureId: _screenMedia.textureId,
+                          onPrepareDecoder: _prepareScreenDecoder,
                         ),
-                        const ShareTab(),
-                        const ProfileTab(),
-                      ],
-                    ),
+                        host: HostTab(
+                          permissionsReady: _discoveryReady,
+                          pairingCode: _pair.activeCode,
+                          codeExpired: _pair.codeExpired,
+                          connected: _hostConnected,
+                          onStart: _startHost,
+                          onStartCapture: _startScreenCapture,
+                        ),
+                      ),
+                      const ShareTab(),
+                      const ProfileTab(),
+                    ],
                   ),
                 ),
               );
@@ -827,6 +802,12 @@ class _ShareTabState extends State<ShareTab> {
   void initState() {
     super.initState();
     _session.confirmIncoming = _confirmIncoming;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final ready = await _permissions.ensureDiscovery();
+      if (ready && mounted) {
+        await _session.startDiscovery();
+      }
+    });
   }
 
   Future<bool> _confirmIncoming(String remoteAddress, String? model) async {
@@ -1541,15 +1522,15 @@ class _ShareWorkspacePageState extends State<_ShareWorkspacePage> {
             scaffoldPadding: padding,
             constraints: constraints,
             child: EchoTabSection(
-              tabs: const ['设备', '消息', '远程'],
+              tabs: const ['设备', '远程', '消息'],
               selectedIndex: _sectionIndex,
               onSelected: (index) => setState(() => _sectionIndex = index),
               child: IndexedStack(
                 index: _sectionIndex,
                 children: [
                   _PeerPanel(session: widget.session),
-                  _MessagePanel(session: widget.session),
                   const RemoteSharePanel(),
+                  _MessagePanel(session: widget.session),
                 ],
               ),
             ),
@@ -1809,7 +1790,7 @@ class HostTab extends StatelessWidget {
 
 class UpdateAnnouncementDialog extends StatefulWidget {
   static const String announcementBody = '''
-【更新公告】BETA-0.1.0.0-26.0.1版本现已发布，感谢大家的耐心等待，同时欢迎大家安装体验新版本内容。
+【更新公告】BETA-0.1.0.0-27.0.1版本现已发布，感谢大家的耐心等待，同时欢迎大家安装体验新版本内容。
 
 更新日志：
 • 新增 白色剪影通知小图标
@@ -2182,7 +2163,6 @@ class _ProfileTabState extends State<ProfileTab> {
                   ],
                 ),
               ),
-              const SizedBox(height: EchoUiSpec.cardGap),
               EchoMemberPanel(tier: _profile?.tier ?? MembershipTier.none),
               const SizedBox(height: EchoUiSpec.cardGap),
               EchoCard(
