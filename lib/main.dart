@@ -559,37 +559,34 @@ class _HomePageState extends State<HomePage> {
                 child: MiuixLayerBackdropCapture(
                   backdrop: _navBackdrop,
                   pixelRatio: 1.0,
-                  child: ColoredBox(
-                    color: navTheme.colors.background,
-                    child: IndexedStack(
-                      index: _bottomIndex,
-                      children: [
-                        _ControlPanel(
-                          roleIndex: _roleIndex,
-                          onRoleChanged: (index) =>
-                              setState(() => _roleIndex = index),
-                          master: MasterTab(
-                            permissionsReady: _discoveryReady,
-                            status: _status,
-                            codeController: _codeController,
-                            onConnect: _connectRemote,
-                            onOpenSettings: _permissions.openSettingsIfNeeded,
-                            textureId: _screenMedia.textureId,
-                            onPrepareDecoder: _prepareScreenDecoder,
-                          ),
-                          host: HostTab(
-                            permissionsReady: _discoveryReady,
-                            pairingCode: _pair.activeCode,
-                            codeExpired: _pair.codeExpired,
-                            connected: _hostConnected,
-                            onStart: _startHost,
-                            onStartCapture: _startScreenCapture,
-                          ),
+                  child: IndexedStack(
+                    index: _bottomIndex,
+                    children: [
+                      _ControlPanel(
+                        roleIndex: _roleIndex,
+                        onRoleChanged: (index) =>
+                            setState(() => _roleIndex = index),
+                        master: MasterTab(
+                          permissionsReady: _discoveryReady,
+                          status: _status,
+                          codeController: _codeController,
+                          onConnect: _connectRemote,
+                          onOpenSettings: _permissions.openSettingsIfNeeded,
+                          textureId: _screenMedia.textureId,
+                          onPrepareDecoder: _prepareScreenDecoder,
                         ),
-                        const ShareTab(),
-                        const ProfileTab(),
-                      ],
-                    ),
+                        host: HostTab(
+                          permissionsReady: _discoveryReady,
+                          pairingCode: _pair.activeCode,
+                          codeExpired: _pair.codeExpired,
+                          connected: _hostConnected,
+                          onStart: _startHost,
+                          onStartCapture: _startScreenCapture,
+                        ),
+                      ),
+                      const ShareTab(),
+                      const ProfileTab(),
+                    ],
                   ),
                 ),
               );
@@ -1748,7 +1745,7 @@ class HostTab extends StatelessWidget {
 
 class UpdateAnnouncementDialog extends StatefulWidget {
   static const String announcementBody = '''
-【更新公告】BETA-0.1.0.0-23.0.1版本现已发布，感谢大家的耐心等待，同时欢迎大家安装体验新版本内容。
+【更新公告】BETA-0.1.0.0-24.0.1版本现已发布，感谢大家的耐心等待，同时欢迎大家安装体验新版本内容。
 
 更新日志：
 • 新增 白色剪影通知小图标
