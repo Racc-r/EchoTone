@@ -23,6 +23,7 @@ class ScreenMediaController extends ChangeNotifier {
   int _frameCount = 0;
   int? _lastFrameBytes;
   int? _textureId;
+  bool _preparingDecoder = false;
   String? _error;
 
   ScreenMediaController() {
@@ -104,8 +105,9 @@ class ScreenMediaController extends ChangeNotifier {
     required int width,
     required int height,
   }) async {
-    if (!Platform.isAndroid) return;
+    if (!Platform.isAndroid || _decoderActive || _preparingDecoder) return;
     _error = null;
+    _preparingDecoder = true;
     try {
       await createDecoderTexture();
       await _channel.invokeMethod<void>('prepareDecoder', <String, dynamic>{
@@ -116,8 +118,18 @@ class ScreenMediaController extends ChangeNotifier {
     } catch (error) {
       _error = error.toString();
       _decoderActive = false;
+    } finally {
+      _preparingDecoder = false;
     }
     notifyListeners();
+  }
+
+  Future<void> toggleDecoder({required int width, required int height}) async {
+    if (_decoderActive) {
+      await releaseDecoder();
+    } else {
+      await prepareDecoder(width: width, height: height);
+    }
   }
 
   Future<void> decodeFrame(ScreenFrame frame) async {

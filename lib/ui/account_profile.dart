@@ -66,9 +66,26 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
   final TextEditingController _username = TextEditingController();
   final TextEditingController _password = TextEditingController();
   bool _busy = false;
+  String? _error;
+
+  bool get _canSubmit =>
+      _username.text.trim().isNotEmpty && _password.text.isNotEmpty;
+
+  @override
+  void initState() {
+    super.initState();
+    _username.addListener(_refreshSubmitState);
+    _password.addListener(_refreshSubmitState);
+  }
+
+  void _refreshSubmitState() {
+    if (mounted) setState(() => _error = null);
+  }
 
   @override
   void dispose() {
+    _username.removeListener(_refreshSubmitState);
+    _password.removeListener(_refreshSubmitState);
     _username.dispose();
     _password.dispose();
     super.dispose();
@@ -78,12 +95,13 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
     final username = _username.text.trim();
     final password = _password.text;
     if (username.isEmpty || password.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('请输入用户名和密码')),
-      );
+      setState(() => _error = '请输入用户名和密码');
       return;
     }
-    setState(() => _busy = true);
+    setState(() {
+      _error = null;
+      _busy = true;
+    });
     await Future<void>.delayed(const Duration(milliseconds: 600));
     if (!mounted) return;
     setState(() => _busy = false);
@@ -154,11 +172,19 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
                       ),
                       singleLine: true,
                     ),
+                    if (_error != null) ...[
+                      const SizedBox(height: EchoUiSpec.spaceMd),
+                      EchoText(
+                        _error!,
+                        color: Theme.of(context).colorScheme.error,
+                        fontSize: EchoUiSpec.fontSizeCaption,
+                      ),
+                    ],
                     const SizedBox(height: EchoUiSpec.spaceLg),
                     SizedBox(
                       width: double.infinity,
                       child: EchoButton(
-                        onPressed: _busy ? null : _login,
+                        onPressed: _busy || !_canSubmit ? null : _login,
                         colors:
                             MiuixButtonDefaults.buttonColorsPrimary(context),
                         child: Row(

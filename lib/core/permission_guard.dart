@@ -67,9 +67,11 @@ class PermissionGuard {
   }
 
   Future<bool> ensureDiscovery() async {
-    if (await ensureLocalNetwork() && await checkDiscovery()) return true;
+    final localNetworkGranted = await ensureLocalNetwork();
+    if (!localNetworkGranted) return false;
     final statuses = await requestDiscovery();
-    return _grantedAll(statuses) && await ensureLocalNetwork();
+    if (!_grantedAll(statuses)) return false;
+    return checkDiscovery();
   }
 
   Future<bool> checkNotifications() async {

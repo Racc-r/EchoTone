@@ -210,9 +210,11 @@ class _HomePageState extends State<HomePage> {
   bool _notificationReady = false;
   String _status = '';
   bool _hostConnected = false;
+  bool _remoteConnected = false;
   LanEndpoint? _discovered;
   int _bottomIndex = 0;
   int _roleIndex = 0;
+  bool _glassBackdropActive = false;
   final GlobalKey _bodyKey = GlobalKey();
 
   @override
@@ -242,6 +244,8 @@ class _HomePageState extends State<HomePage> {
       setState(() => _bottomIndex = 1);
     }));
     unawaited(_checkInitialPermissions());
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => _evaluateGlassBackdrop());
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       final shouldShow = await AnnouncementStore.shouldShow();
@@ -424,9 +428,27 @@ class _HomePageState extends State<HomePage> {
       if (!mounted || !confirmed) return;
       await endpoint.connect();
       _session.attach(video: false, control: false, remote: endpoint);
-      setState(() => _status = '验证码校验通过，局域网连接已建立');
+      setState(() {
+        _remoteConnected = true;
+        _status = '验证码校验通过，局域网连接已建立';
+      });
     } catch (error) {
-      setState(() => _status = '局域网连接失败：$error');
+      setState(() {
+        _remoteConnected = false;
+        _status = '局域网连接失败：$error';
+      });
+    }
+  }
+
+  Future<void> _disconnectRemote() async {
+    await _discovered?.close();
+    _session.reset();
+    _discovered = null;
+    if (mounted) {
+      setState(() {
+        _remoteConnected = false;
+        _status = '主控连接已结束';
+      });
     }
   }
 
@@ -446,8 +468,15 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Future<void> _prepareScreenDecoder() =>
-      _screenMedia.prepareDecoder(width: 1280, height: 720);
+  Future<void> _toggleScreenDecoder() async {
+    await _screenMedia.toggleDecoder(width: 1280, height: 720);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _stopScreenCapture() async {
+    await _screenMedia.stopCapture();
+    if (mounted) setState(() {});
+  }
 
   @override
   void dispose() {
@@ -461,8 +490,40 @@ class _HomePageState extends State<HomePage> {
     super.dispose();
   }
 
+  void _updateGlassBackdrop(ScrollNotification notification) {
+    final metrics = notification.metrics;
+    final active = metrics.maxScrollExtent > 0;
+    if (active != _glassBackdropActive) {
+      setState(() => _glassBackdropActive = active);
+    }
+  }
+
+  void _evaluateGlassBackdrop() {
+    if (!mounted) return;
+    var active = false;
+    void visit(Element element) {
+      if (element.widget is Scrollable) {
+        final state = (element as StatefulElement).state;
+        if (state is ScrollableState) {
+          final metrics = state.position;
+          if (metrics.maxScrollExtent > 0) {
+            active = true;
+          }
+        }
+      }
+      element.visitChildren(visit);
+    }
+
+    _bodyKey.currentContext?.visitChildElements(visit);
+    if (active != _glassBackdropActive) {
+      setState(() => _glassBackdropActive = active);
+    }
+  }
+
   void _selectTab(int index) {
     setState(() => _bottomIndex = index);
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => _evaluateGlassBackdrop());
   }
 
   @override
@@ -475,23 +536,9 @@ class _HomePageState extends State<HomePage> {
         final navDark = navTheme.colors.background.computeLuminance() < .5;
         final navFill =
             navDark ? const Color(0xFF2C2C2C) : const Color(0xFFFFFFFF);
-        final navMaterial = navDark
-            ? MiuixGlassMaterials.puredThinGlassDark.copyWith(blurRadius: 26)
-            : const MiuixGlassMaterial(
-                blurRadius: 26,
-                first: MiuixGlassColorLayer(
-                  Color(0xF5FFFFFF),
-                  MiuixGlassColorBlendMode.srcOver,
-                ),
-                second: MiuixGlassColorLayer(
-                  Color(0x14FFFFFF),
-                  MiuixGlassColorBlendMode.softLight,
-                ),
-                third: MiuixGlassColorLayer(
-                  Color(0x33FFFFFF),
-                  MiuixGlassColorBlendMode.hardLight,
-                ),
-              );
+        final navMaterial = MiuixGlassMaterials.puredThinGlass(
+          navDark,
+        ).copyWith(blurRadius: 12);
 
         final Widget legacyNavigation = NavigationBar(
           selectedIndex: _bottomIndex,
@@ -534,7 +581,7 @@ class _HomePageState extends State<HomePage> {
                 shape: const StadiumBorder(),
               ),
               child: MiuixGlassNavigationBar(
-                backdrop: _navBackdrop,
+                backdrop: _glassBackdropActive ? _navBackdrop : null,
                 material: navMaterial,
                 items: [
                   MiuixGlassNavigationItem(
@@ -587,35 +634,47 @@ class _HomePageState extends State<HomePage> {
                 child: MiuixLayerBackdropCapture(
                   backdrop: _navBackdrop,
                   pixelRatio: 1.0,
-                  child: IndexedStack(
-                    key: _bodyKey,
-                    index: _bottomIndex,
-                    children: [
-                      _ControlPanel(
-                        roleIndex: _roleIndex,
-                        onRoleChanged: (index) =>
-                            setState(() => _roleIndex = index),
-                        master: MasterTab(
-                          permissionsReady: _discoveryReady,
-                          status: _status,
-                          codeController: _codeController,
-                          onConnect: _connectRemote,
-                          onOpenSettings: _permissions.openSettingsIfNeeded,
-                          textureId: _screenMedia.textureId,
-                          onPrepareDecoder: _prepareScreenDecoder,
+                  child: NotificationListener<ScrollNotification>(
+                    onNotification: (notification) {
+                      _updateGlassBackdrop(notification);
+                      return false;
+                    },
+                    child: IndexedStack(
+                      key: _bodyKey,
+                      index: _bottomIndex,
+                      children: [
+                        _ControlPanel(
+                          roleIndex: _roleIndex,
+                          onRoleChanged: (index) =>
+                              setState(() => _roleIndex = index),
+                          master: MasterTab(
+                            permissionsReady: _discoveryReady,
+                            status: _status,
+                            codeController: _codeController,
+                            connected: _remoteConnected,
+                            decoderActive: _screenMedia.decoderActive,
+                            onConnect: _connectRemote,
+                            onDisconnect: _disconnectRemote,
+                            onOpenSettings: _permissions.openSettingsIfNeeded,
+                            textureId: _screenMedia.textureId,
+                            onToggleDecoder: _toggleScreenDecoder,
+                          ),
+                          host: HostTab(
+                            permissionsReady: _discoveryReady,
+                            pairingCode: _pair.activeCode,
+                            codeExpired: _pair.codeExpired,
+                            connected: _hostConnected,
+                            captureActive: _screenMedia.captureActive,
+                            onStart: _startHost,
+                            onToggleCapture: _screenMedia.captureActive
+                                ? _stopScreenCapture
+                                : _startScreenCapture,
+                          ),
                         ),
-                        host: HostTab(
-                          permissionsReady: _discoveryReady,
-                          pairingCode: _pair.activeCode,
-                          codeExpired: _pair.codeExpired,
-                          connected: _hostConnected,
-                          onStart: _startHost,
-                          onStartCapture: _startScreenCapture,
-                        ),
-                      ),
-                      const ShareTab(),
-                      const ProfileTab(),
-                    ],
+                        ShareTab(mediaController: _screenMedia),
+                        const ProfileTab(),
+                      ],
+                    ),
                   ),
                 ),
               );
@@ -791,7 +850,9 @@ class _ControlPanel extends StatelessWidget {
 }
 
 class ShareTab extends StatefulWidget {
-  const ShareTab({super.key});
+  final ScreenMediaController? mediaController;
+
+  const ShareTab({super.key, this.mediaController});
 
   @override
   State<ShareTab> createState() => _ShareTabState();
@@ -805,6 +866,7 @@ class _ShareTabState extends State<ShareTab> {
   void initState() {
     super.initState();
     _session.confirmIncoming = _confirmIncoming;
+    _session.attachMediaController(widget.mediaController);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final ready = await _permissions.ensureDiscovery();
       if (ready && mounted) {
@@ -1546,22 +1608,28 @@ class _ShareWorkspacePageState extends State<_ShareWorkspacePage> {
 
 class MasterTab extends StatelessWidget {
   final bool permissionsReady;
+  final bool connected;
+  final bool decoderActive;
   final String status;
   final TextEditingController codeController;
   final VoidCallback onConnect;
+  final VoidCallback onDisconnect;
   final VoidCallback onOpenSettings;
   final int? textureId;
-  final VoidCallback? onPrepareDecoder;
+  final VoidCallback onToggleDecoder;
 
   const MasterTab({
     super.key,
     required this.permissionsReady,
+    required this.connected,
+    required this.decoderActive,
     required this.status,
     required this.codeController,
     required this.onConnect,
+    required this.onDisconnect,
     required this.onOpenSettings,
     this.textureId,
-    this.onPrepareDecoder,
+    required this.onToggleDecoder,
   });
 
   @override
@@ -1596,17 +1664,21 @@ class MasterTab extends StatelessWidget {
               SizedBox(
                 width: double.infinity,
                 child: EchoButton(
-                  onPressed: onConnect,
-                  colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                  child: const Row(
+                  onPressed: connected ? onDisconnect : onConnect,
+                  colors: connected
+                      ? null
+                      : MiuixButtonDefaults.buttonColorsPrimary(context),
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       EchoIcon(
-                        icon: Icons.link_outlined,
+                        icon: connected
+                            ? Icons.link_off_outlined
+                            : Icons.link_outlined,
                         size: EchoUiSpec.iconSizeButton,
                       ),
-                      SizedBox(width: EchoUiSpec.spaceSm),
-                      EchoText('作为主控端，连接对端'),
+                      const SizedBox(width: EchoUiSpec.spaceSm),
+                      EchoText(connected ? '结束连接' : '作为主控端，连接对端'),
                     ],
                   ),
                 ),
@@ -1622,19 +1694,27 @@ class MasterTab extends StatelessWidget {
             ],
           ),
         ),
-        if (textureId != null || onPrepareDecoder != null) ...[
-          const SizedBox(height: EchoUiSpec.cardGap),
-          EchoCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const EchoCardHeader(
-                  icon: Icons.screen_share_outlined,
-                  title: '投屏预览',
-                ),
-                if (textureId != null) ...[
-                  const SizedBox(height: EchoUiSpec.spaceMd),
-                  AspectRatio(
+        const SizedBox(height: EchoUiSpec.cardGap),
+        EchoCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const EchoCardHeader(
+                icon: Icons.screen_share_outlined,
+                title: '投屏预览',
+              ),
+              if (textureId != null) ...[
+                const SizedBox(height: EchoUiSpec.spaceMd),
+                GestureDetector(
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (context) => ProjectionPage(
+                        textureId: textureId!,
+                        onClose: () => Navigator.of(context).pop(),
+                      ),
+                    ),
+                  ),
+                  child: AspectRatio(
                     aspectRatio: 16 / 9,
                     child: ClipRRect(
                       borderRadius:
@@ -1642,29 +1722,31 @@ class MasterTab extends StatelessWidget {
                       child: Texture(textureId: textureId!),
                     ),
                   ),
-                ],
-                const SizedBox(height: EchoUiSpec.spaceLg),
-                SizedBox(
-                  width: double.infinity,
-                  child: EchoButton(
-                    onPressed: onPrepareDecoder,
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        EchoIcon(
-                          icon: Icons.videocam_outlined,
-                          size: EchoUiSpec.iconSizeButton,
-                        ),
-                        SizedBox(width: EchoUiSpec.spaceSm),
-                        EchoText('准备接收投屏'),
-                      ],
-                    ),
-                  ),
                 ),
               ],
-            ),
+              const SizedBox(height: EchoUiSpec.spaceLg),
+              SizedBox(
+                width: double.infinity,
+                child: EchoButton(
+                  onPressed: onToggleDecoder,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      EchoIcon(
+                        icon: decoderActive
+                            ? Icons.videocam_off_outlined
+                            : Icons.videocam_outlined,
+                        size: EchoUiSpec.iconSizeButton,
+                      ),
+                      const SizedBox(width: EchoUiSpec.spaceSm),
+                      EchoText(decoderActive ? '停止接收投屏' : '准备接收投屏'),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
         if (!permissionsReady) ...[
           const SizedBox(height: EchoUiSpec.cardGap),
           SizedBox(
@@ -1690,13 +1772,71 @@ class MasterTab extends StatelessWidget {
   }
 }
 
+class ProjectionPage extends StatelessWidget {
+  final int textureId;
+  final VoidCallback onClose;
+
+  const ProjectionPage({
+    super.key,
+    required this.textureId,
+    required this.onClose,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const EchoText('投屏画面'),
+        actions: [
+          IconButton(
+            onPressed: onClose,
+            icon: const Icon(Icons.close),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: ClipRRect(
+                borderRadius:
+                    BorderRadius.circular(EchoUiSpec.controlCornerRadius),
+                child: Texture(textureId: textureId),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(EchoUiSpec.spaceLg),
+              child: EchoButton(
+                onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: EchoText('触控控制通道待接入')),
+                ),
+                colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    EchoIcon(icon: Icons.touch_app_outlined),
+                    SizedBox(width: EchoUiSpec.spaceSm),
+                    EchoText('控制设备'),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class HostTab extends StatelessWidget {
   final bool permissionsReady;
   final String? pairingCode;
   final bool codeExpired;
   final bool connected;
+  final bool captureActive;
   final VoidCallback onStart;
-  final VoidCallback? onStartCapture;
+  final VoidCallback onToggleCapture;
 
   const HostTab({
     super.key,
@@ -1704,8 +1844,9 @@ class HostTab extends StatelessWidget {
     required this.pairingCode,
     required this.codeExpired,
     required this.connected,
+    required this.captureActive,
     required this.onStart,
-    this.onStartCapture,
+    required this.onToggleCapture,
   });
 
   @override
@@ -1769,16 +1910,18 @@ class HostTab extends StatelessWidget {
               SizedBox(
                 width: double.infinity,
                 child: EchoButton(
-                  onPressed: onStartCapture,
-                  child: const Row(
+                  onPressed: onToggleCapture,
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       EchoIcon(
-                        icon: Icons.cast_outlined,
+                        icon: captureActive
+                            ? Icons.cast_connected_outlined
+                            : Icons.cast_outlined,
                         size: EchoUiSpec.iconSizeButton,
                       ),
-                      SizedBox(width: EchoUiSpec.spaceSm),
-                      EchoText('授权并开始屏幕采集'),
+                      const SizedBox(width: EchoUiSpec.spaceSm),
+                      EchoText(captureActive ? '结束屏幕采集' : '授权并开始屏幕采集'),
                     ],
                   ),
                 ),
@@ -1793,7 +1936,7 @@ class HostTab extends StatelessWidget {
 
 class UpdateAnnouncementDialog extends StatefulWidget {
   static const String announcementBody = '''
-【更新公告】BETA-0.1.0.0-32.0.1版本现已发布，感谢大家的耐心等待，同时欢迎大家安装体验新版本内容。
+【更新公告】BETA-0.1.0.0-33.0.1版本现已发布，感谢大家的耐心等待，同时欢迎大家安装体验新版本内容。
 
 更新日志：
 • 新增 白色剪影通知小图标
