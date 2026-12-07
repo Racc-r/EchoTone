@@ -397,6 +397,15 @@ class _HomePageState extends State<HomePage> {
     await _ensureDiscovery();
     if (!_discoveryReady) return;
 
+    final endpoint = _discovered;
+    if (endpoint == null) {
+      setState(() => _status = '尚未发现局域网内的被控端设备');
+      return;
+    }
+    if (endpoint.pairingCode != null) {
+      _pair.acceptPeerCode(endpoint.pairingCode!);
+    }
+
     final verdict = _pair.verifyCode(_codeController.text);
     if (verdict != PairVerdict.ok) {
       setState(() {
@@ -415,11 +424,6 @@ class _HomePageState extends State<HomePage> {
     }
     setState(() => _status = '验证码校验通过，正在连接局域网…');
     try {
-      final endpoint = _discovered;
-      if (endpoint == null) {
-        setState(() => _status = '尚未发现局域网内的被控端设备');
-        return;
-      }
       if (endpoint.host == '0.0.0.0' || !endpoint.isValid) {
         setState(() => _status = '发现的被控端地址无效，请确认两台设备处于同一Wi-Fi');
         return;
