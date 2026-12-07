@@ -14,20 +14,20 @@ void main() {
   testWidgets('平板横屏使用侧边导航，手机竖屏保留悬浮底部导航', (tester) async {
     // 默认测试视口为 800×600 横屏，应切换为侧边导航栏。
     await tester.pumpWidget(const RemoteControlApp());
-    expect(find.text('控制设备（暂不支持）'), findsOneWidget);
+    expect(find.text('控制设备'), findsOneWidget);
     expect(find.text('开发中版本，可能有异常问题，请及时反馈'), findsNothing);
 
-    // 切换为竖屏窄窗口后，保留原有 Glass 悬浮底部导航与开发提示。
+    // 切换为竖屏窄窗口后，保留原有 Glass 悬浮底部导航。
     tester.view.physicalSize = const Size(400, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
     await tester.pumpWidget(const RemoteControlApp());
-    expect(find.text('开发中版本，可能有异常问题，请及时反馈'), findsOneWidget);
+    expect(find.text('开发中版本，可能有异常问题，请及时反馈'), findsNothing);
     expect(find.byType(MiuixGlassNavigationBar), findsOneWidget);
 
-    final portraitControlTitle = find.text('控制设备（暂不支持）');
+    final portraitControlTitle = find.text('控制设备');
     expect(
       find.ancestor(
         of: portraitControlTitle,
@@ -46,7 +46,7 @@ void main() {
     await tester.pumpWidget(const RemoteControlApp());
     expect(find.byType(MiuixNavigationRail), findsOneWidget);
 
-    final landscapeControlTitle = find.text('控制设备（暂不支持）');
+    final landscapeControlTitle = find.text('控制设备');
     expect(
       find.ancestor(
         of: landscapeControlTitle,
@@ -108,7 +108,7 @@ void main() {
         child: RemoteControlApp(),
       ),
     );
-    expect(find.text('控制设备（暂不支持）'), findsOneWidget);
+    expect(find.text('控制设备'), findsOneWidget);
 
     await tester.pumpWidget(
       const MediaQuery(
@@ -116,7 +116,7 @@ void main() {
         child: RemoteControlApp(),
       ),
     );
-    expect(find.text('控制设备（暂不支持）'), findsOneWidget);
+    expect(find.text('控制设备'), findsOneWidget);
   });
 
   testWidgets('页面文本均关闭下划线装饰', (tester) async {

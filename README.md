@@ -2,7 +2,7 @@
 
 ## 版本
 - Release：versionName `ALPHA-0.0.2.3-261203.0.1`，versionCode `23`
-- Debug：versionName `BETA-0.1.0.0-20.0.1`，versionCode `20`
+- Debug：versionName `BETA-0.1.0.0-21.0.1`，versionCode `21`
 - UI：按 `flutter_miuix` / Miuix Skill 的 HyperOS 风格组件组织；本地 Skill 指南位于 `.claude/skills/flutter-miuix/`。
 
 ## 技术栈
@@ -13,7 +13,7 @@
 
 ## 功能范围
 - 分享页在同一 Wi-Fi 下按端点 IP:端口通过 TCP Socket 直连，支持收发文本聊天消息与文件；接收文件保存到应用文档目录的 `received_share` 子目录。
-- 控制页内的主控端、被控端仅保留配对入口占位，标题标注“暂不支持”；屏幕投屏与触控远程控制延后。
+- 控制页内的主控端、被控端仅保留配对入口占位；屏幕投屏与触控远程控制延后。
 - 控制配对仍由被控端生成 6 位数字验证码，主控端输入验证码校验；端点信息随局域网 UDP 广播交换。
 - 局域网分享会话预留屏幕帧通道；触控事件通道暂不启用。
 
@@ -31,7 +31,7 @@
 - Flutter 3.50.1 stable、Dart 3.14.0、Rust 1.100.1 已在本环境安装验证；Rust Android cdylib 已随 APK 打包到 arm64-v8a 与 armeabi-v7a。
 - 0.0.1.7 起使用 release 构建；APK 使用独立 `android/app/release.jks` 签名。
 - Release 构建配置：applicationId `com.qikexing.echotone`；versionCode `23`；versionName `ALPHA-0.0.2.3-261203.0.1`；minSdk 24；targetSdk 35；ABI `arm64-v8a`、`armeabi-v7a`。
-- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `20`；versionName `BETA-0.1.0.0-20.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
+- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `21`；versionName `BETA-0.1.0.0-21.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
 - 本轮 Debug APK 将 `backend/server`、`backend/client-sdk` 与公开证书作为 Flutter assets 打包进客户端包；后端能力仍未在界面正式接线。
 
 ## 小米澎湃OS 适配（对照开放平台官方标准实现）
@@ -70,6 +70,7 @@
 - 运行时权限由 `lib/core/permission_guard.dart` 按具体业务动作申请；厂商 ROM 的特殊行为待真机核对。
 
 ## 本版已完成
+- BETA 21.0.1（versionCode 21）：高版本底部导航直接悬浮覆盖在内容层之上，不预留导航底衬；导航图标、间距与选中胶囊高亮沿用 Alpha 版玻璃导航外观；删除开发提示及控制页、登录卡片中的“暂不支持”文案；后端源码保留在私有 Debug 仓库，未回退。Android 15（API 35）以下的 Material 降级导航保持不变。公告正文沿用 Debug 上一版，仅同步头部版本号。回归校验为 18 个 Flutter 测试、7 个 Rust 测试通过，Go 服务端构建通过，静态分析保留 5 条基线 info。
 - BETA 20.0.1（versionCode 20）：继续保留原有 Glass 悬浮导航、选中胶囊、图标与文字；清除导航下方额外预留的底衬间距和页面底部重复安全区留白，Android 15（API 35）以下的 Material 降级导航保持不变。公告正文沿用 Debug 上一版，仅同步头部版本号。回归校验为 18 个 Flutter 测试、7 个 Rust 测试通过，Go 服务端构建通过，静态分析保留 5 条基线 info。
 - BETA 19.0.1（versionCode 19）：底部导航改回 Scaffold 固定导航槽，移除内容层与导航之间的 Stack 浮层占位和各面板底部预留空白；恢复原有 Glass 悬浮导航与选中胶囊，图标文字及 Android 15（API 35）以下的 Material 降级导航保持不变。回归校验为 18 个 Flutter 测试、7 个 Rust 测试通过，Go 服务端构建通过，静态分析保留 5 条基线 info。
 - BETA 18.0.1（versionCode 18）：Android 15（API 35）以下机型自动切换标准 Material 底部导航、侧边导航与纯色面板，规避旧玻璃/悬浮导航在 Android 13 等低版本机型上的显示异常；局域网发现补充 Nearby Wi-Fi 设备权限声明与运行时申请。竖屏控制页、分享页内容超出视口时正常滚动，内容不足时不响应空滑或回弹；横屏控制页、我的页标题随页面滚动，竖屏标题保持固定。回归校验为 18 个 Flutter 测试、7 个 Rust 测试通过，Go 服务端构建通过，静态分析保留 5 条基线 info。

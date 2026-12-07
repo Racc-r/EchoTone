@@ -450,110 +450,72 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final miuixTheme = MiuixTheme.of(context);
-    final colors = miuixTheme.colors;
-
     return LayoutBuilder(
       builder: (context, constraints) {
         final useRail = AdaptiveLayout.useSideNavigation(context, constraints);
         final legacyUi = PlatformCompatibility.instance.legacyUi;
-        final horizontalPadding = AdaptiveLayout.horizontalPadding(constraints);
 
-        final Widget bottomNavigation = legacyUi
-            ? NavigationBar(
-                selectedIndex: _bottomIndex,
-                onDestinationSelected: (index) =>
-                    setState(() => _bottomIndex = index),
-                destinations: [
-                  NavigationDestination(
-                    icon: EchoIcon(
-                      icon: Icons.touch_app_outlined,
-                      size: EchoUiSpec.iconSizeNav,
-                      selected: _bottomIndex == 0,
-                    ),
-                    label: '控制',
-                  ),
-                  NavigationDestination(
-                    icon: EchoIcon(
-                      icon: Icons.screen_share_outlined,
-                      size: EchoUiSpec.iconSizeNav,
-                      selected: _bottomIndex == 1,
-                    ),
-                    label: '分享',
-                  ),
-                  NavigationDestination(
-                    icon: EchoIcon(
-                      icon: Icons.person_outline,
-                      size: EchoUiSpec.iconSizeNav,
-                      selected: _bottomIndex == 2,
-                    ),
-                    label: '我的',
-                  ),
-                ],
-              )
-            : Padding(
-                padding: AdaptiveLayout.bottomBarPadding(constraints),
-                child: MiuixGlassNavigationBar(
-                  items: [
-                    MiuixGlassNavigationItem(
-                      icon: EchoIcon(
-                        icon: Icons.touch_app_outlined,
-                        size: EchoUiSpec.iconSizeNav,
-                        selected: _bottomIndex == 0,
-                        label: '控制',
-                      ),
-                      label: '控制',
-                      contentDescription: '控制',
-                    ),
-                    MiuixGlassNavigationItem(
-                      icon: EchoIcon(
-                        icon: Icons.screen_share_outlined,
-                        size: EchoUiSpec.iconSizeNav,
-                        selected: _bottomIndex == 1,
-                        label: '分享',
-                      ),
-                      label: '分享',
-                      contentDescription: '分享',
-                    ),
-                    MiuixGlassNavigationItem(
-                      icon: EchoIcon(
-                        icon: Icons.person_outline,
-                        size: EchoUiSpec.iconSizeNav,
-                        selected: _bottomIndex == 2,
-                        label: '我的',
-                      ),
-                      label: '我的',
-                      contentDescription: '我的',
-                    ),
-                  ],
-                  selectedIndex: _bottomIndex,
-                  onSelect: (index) => setState(() => _bottomIndex = index),
-                ),
-              );
+        final Widget legacyNavigation = NavigationBar(
+          selectedIndex: _bottomIndex,
+          onDestinationSelected: (index) =>
+              setState(() => _bottomIndex = index),
+          destinations: [
+            NavigationDestination(
+              icon: EchoIcon(
+                icon: Icons.touch_app_outlined,
+                size: EchoUiSpec.iconSizeNav,
+                selected: _bottomIndex == 0,
+              ),
+              label: '控制',
+            ),
+            NavigationDestination(
+              icon: EchoIcon(
+                icon: Icons.screen_share_outlined,
+                size: EchoUiSpec.iconSizeNav,
+                selected: _bottomIndex == 1,
+              ),
+              label: '分享',
+            ),
+            NavigationDestination(
+              icon: EchoIcon(
+                icon: Icons.person_outline,
+                size: EchoUiSpec.iconSizeNav,
+                selected: _bottomIndex == 2,
+              ),
+              label: '我的',
+            ),
+          ],
+        );
+
+        final Widget highNavigation = Padding(
+          padding: AdaptiveLayout.bottomBarPadding(constraints),
+          child: MiuixGlassNavigationBar(
+            items: const [
+              MiuixGlassNavigationItem(
+                icon: MiuixIcon(icon: Icons.touch_app_outlined),
+                label: '控制',
+                contentDescription: '控制',
+              ),
+              MiuixGlassNavigationItem(
+                icon: MiuixIcon(icon: Icons.screen_share_outlined),
+                label: '分享',
+                contentDescription: '分享',
+              ),
+              MiuixGlassNavigationItem(
+                icon: MiuixIcon(icon: Icons.person_outline),
+                label: '我的',
+                contentDescription: '我的',
+              ),
+            ],
+            selectedIndex: _bottomIndex,
+            onSelect: (index) => setState(() => _bottomIndex = index),
+          ),
+        );
 
         return MiuixScaffold(
           topBar: const MiuixSmallTopAppBar(title: '同频 EchoTone'),
           snackbarHost: MiuixSnackbarHost(state: _snackbarHostState),
-          bottomBar: useRail
-              ? null
-              : Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(
-                          horizontalPadding, 0, horizontalPadding, 0),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: EchoText(
-                          '开发中版本，可能有异常问题，请及时反馈',
-                          color: colors.onSurfaceVariantSummary,
-                          fontSize: EchoUiSpec.fontSizeCaption,
-                        ),
-                      ),
-                    ),
-                    bottomNavigation,
-                  ],
-                ),
+          bottomBar: useRail ? null : (legacyUi ? legacyNavigation : null),
           content: (padding) {
             Widget buildBody(BoxConstraints bodyConstraints) {
               return EchoResponsiveBody(
@@ -634,8 +596,25 @@ class _HomePageState extends State<HomePage> {
                     ],
                   );
 
-            if (!useRail) {
+            if (!useRail && legacyUi) {
               return buildBody(constraints);
+            }
+
+            if (!useRail) {
+              return Stack(
+                children: [
+                  buildBody(constraints),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: SafeArea(
+                      top: false,
+                      child: highNavigation,
+                    ),
+                  ),
+                ],
+              );
             }
 
             return Row(
@@ -705,7 +684,7 @@ class _ControlPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final landscape = AdaptiveLayout.isLandscape(context);
     const title = _PageTitle(
-      title: '控制设备（暂不支持）',
+      title: '控制设备',
       icon: Icons.touch_app_outlined,
     );
 
@@ -1715,7 +1694,7 @@ class HostTab extends StatelessWidget {
 
 class UpdateAnnouncementDialog extends StatefulWidget {
   static const String announcementBody = '''
-【更新公告】BETA-0.1.0.0-20.0.1版本现已发布，感谢大家的耐心等待，同时欢迎大家安装体验新版本内容。
+【更新公告】BETA-0.1.0.0-21.0.1版本现已发布，感谢大家的耐心等待，同时欢迎大家安装体验新版本内容。
 
 更新日志：
 • 新增 白色剪影通知小图标
@@ -1905,7 +1884,6 @@ class _ProfileTabState extends State<ProfileTab> {
   @override
   @override
   Widget build(BuildContext context) {
-    final colors = MiuixTheme.of(context).colors;
     final landscape = AdaptiveLayout.isLandscape(context);
     const title = _PageTitle(
       title: '我的',
@@ -1928,20 +1906,15 @@ class _ProfileTabState extends State<ProfileTab> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    EchoCardHeader(
+                    const EchoCardHeader(
                       icon: Icons.person_outline,
                       title: '账号登录',
-                      trailing: EchoText(
-                        '暂不支持',
-                        color: colors.onSurfaceVariantSummary,
-                        fontSize: EchoUiSpec.fontSizeCaption,
-                      ),
                     ),
                     const SizedBox(height: EchoUiSpec.spaceLg),
                     const MiuixTextField(
                       enabled: false,
                       keyboardType: TextInputType.name,
-                      label: '用户名（暂不支持）',
+                      label: '用户名',
                       leadingIcon: Padding(
                         padding: EdgeInsets.only(left: 12, right: 10),
                         child: EchoIcon(
@@ -1956,7 +1929,7 @@ class _ProfileTabState extends State<ProfileTab> {
                       enabled: false,
                       obscureText: true,
                       keyboardType: TextInputType.visiblePassword,
-                      label: '密码（暂不支持）',
+                      label: '密码',
                       leadingIcon: Padding(
                         padding: EdgeInsets.only(left: 12, right: 10),
                         child: EchoIcon(
@@ -1982,7 +1955,7 @@ class _ProfileTabState extends State<ProfileTab> {
                               disabled: true,
                             ),
                             SizedBox(width: EchoUiSpec.spaceSm),
-                            EchoText('登录（暂不支持）'),
+                            EchoText('登录'),
                           ],
                         ),
                       ),
