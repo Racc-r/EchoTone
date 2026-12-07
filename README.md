@@ -2,7 +2,7 @@
 
 ## 版本
 - Release：versionName `ALPHA-0.0.2.3-261203.0.1`，versionCode `23`
-- Debug：versionName `BETA-0.1.0.0-25.0.1`，versionCode `25`
+- Debug：versionName `BETA-0.1.0.0-26.0.1`，versionCode `26`
 - UI：按 `flutter_miuix` / Miuix Skill 的 HyperOS 风格组件组织；本地 Skill 指南位于 `.claude/skills/flutter-miuix/`。
 
 ## 技术栈
@@ -31,7 +31,7 @@
 - Flutter 3.50.1 stable、Dart 3.14.0、Rust 1.100.1 已在本环境安装验证；Rust Android cdylib 已随 APK 打包到 arm64-v8a 与 armeabi-v7a。
 - 0.0.1.7 起使用 release 构建；APK 使用独立 `android/app/release.jks` 签名。
 - Release 构建配置：applicationId `com.qikexing.echotone`；versionCode `23`；versionName `ALPHA-0.0.2.3-261203.0.1`；minSdk 24；targetSdk 37；ABI `arm64-v8a`、`armeabi-v7a`。
-- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `25`；versionName `BETA-0.1.0.0-25.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
+- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `26`；versionName `BETA-0.1.0.0-26.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
 - 本轮 Debug APK 将 `backend/server`、`backend/client-sdk` 与公开证书作为 Flutter assets 打包进客户端包；后端能力仍未在界面正式接线。
 
 ## 小米澎湃OS 适配（对照开放平台官方标准实现）
@@ -70,6 +70,7 @@
 - 运行时权限由 `lib/core/permission_guard.dart` 按具体业务动作申请；厂商 ROM 的特殊行为待真机核对。
 
 ## 本版已完成
+- BETA 26.0.1（versionCode 26）：底栏自动识别下方是否存在可滚动内容：无内容压底栏时使用更纯白实色填充；有内容接触时启用轻度玻璃，保留较小模糊半径与纯白底色。新增账号登录二级页、账号名与唯一用户 ID 展示、个人资料/好友二级页和会员档位入口；页面状态与可见组件属于前端，账号、唯一 ID、资料持久化、好友关系、会员订单状态、中继转发与文件审核服务归入后端。分享二级页新增“远程”Tab，远程仅允许好友连接与聊天；远程文件上传仅限年度会员，月度会员不可上传，局域网传输不区分会员。局域网文件审核在前端执行，远程文件审核由后端执行；违规文件显示红色感叹号并可查看拦截原因。屏幕采集调整为先启动前台服务，再获取 MediaProjection、准备编码器并挂载投影。公告内容不可滚动时确认按钮默认可用；内容较长需要滚动时才要求阅读到底部。后端提供应用版本发布信息接口，前端进入“我的”页后静默检测并弹窗提醒。回归校验为 18 个 Flutter 测试、7 个 Rust 测试通过，Go 服务端构建通过，静态分析保留 7 条基线 info。
 - BETA 25.0.1（versionCode 25）：按 MIUIX 玻璃导航规范改为条件接入背景采样：页面内容未接触底栏区域时，导航保持纯白实色填充；存在可滚动内容进入底栏区域时，才连接 backdrop 启用柔光玻璃。页面原有透明 Material 与分层背景保持不变。编译与目标 SDK 适配 Android 17（API 37），并声明本地网络访问权限；Android 15（API 35）以下的 Material 降级导航判断保持不变。公告正文沿用 Debug 上一版，仅同步头部版本号。回归校验为 18 个 Flutter 测试、7 个 Rust 测试通过，Go 服务端构建通过，静态分析保留 5 条基线 info。
 - BETA 24.0.1（versionCode 24）：恢复页面原有透明 Material 与分层背景，不再用主题背景色包裹导航背景采样子树；底栏自身保留浅色白色 / 深色兜底色并叠加柔光玻璃；保留低快照像素比、玻璃 shader 预热与 32dp 模糊半径，降低滚动闪烁。Android 15（API 35）以下的 Material 降级导航保持不变。公告正文沿用 Debug 上一版，仅同步头部版本号。回归校验为 18 个 Flutter 测试、7 个 Rust 测试通过，Go 服务端构建通过，静态分析保留 5 条基线 info。
 - BETA 23.0.1（versionCode 23）：稳定悬浮玻璃底栏的底色与背景采样：捕获树补齐不透明背景、降低快照像素比并预热玻璃 shader；底栏保留原浅色白色 / 深色兜底色，在该底色之上叠加柔光玻璃；导航材质模糊半径调至 32dp，减少滚动时背景快速移动造成的闪烁。Android 15（API 35）以下的 Material 降级导航保持不变。公告正文沿用 Debug 上一版，仅同步头部版本号。回归校验为 18 个 Flutter 测试、7 个 Rust 测试通过，Go 服务端构建通过，静态分析保留 5 条基线 info。

@@ -109,12 +109,15 @@ func (a *API) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", a.handleHealth)
 	mux.HandleFunc("GET /api/v1/server", a.handleServer)
+	mux.HandleFunc("GET /api/v1/app/release", a.handleAppRelease)
 	mux.HandleFunc("POST /api/v1/auth/register", a.handleRegister)
 	mux.HandleFunc("POST /api/v1/auth/login", a.handleLogin)
 	mux.HandleFunc("POST /api/v1/auth/logout", a.withAuth(a.handleLogout))
 	mux.HandleFunc("GET /api/v1/me", a.withAuth(a.handleMe))
 	mux.HandleFunc("POST /api/v1/me/password", a.withAuth(a.handleChangePassword))
 	mux.HandleFunc("GET /api/v1/devices", a.withAuth(a.handleListDevices))
+	mux.HandleFunc("GET /api/v1/friends", a.withAuth(a.handleListFriends))
+	mux.HandleFunc("POST /api/v1/friends", a.withAuth(a.handleAddFriend))
 	mux.HandleFunc("POST /api/v1/devices/heartbeat", a.withAuth(a.handleHeartbeat))
 	mux.HandleFunc("GET /api/v1/relay/info", a.withAuth(a.handleRelayInfo))
 	mux.HandleFunc("/relay", a.relay.HandleWS)
@@ -154,6 +157,26 @@ func (a *API) handleServer(w http.ResponseWriter, r *http.Request) {
 
 const serverVersion = "1.0.0"
 
+type appReleaseInfo struct {
+	VersionName string `json:"versionName"`
+	VersionCode int    `json:"versionCode"`
+	ReleaseURL  string `json:"releaseUrl"`
+	Notes       string `json:"notes"`
+}
+
+// latestAppRelease 保存后端记录的最新客户端版本。后续上传新版本时更新这里，
+// 前端进入“我的”页后通过 /api/v1/app/release 检测并弹窗提醒。
+var latestAppRelease = appReleaseInfo{
+	VersionName: "26.0.1",
+	VersionCode: 26,
+	ReleaseURL:  "",
+	Notes:       "当前已是最新版本。",
+}
+
+func (a *API) handleAppRelease(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, latestAppRelease)
+}
+
 type devicePayload struct {
 	DeviceID string `json:"deviceId"`
 	Model    string `json:"model"`
@@ -172,11 +195,12 @@ type userPayload struct {
 	ID        string `json:"id"`
 	Username  string `json:"username"`
 	Nickname  string `json:"nickname"`
+	Tier      string `json:"tier"`
 	CreatedAt int64  `json:"createdAt"`
 }
 
 func toUserPayload(u *User) *userPayload {
-	return &userPayload{ID: u.ID, Username: u.Username, Nickname: u.Nickname, CreatedAt: u.CreatedAt}
+	return &userPayload{ID: u.ID, Username: u.Username, Nickname: u.Nickname, Tier: u.Tier, CreatedAt: u.CreatedAt}
 }
 
 func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
@@ -353,6 +377,40 @@ func (a *API) handleListDevices(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"devices": views})
+}
+
+type friendRequest struct {
+	FriendID string `json:"friendId"`
+}
+
+func (a *API) handleListFriends(w http.ResponseWriter, r *http.Request) {
+	ac := authFrom(r)
+	friends, err := a.store.ListFriends(ac.User.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "读取好友列表失败")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"friends": friends})
+}
+
+func (a *API) handleAddFriend(w http.ResponseWriter, r *http.Request) {
+	ac := authFrom(r)
+	var req friendRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "请求格式不正确")
+		return
+	}
+	friendID := strings.TrimSpace(req.FriendID)
+	if friendID == "" {
+		writeError(w, http.StatusBadRequest, "好友 ID 不能为空")
+		return
+	}
+	if err := a.store.AddFriend(ac.User.ID, friendID); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	friends, _ := a.store.ListFriends(ac.User.ID)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "friends": friends})
 }
 
 type heartbeatRequest struct {

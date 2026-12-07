@@ -46,6 +46,8 @@ class MainActivity : FlutterActivity() {
     private var screenMediaChannel: MethodChannel? = null
     private var decoderTextureEntry: TextureRegistry.SurfaceTextureEntry? = null
     private var pendingProjection: MediaProjection? = null
+    private var projectionResultCode = 0
+    private var projectionData: Intent? = null
     private var pendingProjectionResult: MethodChannel.Result? = null
 
     private val projectionManager: MediaProjectionManager by lazy {
@@ -190,8 +192,22 @@ class MainActivity : FlutterActivity() {
                         val fps = call.argument<Int>("fps") ?: 30
                         val bitrate = call.argument<Int>("bitrate") ?: 4_000_000
                         startProjectionService()
+                        val resultCode = projectionResultCode
+                        val data = projectionData
+                        val projection = pendingProjection ?: run {
+                            if (resultCode != RESULT_OK || data == null) {
+                                null
+                            } else {
+                                projectionManager.getMediaProjection(resultCode, data)
+                            }
+                        }
+                        pendingProjection = projection
+                        if (projection == null) {
+                            result.error("SCREEN_CAPTURE_DENIED", "屏幕采集授权无效", null)
+                            return@setMethodCallHandler
+                        }
                         screenMediaCodec.prepareEncoder(width, height, fps, bitrate)
-                        pendingProjection?.let { screenMediaCodec.attachProjection(it) }
+                        screenMediaCodec.attachProjection(projection)
                         result.success(true)
                     } catch (error: Exception) {
                         result.error("SCREEN_CAPTURE_FAILED", error.message, null)
@@ -246,13 +262,10 @@ class MainActivity : FlutterActivity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != PROJECTION_REQUEST_CODE) return
 
-        val projection = if (resultCode == RESULT_OK && data != null) {
-            projectionManager.getMediaProjection(resultCode, data)
-        } else {
-            null
-        }
-        pendingProjection = projection
-        pendingProjectionResult?.success(projection != null)
+        projectionResultCode = resultCode
+        projectionData = data
+        pendingProjection = null
+        pendingProjectionResult?.success(resultCode == RESULT_OK && data != null)
         pendingProjectionResult = null
     }
 

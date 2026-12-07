@@ -14,18 +14,21 @@ class AccountUser {
     required this.id,
     required this.username,
     required this.nickname,
+    required this.tier,
     required this.createdAt,
   });
 
   final String id;
   final String username;
   final String nickname;
+  final String tier;
   final int createdAt;
 
   factory AccountUser.fromMap(Map<String, dynamic> map) => AccountUser(
         id: map['id'] as String? ?? '',
         username: map['username'] as String? ?? '',
         nickname: map['nickname'] as String? ?? '',
+        tier: map['tier'] as String? ?? 'none',
         createdAt: (map['createdAt'] as num? ?? 0).toInt(),
       );
 
@@ -33,6 +36,7 @@ class AccountUser {
         'id': id,
         'username': username,
         'nickname': nickname,
+        'tier': tier,
         'createdAt': createdAt,
       };
 }
@@ -111,7 +115,8 @@ class AccountController extends ChangeNotifier {
     try {
       final file = await _statePath();
       if (await file.exists()) {
-        final map = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+        final map =
+            jsonDecode(await file.readAsString()) as Map<String, dynamic>;
         token = map['token'] as String?;
         final rawUser = map['user'];
         if (rawUser is Map<String, dynamic>) {
@@ -223,7 +228,8 @@ class AccountController extends ChangeNotifier {
     final current = token;
     if (current == null) return;
     try {
-      final result = await ApiClient.instance.get('/api/v1/devices', token: current);
+      final result =
+          await ApiClient.instance.get('/api/v1/devices', token: current);
       final raw = result['devices'];
       if (raw is List) {
         devices = raw

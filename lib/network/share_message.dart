@@ -9,6 +9,8 @@ class ShareMessage {
   final int? fileSize;
   final String? localPath;
   final double progress;
+  final bool blocked;
+  final String? violationReason;
 
   ShareMessage({
     required this.id,
@@ -20,6 +22,8 @@ class ShareMessage {
     this.fileSize,
     this.localPath,
     this.progress = 1,
+    this.blocked = false,
+    this.violationReason,
   });
 
   bool get isFile => type == 'file';
@@ -27,6 +31,8 @@ class ShareMessage {
   ShareMessage copyWith({
     String? localPath,
     double? progress,
+    bool? blocked,
+    String? violationReason,
   }) {
     return ShareMessage(
       id: id,
@@ -36,8 +42,10 @@ class ShareMessage {
       text: text,
       fileName: fileName,
       fileSize: fileSize,
-      localPath: localPath ?? this.localPath,
+      localPath: localPath,
       progress: progress ?? this.progress,
+      blocked: blocked ?? this.blocked,
+      violationReason: violationReason ?? this.violationReason,
     );
   }
 }

@@ -605,59 +605,100 @@ class _FileContent extends StatelessWidget {
       if (transferring) '传输中 $percent%',
     ];
 
-    return Row(
-      mainAxisSize: MainAxisSize.min,
+    return Stack(
+      clipBehavior: Clip.none,
       children: [
-        Container(
-          width: EchoUiSpec.leadingBoxSize * 0.84,
-          height: EchoUiSpec.leadingBoxSize * 0.84,
-          decoration: BoxDecoration(
-            color: foreground.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(EchoUiSpec.chipCornerRadius),
-          ),
-          child: MiuixIcon(
-            icon: Icons.insert_drive_file_outlined,
-            tint: foreground,
-            size: EchoUiSpec.iconSizeButton,
-          ),
-        ),
-        const SizedBox(width: EchoUiSpec.spaceMd),
-        Flexible(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              EchoText(
-                message.fileName ?? '文件',
-                color: foreground,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                fontSize: EchoUiSpec.fontSizeBody,
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: EchoUiSpec.leadingBoxSize * 0.84,
+              height: EchoUiSpec.leadingBoxSize * 0.84,
+              decoration: BoxDecoration(
+                color: foreground.withValues(alpha: 0.12),
+                borderRadius:
+                    BorderRadius.circular(EchoUiSpec.chipCornerRadius),
               ),
-              if (metaParts.isNotEmpty) ...[
-                const SizedBox(height: EchoUiSpec.spaceXs),
-                EchoText(
-                  metaParts.join(' · '),
-                  color: metaForeground,
-                  fontSize: EchoUiSpec.fontSizeCaption,
-                ),
-              ],
-              if (transferring) ...[
-                const SizedBox(height: EchoUiSpec.spaceSm),
-                ClipRRect(
-                  borderRadius:
-                      BorderRadius.circular(EchoUiSpec.badgeCornerRadius),
-                  child: LinearProgressIndicator(
-                    value: message.progress.clamp(0, 1),
-                    minHeight: EchoUiSpec.progressBarMinHeight,
+              child: MiuixIcon(
+                icon: Icons.insert_drive_file_outlined,
+                tint: foreground,
+                size: EchoUiSpec.iconSizeButton,
+              ),
+            ),
+            const SizedBox(width: EchoUiSpec.spaceMd),
+            Flexible(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  EchoText(
+                    message.fileName ?? '文件',
                     color: foreground,
-                    backgroundColor: foreground.withValues(alpha: 0.2),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    fontSize: EchoUiSpec.fontSizeBody,
                   ),
-                ),
-              ],
-            ],
-          ),
+                  if (metaParts.isNotEmpty) ...[
+                    const SizedBox(height: EchoUiSpec.spaceXs),
+                    EchoText(
+                      metaParts.join(' · '),
+                      color: metaForeground,
+                      fontSize: EchoUiSpec.fontSizeCaption,
+                    ),
+                  ],
+                  if (transferring) ...[
+                    const SizedBox(height: EchoUiSpec.spaceSm),
+                    ClipRRect(
+                      borderRadius:
+                          BorderRadius.circular(EchoUiSpec.badgeCornerRadius),
+                      child: LinearProgressIndicator(
+                        value: message.progress.clamp(0, 1),
+                        minHeight: EchoUiSpec.progressBarMinHeight,
+                        color: foreground,
+                        backgroundColor: foreground.withValues(alpha: 0.2),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
         ),
+        if (message.blocked)
+          Positioned(
+            left: -4,
+            top: -4,
+            child: GestureDetector(
+              onTap: () => showDialog<void>(
+                context: context,
+                builder: (context) => AlertDialog(
+                  title: const EchoText('文件违规'),
+                  content: EchoText(
+                    message.violationReason ?? '该文件违规，无法发送。',
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.of(context).maybePop(),
+                      child: const EchoText('知道了'),
+                    ),
+                  ],
+                ),
+              ),
+              child: Container(
+                width: 20,
+                height: 20,
+                decoration: const BoxDecoration(
+                  color: Color(0xFFD93025),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.error_outline,
+                  color: Colors.white,
+                  size: 14,
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }

@@ -8,8 +8,10 @@ import 'package:flutter_miuix/miuix.dart';
 import 'core/adaptive_layout.dart';
 import 'core/announcement_store.dart';
 import 'core/bug_report.dart';
+import 'core/content_audit.dart';
 import 'core/notification_controller.dart';
 import 'core/permission_guard.dart';
+import 'core/update_checker.dart';
 import 'core/platform_compatibility.dart';
 import 'pair/pair_controller.dart';
 import 'network/connection_session.dart';
@@ -18,8 +20,10 @@ import 'network/lan_endpoint.dart';
 import 'network/ble_pairing.dart';
 import 'network/share_session.dart';
 import 'remote/screen_media_controller.dart';
+import 'ui/account_profile.dart';
 import 'ui/echo_layout.dart';
 import 'ui/echo_ui.dart';
+import 'ui/remote_share_panel.dart';
 
 void main() {
   final report = BugReportController.instance;
@@ -210,6 +214,7 @@ class _HomePageState extends State<HomePage> {
   int _bottomIndex = 0;
   int _roleIndex = 0;
   bool _glassBackdropActive = false;
+  final GlobalKey _bodyKey = GlobalKey();
 
   @override
   void initState() {
@@ -239,6 +244,8 @@ class _HomePageState extends State<HomePage> {
       setState(() => _bottomIndex = 1);
     }));
     unawaited(_checkInitialPermissions());
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => _evaluateGlassBackdrop());
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       final shouldShow = await AnnouncementStore.shouldShow();
@@ -453,10 +460,39 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _updateGlassBackdrop(ScrollNotification notification) {
-    final active = notification.metrics.maxScrollExtent > 0;
+    final metrics = notification.metrics;
+    final active = metrics.maxScrollExtent > 0;
     if (active != _glassBackdropActive) {
       setState(() => _glassBackdropActive = active);
     }
+  }
+
+  void _evaluateGlassBackdrop() {
+    if (!mounted) return;
+    var active = false;
+    void visit(Element element) {
+      if (element.widget is Scrollable) {
+        final state = (element as StatefulElement).state;
+        if (state is ScrollableState) {
+          final metrics = state.position;
+          if (metrics.maxScrollExtent > 0) {
+            active = true;
+          }
+        }
+      }
+      element.visitChildren(visit);
+    }
+
+    _bodyKey.currentContext?.visitChildElements(visit);
+    if (active != _glassBackdropActive) {
+      setState(() => _glassBackdropActive = active);
+    }
+  }
+
+  void _selectTab(int index) {
+    setState(() => _bottomIndex = index);
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => _evaluateGlassBackdrop());
   }
 
   @override
@@ -467,15 +503,15 @@ class _HomePageState extends State<HomePage> {
         final legacyUi = PlatformCompatibility.instance.legacyUi;
         final navTheme = MiuixTheme.of(context);
         final navDark = navTheme.colors.background.computeLuminance() < .5;
-        final navFill = navDark ? const Color(0xFF2C2C2C) : Colors.white;
+        final navFill =
+            navDark ? const Color(0xFF2C2C2C) : const Color(0xFFFFFFFF);
         final navMaterial = MiuixGlassMaterials.puredThinGlass(
           navDark,
-        ).copyWith(blurRadius: 32);
+        ).copyWith(blurRadius: 12);
 
         final Widget legacyNavigation = NavigationBar(
           selectedIndex: _bottomIndex,
-          onDestinationSelected: (index) =>
-              setState(() => _bottomIndex = index),
+          onDestinationSelected: _selectTab,
           destinations: [
             NavigationDestination(
               icon: EchoIcon(
@@ -549,7 +585,7 @@ class _HomePageState extends State<HomePage> {
                   ),
                 ],
                 selectedIndex: _bottomIndex,
-                onSelect: (index) => setState(() => _bottomIndex = index),
+                onSelect: _selectTab,
               ),
             ),
           ),
@@ -573,6 +609,7 @@ class _HomePageState extends State<HomePage> {
                       return false;
                     },
                     child: IndexedStack(
+                      key: _bodyKey,
                       index: _bottomIndex,
                       children: [
                         _ControlPanel(
@@ -609,8 +646,7 @@ class _HomePageState extends State<HomePage> {
             final Widget railNavigation = legacyUi
                 ? NavigationRail(
                     selectedIndex: _bottomIndex,
-                    onDestinationSelected: (index) =>
-                        setState(() => _bottomIndex = index),
+                    onDestinationSelected: _selectTab,
                     destinations: const [
                       NavigationRailDestination(
                         icon: Icon(Icons.touch_app_outlined),
@@ -630,19 +666,19 @@ class _HomePageState extends State<HomePage> {
                     children: [
                       MiuixNavigationRailItem(
                         selected: _bottomIndex == 0,
-                        onPressed: () => setState(() => _bottomIndex = 0),
+                        onPressed: () => _selectTab(0),
                         icon: const SizedBox.shrink(),
                         label: '控制',
                       ),
                       MiuixNavigationRailItem(
                         selected: _bottomIndex == 1,
-                        onPressed: () => setState(() => _bottomIndex = 1),
+                        onPressed: () => _selectTab(1),
                         icon: const SizedBox.shrink(),
                         label: '分享',
                       ),
                       MiuixNavigationRailItem(
                         selected: _bottomIndex == 2,
-                        onPressed: () => setState(() => _bottomIndex = 2),
+                        onPressed: () => _selectTab(2),
                         icon: const SizedBox.shrink(),
                         label: '我的',
                       ),
@@ -1332,7 +1368,20 @@ class _MessagePanelState extends State<_MessagePanel> {
     final file = await FilePicker.pickFile();
     final path = file?.path;
     if (path == null) return;
-    await widget.session.sendFile(File(path));
+    final localFile = File(path);
+    final length = await localFile.length();
+    final name = localFile.uri.pathSegments.last;
+    final reason = LocalFileAudit.violationReason(name, length);
+    if (reason != null) {
+      widget.session.rejectFile(name, length, reason);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(reason)),
+        );
+      }
+      return;
+    }
+    await widget.session.sendFile(localFile);
   }
 
   @override
@@ -1492,7 +1541,7 @@ class _ShareWorkspacePageState extends State<_ShareWorkspacePage> {
             scaffoldPadding: padding,
             constraints: constraints,
             child: EchoTabSection(
-              tabs: const ['设备', '消息'],
+              tabs: const ['设备', '消息', '远程'],
               selectedIndex: _sectionIndex,
               onSelected: (index) => setState(() => _sectionIndex = index),
               child: IndexedStack(
@@ -1500,6 +1549,7 @@ class _ShareWorkspacePageState extends State<_ShareWorkspacePage> {
                 children: [
                   _PeerPanel(session: widget.session),
                   _MessagePanel(session: widget.session),
+                  const RemoteSharePanel(),
                 ],
               ),
             ),
@@ -1759,7 +1809,7 @@ class HostTab extends StatelessWidget {
 
 class UpdateAnnouncementDialog extends StatefulWidget {
   static const String announcementBody = '''
-【更新公告】BETA-0.1.0.0-25.0.1版本现已发布，感谢大家的耐心等待，同时欢迎大家安装体验新版本内容。
+【更新公告】BETA-0.1.0.0-26.0.1版本现已发布，感谢大家的耐心等待，同时欢迎大家安装体验新版本内容。
 
 更新日志：
 • 新增 白色剪影通知小图标
@@ -1784,6 +1834,7 @@ class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
   final ScrollController _scrollController = ScrollController();
   Timer? _readTimer;
   bool _reachedBottom = false;
+  bool _contentScrollable = true;
   int _remainingSeconds = _readDuration.inSeconds;
 
   @override
@@ -1799,6 +1850,7 @@ class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
         if (remaining == 0) _readTimer?.cancel();
       });
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _evaluateScrollable());
   }
 
   @override
@@ -1809,7 +1861,20 @@ class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
     super.dispose();
   }
 
+  void _evaluateScrollable() {
+    if (!_scrollController.hasClients) return;
+    final scrollable = _scrollController.position.maxScrollExtent > 0;
+    if (!scrollable) {
+      _reachedBottom = true;
+      _readTimer?.cancel();
+    }
+    if (scrollable != _contentScrollable && mounted) {
+      setState(() => _contentScrollable = scrollable);
+    }
+  }
+
   void _onScroll() {
+    _evaluateScrollable();
     if (!_scrollController.hasClients) return;
     final position = _scrollController.position;
     if (position.pixels >= position.maxScrollExtent - 24) {
@@ -1817,8 +1882,10 @@ class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
     }
   }
 
-  bool get _canConfirm =>
-      widget.enforceReading ? _reachedBottom && _remainingSeconds == 0 : true;
+  bool get _canConfirm {
+    if (!widget.enforceReading || !_contentScrollable) return true;
+    return _reachedBottom && _remainingSeconds == 0;
+  }
 
   Future<void> _confirm() async {
     if (!_canConfirm) return;
@@ -1831,7 +1898,7 @@ class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
     final colors = MiuixTheme.of(context).colors;
     final size = MediaQuery.sizeOf(context);
     return PopScope(
-      canPop: !widget.enforceReading,
+      canPop: !widget.enforceReading || !_contentScrollable,
       child: Dialog(
         insetPadding: const EdgeInsets.symmetric(
           horizontal: EchoUiSpec.spaceXl,
@@ -1884,7 +1951,9 @@ class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
                 const SizedBox(height: EchoUiSpec.spaceLg),
                 Builder(
                   builder: (context) {
-                    final buttonLabel = !widget.enforceReading
+                    final canSkip =
+                        !widget.enforceReading || !_contentScrollable;
+                    final buttonLabel = canSkip
                         ? '我知道了'
                         : _remainingSeconds > 0
                             ? '请阅读 $_remainingSeconds 秒'
@@ -1937,11 +2006,70 @@ class ProfileTab extends StatefulWidget {
 
 class _ProfileTabState extends State<ProfileTab> {
   final ScrollController _scrollController = ScrollController();
+  EchoAccountProfile? _profile;
+  bool _loading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_checkForUpdate());
+  }
+
+  Future<void> _checkForUpdate() async {
+    final release = await UpdateChecker.check();
+    if (!mounted || release == null) return;
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const EchoText('发现新版本'),
+        content: EchoText(
+          '新版本 ${release.versionName}\n${release.notes}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).maybePop(),
+            child: const EchoText('知道了'),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   void dispose() {
     _scrollController.dispose();
     super.dispose();
+  }
+
+  Future<void> _openLogin() async {
+    final result = await Navigator.of(context).push<EchoAccountProfile>(
+      MaterialPageRoute<EchoAccountProfile>(
+        builder: (context) => const AccountLoginPage(),
+      ),
+    );
+    if (result == null || !mounted) return;
+    setState(() => _loading = true);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    if (!mounted) return;
+    setState(() {
+      _profile = result;
+      _loading = false;
+    });
+  }
+
+  Future<void> _openProfileDetail() async {
+    final current = _profile;
+    if (current == null) return;
+    final result = await Navigator.of(context).push<EchoAccountProfile>(
+      MaterialPageRoute<EchoAccountProfile>(
+        builder: (context) => ProfileDetailPage(profile: current),
+      ),
+    );
+    if (result != null && mounted) {
+      setState(() => _profile = result);
+    }
   }
 
   @override
@@ -1952,6 +2080,7 @@ class _ProfileTabState extends State<ProfileTab> {
       context,
       viewConstraints,
     );
+    final colors = MiuixTheme.of(context).colors;
     const title = _PageTitle(
       title: '我的',
       icon: Icons.person_outline,
@@ -1970,66 +2099,91 @@ class _ProfileTabState extends State<ProfileTab> {
               if (landscape) title,
               const SizedBox(height: EchoUiSpec.spaceLg),
               EchoCard(
+                onPressed: _profile == null ? _openLogin : _openProfileDetail,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const EchoCardHeader(
-                      icon: Icons.person_outline,
-                      title: '账号登录',
-                    ),
-                    const SizedBox(height: EchoUiSpec.spaceLg),
-                    const MiuixTextField(
-                      enabled: false,
-                      keyboardType: TextInputType.name,
-                      label: '用户名',
-                      leadingIcon: Padding(
-                        padding: EdgeInsets.only(left: 12, right: 10),
-                        child: EchoIcon(
-                          icon: Icons.account_circle_outlined,
-                          disabled: true,
-                        ),
-                      ),
-                      singleLine: true,
-                    ),
-                    const SizedBox(height: EchoUiSpec.spaceLg),
-                    const MiuixTextField(
-                      enabled: false,
-                      obscureText: true,
-                      keyboardType: TextInputType.visiblePassword,
-                      label: '密码',
-                      leadingIcon: Padding(
-                        padding: EdgeInsets.only(left: 12, right: 10),
-                        child: EchoIcon(
-                          icon: Icons.lock_outline,
-                          disabled: true,
-                        ),
-                      ),
-                      singleLine: true,
-                    ),
-                    const SizedBox(height: EchoUiSpec.spaceLg),
-                    SizedBox(
-                      width: double.infinity,
-                      child: EchoButton(
-                        onPressed: null,
-                        colors:
-                            MiuixButtonDefaults.buttonColorsPrimary(context),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            EchoIcon(
-                              icon: Icons.login_outlined,
-                              size: EchoUiSpec.iconSizeButton,
-                              disabled: true,
+                    if (_loading)
+                      const Padding(
+                        padding:
+                            EdgeInsets.symmetric(vertical: EchoUiSpec.spaceLg),
+                        child: Center(
+                            child: CircularProgressIndicator(strokeWidth: 2)),
+                      )
+                    else if (_profile case final profile?) ...[
+                      Row(
+                        children: [
+                          Container(
+                            width: EchoUiSpec.leadingBoxSize,
+                            height: EchoUiSpec.leadingBoxSize,
+                            decoration: BoxDecoration(
+                              color: colors.primary.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(
+                                  EchoUiSpec.chipCornerRadius),
                             ),
-                            SizedBox(width: EchoUiSpec.spaceSm),
-                            EchoText('登录'),
-                          ],
+                            child: const EchoIcon(
+                              icon: Icons.person_outline,
+                              size: EchoUiSpec.iconSizeCard,
+                              selected: true,
+                            ),
+                          ),
+                          const SizedBox(width: EchoUiSpec.spaceMd),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                EchoText(
+                                  profile.displayName,
+                                  fontSize: EchoUiSpec.fontSizeBody,
+                                  fontWeight: EchoUiSpec.fontWeightTitle,
+                                ),
+                                const SizedBox(height: EchoUiSpec.spaceXs),
+                                EchoText(
+                                  profile.userId,
+                                  color: colors.onSurfaceVariantSummary,
+                                  fontSize: EchoUiSpec.fontSizeCaption,
+                                ),
+                              ],
+                            ),
+                          ),
+                          const EchoIcon(
+                            icon: Icons.chevron_right_outlined,
+                            size: EchoUiSpec.iconSizeSmall,
+                          ),
+                        ],
+                      ),
+                    ] else ...[
+                      const EchoCardHeader(
+                        icon: Icons.person_outline,
+                        title: '账号登录',
+                        subtitle: '点击登录后展示账号名与唯一用户 ID。',
+                      ),
+                      const SizedBox(height: EchoUiSpec.spaceLg),
+                      SizedBox(
+                        width: double.infinity,
+                        child: EchoButton(
+                          onPressed: _openLogin,
+                          colors:
+                              MiuixButtonDefaults.buttonColorsPrimary(context),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              EchoIcon(
+                                icon: Icons.login_outlined,
+                                size: EchoUiSpec.iconSizeButton,
+                              ),
+                              SizedBox(width: EchoUiSpec.spaceSm),
+                              EchoText('登录账号'),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),
+              const SizedBox(height: EchoUiSpec.cardGap),
+              EchoMemberPanel(tier: _profile?.tier ?? MembershipTier.none),
               const SizedBox(height: EchoUiSpec.cardGap),
               EchoCard(
                 child: Column(

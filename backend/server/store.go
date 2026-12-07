@@ -24,6 +24,7 @@ var (
 	bucketUsernames = []byte("usernames")
 	bucketDevices   = []byte("devices")
 	bucketSessions  = []byte("sessions")
+	bucketFriends   = []byte("friends")
 )
 
 var errNotFound = errors.New("not found")
@@ -33,6 +34,7 @@ type User struct {
 	Username     string `json:"username"`
 	Nickname     string `json:"nickname"`
 	PasswordHash string `json:"passwordHash"`
+	Tier         string `json:"tier"`
 	CreatedAt    int64  `json:"createdAt"`
 	Disabled     bool   `json:"disabled"`
 }
@@ -65,7 +67,7 @@ func OpenStore(path string) (*Store, error) {
 		return nil, err
 	}
 	err = db.Update(func(tx *bolt.Tx) error {
-		for _, name := range [][]byte{bucketUsers, bucketUsernames, bucketDevices, bucketSessions} {
+		for _, name := range [][]byte{bucketUsers, bucketUsernames, bucketDevices, bucketSessions, bucketFriends} {
 			if _, err := tx.CreateBucketIfNotExists(name); err != nil {
 				return err
 			}
@@ -208,6 +210,7 @@ func (s *Store) CreateUser(username, password, nickname string) (*User, error) {
 		Username:     username,
 		Nickname:     nickname,
 		PasswordHash: hashPassword(password),
+		Tier:         "none",
 		CreatedAt:    time.Now().Unix(),
 	}
 	err := s.db.Update(func(tx *bolt.Tx) error {
@@ -285,6 +288,70 @@ func (s *Store) UpdatePassword(userID, oldPassword, newPassword string) error {
 		updated, _ := json.Marshal(u)
 		return b.Put([]byte(userID), updated)
 	})
+}
+
+func (s *Store) SetUserTier(userID, tier string) error {
+	switch tier {
+	case "none", "monthly", "annual":
+	default:
+		return errors.New("会员档位不合法")
+	}
+	return s.db.Update(func(tx *bolt.Tx) error {
+		b := tx.Bucket(bucketUsers)
+		raw := b.Get([]byte(userID))
+		if raw == nil {
+			return errNotFound
+		}
+		u := new(User)
+		if err := json.Unmarshal(raw, u); err != nil {
+			return err
+		}
+		u.Tier = tier
+		updated, _ := json.Marshal(u)
+		return b.Put([]byte(userID), updated)
+	})
+}
+
+func (s *Store) AddFriend(userID, friendID string) error {
+	if userID == "" || friendID == "" || userID == friendID {
+		return errors.New("好友标识不合法")
+	}
+	return s.db.Update(func(tx *bolt.Tx) error {
+		b := tx.Bucket(bucketFriends)
+		friends, err := readFriendList(b.Get([]byte(userID)))
+		if err != nil {
+			return err
+		}
+		for _, existing := range friends {
+			if existing == friendID {
+				return nil
+			}
+		}
+		friends = append(friends, friendID)
+		raw, _ := json.Marshal(friends)
+		return b.Put([]byte(userID), raw)
+	})
+}
+
+func (s *Store) ListFriends(userID string) ([]string, error) {
+	var friends []string
+	err := s.db.View(func(tx *bolt.Tx) error {
+		var err error
+		friends, err = readFriendList(tx.Bucket(bucketFriends).Get([]byte(userID)))
+		return err
+	})
+	return friends, err
+}
+
+func readFriendList(raw []byte) ([]string, error) {
+	if len(raw) == 0 {
+		return []string{}, nil
+	}
+	var friends []string
+	if err := json.Unmarshal(raw, &friends); err != nil {
+		return nil, err
+	}
+	return friends, nil
 }
 
 // ---------- 会话 ----------

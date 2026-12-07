@@ -323,6 +323,23 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// 记录被本地审核拦截的文件消息；远程审核由后端服务执行。
+  void rejectFile(String name, int size, String reason) {
+    final message = ShareMessage(
+      id: _nextId(),
+      mine: true,
+      time: DateTime.now(),
+      type: 'file',
+      fileName: name,
+      fileSize: size,
+      blocked: true,
+      violationReason: reason,
+      progress: 1,
+    );
+    _appendMessage(message);
+    notifyListeners();
+  }
+
   /// 发送一屏编码码流。分片头使用 JSON，分片载荷沿用文件帧的原始二进制格式。
   Future<void> sendScreenFrame(ScreenFrame frame) async {
     if (!isConnected || !_authenticated) return;
