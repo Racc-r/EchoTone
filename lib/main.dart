@@ -476,11 +476,11 @@ class _HomePageState extends State<HomePage> {
         final navFill =
             navDark ? const Color(0xFF2C2C2C) : const Color(0xFFFFFFFF);
         final navMaterial = navDark
-            ? MiuixGlassMaterials.puredThinGlassDark.copyWith(blurRadius: 15)
+            ? MiuixGlassMaterials.puredThinGlassDark.copyWith(blurRadius: 20)
             : const MiuixGlassMaterial(
-                blurRadius: 15,
+                blurRadius: 20,
                 first: MiuixGlassColorLayer(
-                  Color(0xE6FFFFFF),
+                  Color(0xFFFFFFFF),
                   MiuixGlassColorBlendMode.srcOver,
                 ),
                 second: MiuixGlassColorLayer(
@@ -1793,7 +1793,7 @@ class HostTab extends StatelessWidget {
 
 class UpdateAnnouncementDialog extends StatefulWidget {
   static const String announcementBody = '''
-【更新公告】BETA-0.1.0.0-30.0.1版本现已发布，感谢大家的耐心等待，同时欢迎大家安装体验新版本内容。
+【更新公告】BETA-0.1.0.0-31.0.1版本现已发布，感谢大家的耐心等待，同时欢迎大家安装体验新版本内容。
 
 更新日志：
 • 新增 白色剪影通知小图标

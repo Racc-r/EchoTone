@@ -2,7 +2,7 @@
 
 ## 版本
 - Release：versionName `ALPHA-0.0.2.3-261203.0.1`，versionCode `23`
-- Debug：versionName `BETA-0.1.0.0-30.0.1`，versionCode `30`
+- Debug：versionName `BETA-0.1.0.0-31.0.1`，versionCode `31`
 - UI：按 `flutter_miuix` / Miuix Skill 的 HyperOS 风格组件组织；本地 Skill 指南位于 `.claude/skills/flutter-miuix/`。
 
 ## 技术栈
@@ -31,7 +31,7 @@
 - Flutter 3.50.1 stable、Dart 3.14.0、Rust 1.100.1 已在本环境安装验证；Rust Android cdylib 已随 APK 打包到 arm64-v8a 与 armeabi-v7a。
 - 0.0.1.7 起使用 release 构建；APK 使用独立 `android/app/release.jks` 签名。
 - Release 构建配置：applicationId `com.qikexing.echotone`；versionCode `23`；versionName `ALPHA-0.0.2.3-261203.0.1`；minSdk 24；targetSdk 37；ABI `arm64-v8a`、`armeabi-v7a`。
-- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `30`；versionName `BETA-0.1.0.0-30.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
+- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `31`；versionName `BETA-0.1.0.0-31.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
 - 前端源码留在 `main`，后端源码分别留在三个后端分支；打包时合并 `main` 与三个后端分支，再将后端服务端、客户端接入层与公开证书作为 Flutter assets 打包进客户端包；后端能力仍未在界面正式接线。
 
 ## 小米澎湃OS 适配（对照开放平台官方标准实现）
@@ -70,6 +70,7 @@
 - 运行时权限由 `lib/core/permission_guard.dart` 按具体业务动作申请；厂商 ROM 的特殊行为待真机核对。
 
 ## 本版已完成
+- BETA 31.0.1（versionCode 31）：浅色底栏基底改为不透明白色，模糊半径调整为 20dp，深色模式沿用默认深色玻璃材质。回归校验为 18 个 Flutter 测试、7 个 Rust 测试通过，Go 服务端构建通过，静态分析保留 7 条基线 info。
 - BETA 30.0.1（versionCode 30）：前端 `main` 不再保留后端源码，后端服务端、客户端接入层与证书分别归属三个后端分支，打包时再合并四个分支；浅色底栏以亮白色为基底，保留 15dp 轻度玻璃模糊，深色模式沿用默认深色玻璃材质。回归校验为 18 个 Flutter 测试、7 个 Rust 测试通过，Go 服务端构建通过，静态分析保留 7 条基线 info。
 - BETA 29.0.1（versionCode 29）：浅色底栏改为高透明白色奶白底色，保留轻微透明玻璃质感；模糊半径调整为 15dp，深色模式沿用默认深色玻璃材质。回归校验为 18 个 Flutter 测试、7 个 Rust 测试通过，Go 服务端构建通过，静态分析保留 7 条基线 info。
 - BETA 28.0.1（versionCode 28）：底栏沿用 MIUIX 默认浅色玻璃配色，去掉遮挡背景的不透明白色填充，模糊半径独立调整为 28dp；会员档位标签紧邻会员标题排列，账号与会员共用的进入箭头加宽；分享页首个 Tab 由“设备”改为“局域网”。回归校验为 18 个 Flutter 测试、7 个 Rust 测试通过，Go 服务端构建通过，静态分析保留 7 条基线 info。
