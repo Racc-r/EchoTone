@@ -474,14 +474,14 @@ class _HomePageState extends State<HomePage> {
         final navTheme = MiuixTheme.of(context);
         final navDark = navTheme.colors.background.computeLuminance() < .5;
         final navFill =
-            navDark ? const Color(0xFF2C2C2C) : const Color(0xFFFFF7EA);
+            navDark ? const Color(0xFF2C2C2C) : const Color(0xFFFFFFFF);
         final navMaterial = navDark
             ? MiuixGlassMaterials.puredThinGlass(navDark)
                 .copyWith(blurRadius: 8)
             : MiuixGlassMaterial(
                 blurRadius: 8,
                 first: MiuixGlassColorLayer(
-                  navFill.withValues(alpha: 0.95),
+                  navFill.withValues(alpha: 1.0),
                   MiuixGlassColorBlendMode.srcOver,
                 ),
                 second: const MiuixGlassColorLayer(
@@ -2053,6 +2053,14 @@ class _ProfileTabState extends State<ProfileTab> {
     }
   }
 
+  void _openFriends() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (context) => const FriendsPage(),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final landscape = AdaptiveLayout.isLandscape(context);
@@ -2160,10 +2168,22 @@ class _ProfileTabState extends State<ProfileTab> {
                         ),
                       ),
                     ],
+                    EchoMemberPanel(
+                        tier: _profile?.tier ?? MembershipTier.none),
                   ],
                 ),
               ),
-              EchoMemberPanel(tier: _profile?.tier ?? MembershipTier.none),
+              EchoCard(
+                onPressed: _openFriends,
+                child: const EchoCardHeader(
+                  icon: Icons.group_outlined,
+                  title: '好友',
+                  trailing: EchoIcon(
+                    icon: Icons.chevron_right_outlined,
+                    size: EchoUiSpec.iconSizeSmall,
+                  ),
+                ),
+              ),
               const SizedBox(height: EchoUiSpec.cardGap),
               EchoCard(
                 child: Column(

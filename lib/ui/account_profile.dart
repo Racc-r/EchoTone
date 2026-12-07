@@ -196,9 +196,14 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
 
 /// 个人资料 / 好友二级页，复用首页共享骨架与 Echo 卡片组件。
 class ProfileDetailPage extends StatefulWidget {
-  const ProfileDetailPage({super.key, required this.profile});
+  const ProfileDetailPage({
+    super.key,
+    required this.profile,
+    this.initialSection = 0,
+  });
 
   final EchoAccountProfile profile;
+  final int initialSection;
 
   @override
   State<ProfileDetailPage> createState() => _ProfileDetailPageState();
@@ -210,7 +215,7 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
       TextEditingController(text: _profile.displayName);
   late final TextEditingController _bio =
       TextEditingController(text: _profile.bio);
-  int _sectionIndex = 0;
+  late int _sectionIndex = widget.initialSection;
 
   @override
   void dispose() {
@@ -249,7 +254,7 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
         scaffoldPadding: padding,
         constraints: BoxConstraints.tight(MediaQuery.sizeOf(context)),
         child: EchoTabSection(
-          tabs: const ['个人资料', '好友'],
+          tabs: const ['个人资料', '会员'],
           selectedIndex: _sectionIndex,
           onSelected: (index) => setState(() => _sectionIndex = index),
           child: IndexedStack(
@@ -312,23 +317,24 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
                   ),
                 ),
               ),
-              const EchoCard(
-                margin: EchoUiSpec.cardMargin,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    EchoCardHeader(
-                      icon: Icons.group_outlined,
-                      title: '好友',
-                      subtitle: '好友关系与远程连接验证由后端服务管理。',
-                    ),
-                    SizedBox(height: EchoUiSpec.spaceLg),
-                    EchoEmptyState(
-                      icon: Icons.group_outlined,
-                      title: '暂无好友',
-                      subtitle: '登录后可通过唯一用户 ID 添加好友。',
-                    ),
-                  ],
+              SingleChildScrollView(
+                padding: AdaptiveLayout.floatingNavScrollPadding(
+                  context,
+                  BoxConstraints.tight(MediaQuery.sizeOf(context)),
+                ),
+                child: EchoCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      EchoMemberPanel(tier: widget.profile.tier),
+                      const SizedBox(height: EchoUiSpec.spaceMd),
+                      const EchoEmptyState(
+                        icon: Icons.workspace_premium_outlined,
+                        title: '会员服务',
+                        subtitle: '会员档位与支付流程由后端提供，当前版本先展示状态。',
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -339,8 +345,57 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
   }
 }
 
-/// 紧凑会员入口与状态结构。支付流程、订单和会员状态持久化属于后端；
-/// 前端只展示当前档位。
+/// 好友二级页：“我的”页保留独立入口，好友关系与远程连接验证由后端管理。
+class FriendsPage extends StatelessWidget {
+  const FriendsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MiuixScaffold(
+      topBar: MiuixSmallTopAppBar(
+        title: '好友',
+        navigationIcon: IconButton(
+          tooltip: '返回',
+          onPressed: () => Navigator.of(context).maybePop(),
+          icon: const EchoIcon(
+            icon: Icons.arrow_back_outlined,
+            size: EchoUiSpec.iconSizeCard,
+          ),
+        ),
+      ),
+      content: (padding) => EchoResponsiveBody(
+        scaffoldPadding: padding,
+        constraints: BoxConstraints.tight(MediaQuery.sizeOf(context)),
+        child: SingleChildScrollView(
+          padding: AdaptiveLayout.floatingNavScrollPadding(
+            context,
+            BoxConstraints.tight(MediaQuery.sizeOf(context)),
+          ),
+          child: const EchoCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                EchoCardHeader(
+                  icon: Icons.group_outlined,
+                  title: '好友',
+                ),
+                SizedBox(height: EchoUiSpec.spaceLg),
+                EchoEmptyState(
+                  icon: Icons.group_outlined,
+                  title: '暂无好友',
+                  subtitle: '登录后可通过唯一用户 ID 添加好友。',
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 账号卡片内的紧凑会员档位行。支付流程、订单和会员状态持久化属于后端；
+/// 前端只展示当前档位，不展示说明文案。
 class EchoMemberPanel extends StatelessWidget {
   const EchoMemberPanel({super.key, required this.tier});
 
@@ -355,41 +410,26 @@ class EchoMemberPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = MiuixTheme.of(context).colors;
-    return EchoCard(
-      padding: const EdgeInsets.symmetric(
-        horizontal: EchoUiSpec.spaceMd,
-        vertical: EchoUiSpec.spaceSm,
-      ),
-      child: Row(
-        children: [
-          const EchoIcon(
-            icon: Icons.workspace_premium_outlined,
-            size: EchoUiSpec.iconSizeCard,
-            selected: true,
+    return Padding(
+      padding: const EdgeInsets.only(top: EchoUiSpec.spaceMd),
+      child: EchoCardHeader(
+        icon: Icons.workspace_premium_outlined,
+        title: '会员',
+        trailing: Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: EchoUiSpec.spaceSm,
+            vertical: EchoUiSpec.spaceXs,
           ),
-          const SizedBox(width: EchoUiSpec.spaceMd),
-          const Expanded(
-            child: EchoText(
-              '会员',
-              fontWeight: EchoUiSpec.fontWeightTitle,
-            ),
+          decoration: BoxDecoration(
+            color: colors.primary.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(EchoUiSpec.chipCornerRadius),
           ),
-          Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: EchoUiSpec.spaceSm,
-              vertical: EchoUiSpec.spaceXs,
-            ),
-            decoration: BoxDecoration(
-              color: colors.primary.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(EchoUiSpec.chipCornerRadius),
-            ),
-            child: EchoText(
-              _tierLabel,
-              color: colors.primary,
-              fontSize: EchoUiSpec.fontSizeCaption,
-            ),
+          child: EchoText(
+            _tierLabel,
+            color: colors.primary,
+            fontSize: EchoUiSpec.fontSizeCaption,
           ),
-        ],
+        ),
       ),
     );
   }
