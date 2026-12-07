@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'platform_compatibility.dart';
+
 /// 手机、窄分屏与平板窗口共用的响应式布局基线。
 ///
 /// 布局只读取当前窗口约束与方向，不依赖屏幕整体尺寸；导航断点、内容限宽、
@@ -41,6 +43,25 @@ class AdaptiveLayout {
   static EdgeInsets bottomBarPadding(BoxConstraints constraints) {
     final side = constraints.maxWidth <= narrowBreakpoint ? 16.0 : 28.0;
     return EdgeInsets.only(left: side, right: side, bottom: 24);
+  }
+
+  /// Glass 导航栏自身高度，与 [MiuixGlassNavigationBar] 默认高度保持一致。
+  static const double floatingNavBarHeight = 54;
+
+  /// 滚动内容在悬浮导航上方预留的收尾空间；只作为滚动终点内边距，不在导航后新增底衬。
+  static EdgeInsets floatingNavScrollPadding(
+    BuildContext context,
+    BoxConstraints constraints,
+  ) {
+    if (PlatformCompatibility.instance.legacyUi ||
+        useSideNavigation(context, constraints)) {
+      return EdgeInsets.zero;
+    }
+    final systemBottom = MediaQuery.viewPaddingOf(context).bottom;
+    final navBottomSpacing = bottomBarPadding(constraints).bottom;
+    return EdgeInsets.only(
+      bottom: floatingNavBarHeight + navBottomSpacing + systemBottom + 32,
+    );
   }
 
   /// 当前窗口是否处于横屏。页面标题区在横屏进入滚动流，竖屏保持固定。

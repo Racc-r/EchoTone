@@ -198,6 +198,7 @@ class _HomePageState extends State<HomePage> {
   final ScreenMediaController _screenMedia = ScreenMediaController();
   final TextEditingController _codeController = TextEditingController();
   final MiuixSnackbarHostState _snackbarHostState = MiuixSnackbarHostState();
+  final MiuixLayerBackdrop _navBackdrop = MiuixLayerBackdrop();
   Timer? _uiRefreshTimer;
   bool _pairCodeExpired = false;
   bool _discoveryReady = false;
@@ -445,6 +446,7 @@ class _HomePageState extends State<HomePage> {
     _screenMedia.dispose();
     _codeController.dispose();
     _snackbarHostState.dispose();
+    _navBackdrop.dispose();
     super.dispose();
   }
 
@@ -490,19 +492,35 @@ class _HomePageState extends State<HomePage> {
         final Widget highNavigation = Padding(
           padding: AdaptiveLayout.bottomBarPadding(constraints),
           child: MiuixGlassNavigationBar(
-            items: const [
+            backdrop: _navBackdrop,
+            items: [
               MiuixGlassNavigationItem(
-                icon: MiuixIcon(icon: Icons.touch_app_outlined),
+                icon: EchoIcon(
+                  icon: Icons.touch_app_outlined,
+                  size: EchoUiSpec.iconSizeNav,
+                  selected: _bottomIndex == 0,
+                  label: '控制',
+                ),
                 label: '控制',
                 contentDescription: '控制',
               ),
               MiuixGlassNavigationItem(
-                icon: MiuixIcon(icon: Icons.screen_share_outlined),
+                icon: EchoIcon(
+                  icon: Icons.screen_share_outlined,
+                  size: EchoUiSpec.iconSizeNav,
+                  selected: _bottomIndex == 1,
+                  label: '分享',
+                ),
                 label: '分享',
                 contentDescription: '分享',
               ),
               MiuixGlassNavigationItem(
-                icon: MiuixIcon(icon: Icons.person_outline),
+                icon: EchoIcon(
+                  icon: Icons.person_outline,
+                  size: EchoUiSpec.iconSizeNav,
+                  selected: _bottomIndex == 2,
+                  label: '我的',
+                ),
                 label: '我的',
                 contentDescription: '我的',
               ),
@@ -521,34 +539,37 @@ class _HomePageState extends State<HomePage> {
               return EchoResponsiveBody(
                 scaffoldPadding: padding,
                 constraints: bodyConstraints,
-                child: IndexedStack(
-                  index: _bottomIndex,
-                  children: [
-                    _ControlPanel(
-                      roleIndex: _roleIndex,
-                      onRoleChanged: (index) =>
-                          setState(() => _roleIndex = index),
-                      master: MasterTab(
-                        permissionsReady: _discoveryReady,
-                        status: _status,
-                        codeController: _codeController,
-                        onConnect: _connectRemote,
-                        onOpenSettings: _permissions.openSettingsIfNeeded,
-                        textureId: _screenMedia.textureId,
-                        onPrepareDecoder: _prepareScreenDecoder,
+                child: MiuixLayerBackdropCapture(
+                  backdrop: _navBackdrop,
+                  child: IndexedStack(
+                    index: _bottomIndex,
+                    children: [
+                      _ControlPanel(
+                        roleIndex: _roleIndex,
+                        onRoleChanged: (index) =>
+                            setState(() => _roleIndex = index),
+                        master: MasterTab(
+                          permissionsReady: _discoveryReady,
+                          status: _status,
+                          codeController: _codeController,
+                          onConnect: _connectRemote,
+                          onOpenSettings: _permissions.openSettingsIfNeeded,
+                          textureId: _screenMedia.textureId,
+                          onPrepareDecoder: _prepareScreenDecoder,
+                        ),
+                        host: HostTab(
+                          permissionsReady: _discoveryReady,
+                          pairingCode: _pair.activeCode,
+                          codeExpired: _pair.codeExpired,
+                          connected: _hostConnected,
+                          onStart: _startHost,
+                          onStartCapture: _startScreenCapture,
+                        ),
                       ),
-                      host: HostTab(
-                        permissionsReady: _discoveryReady,
-                        pairingCode: _pair.activeCode,
-                        codeExpired: _pair.codeExpired,
-                        connected: _hostConnected,
-                        onStart: _startHost,
-                        onStartCapture: _startScreenCapture,
-                      ),
-                    ),
-                    const ShareTab(),
-                    const ProfileTab(),
-                  ],
+                      const ShareTab(),
+                      const ProfileTab(),
+                    ],
+                  ),
                 ),
               );
             }
@@ -683,6 +704,11 @@ class _ControlPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final landscape = AdaptiveLayout.isLandscape(context);
+    final viewConstraints = BoxConstraints.tight(MediaQuery.sizeOf(context));
+    final scrollPadding = AdaptiveLayout.floatingNavScrollPadding(
+      context,
+      viewConstraints,
+    );
     const title = _PageTitle(
       title: '控制设备',
       icon: Icons.touch_app_outlined,
@@ -698,6 +724,7 @@ class _ControlPanel extends StatelessWidget {
             selectedIndex: roleIndex,
             onSelected: onRoleChanged,
             child: SingleChildScrollView(
+              padding: scrollPadding,
               physics: const EchoFitContentScrollPhysics(),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -782,10 +809,16 @@ class _ShareTabState extends State<ShareTab> {
   Widget build(BuildContext context) {
     final miuixTheme = MiuixTheme.of(context);
     final colors = miuixTheme.colors;
+    final viewConstraints = BoxConstraints.tight(MediaQuery.sizeOf(context));
+    final scrollPadding = AdaptiveLayout.floatingNavScrollPadding(
+      context,
+      viewConstraints,
+    );
     return ListenableBuilder(
       listenable: _session,
       builder: (context, _) {
         return SingleChildScrollView(
+          padding: scrollPadding,
           physics: const EchoFitContentScrollPhysics(),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1694,7 +1727,7 @@ class HostTab extends StatelessWidget {
 
 class UpdateAnnouncementDialog extends StatefulWidget {
   static const String announcementBody = '''
-【更新公告】BETA-0.1.0.0-21.0.1版本现已发布，感谢大家的耐心等待，同时欢迎大家安装体验新版本内容。
+【更新公告】BETA-0.1.0.0-22.0.1版本现已发布，感谢大家的耐心等待，同时欢迎大家安装体验新版本内容。
 
 更新日志：
 • 新增 白色剪影通知小图标
@@ -1703,9 +1736,7 @@ class UpdateAnnouncementDialog extends StatefulWidget {
 • 优化 外设适配，支持更多设备使用
 • 优化 分屏功能适配，支持拖拽切换分屏
 • 优化 平板端适配，改善字体显示及触控密度
-• 优化 挖孔屏适配，支持横屏场景避让挖孔区域
-
-当前版本处于开发/Alpha测试阶段，仍存在一定的不稳定性。如遇任何问题，欢迎大家在置顶/群待办文件中反馈，感谢大家的支持。卡顿/卡死/闪退问题，请在应用内反馈按钮输出日志或在小米智能应用助手内复制问题Trace后，以Word或TXT文档的形式发布到群里，并及时@我，描述详细问题，感谢大家配合。也欢迎大家提出更多的建议，共创EchoTone软件体验。''';
+• 优化 挖孔屏适配，支持横屏场景避让挖孔区域''';
 
   const UpdateAnnouncementDialog({super.key, this.enforceReading = true});
 
@@ -1882,9 +1913,13 @@ class _ProfileTabState extends State<ProfileTab> {
   }
 
   @override
-  @override
   Widget build(BuildContext context) {
     final landscape = AdaptiveLayout.isLandscape(context);
+    final viewConstraints = BoxConstraints.tight(MediaQuery.sizeOf(context));
+    final scrollPadding = AdaptiveLayout.floatingNavScrollPadding(
+      context,
+      viewConstraints,
+    );
     const title = _PageTitle(
       title: '我的',
       icon: Icons.person_outline,
@@ -1898,7 +1933,7 @@ class _ProfileTabState extends State<ProfileTab> {
           child: ListView(
             controller: _scrollController,
             physics: const EchoFitContentScrollPhysics(),
-            padding: EdgeInsets.zero,
+            padding: scrollPadding,
             children: [
               if (landscape) title,
               const SizedBox(height: EchoUiSpec.spaceLg),
