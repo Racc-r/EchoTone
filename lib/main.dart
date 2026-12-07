@@ -473,22 +473,9 @@ class _HomePageState extends State<HomePage> {
         final legacyUi = PlatformCompatibility.instance.legacyUi;
         final navTheme = MiuixTheme.of(context);
         final navDark = navTheme.colors.background.computeLuminance() < .5;
-        final navFill =
-            navDark ? const Color(0xFF2C2C2C) : const Color(0xFFFFFFFF);
         final navMaterial = navDark
-            ? MiuixGlassMaterials.puredThinGlass(navDark)
-                .copyWith(blurRadius: 8)
-            : MiuixGlassMaterial(
-                blurRadius: 8,
-                first: MiuixGlassColorLayer(
-                  navFill.withValues(alpha: 1.0),
-                  MiuixGlassColorBlendMode.srcOver,
-                ),
-                second: const MiuixGlassColorLayer(
-                  Color(0x14FFFFFF),
-                  MiuixGlassColorBlendMode.softLight,
-                ),
-              );
+            ? MiuixGlassMaterials.puredThinGlassDark.copyWith(blurRadius: 28)
+            : MiuixGlassMaterials.puredThinGlassLight.copyWith(blurRadius: 28);
 
         final Widget legacyNavigation = NavigationBar(
           selectedIndex: _bottomIndex,
@@ -526,9 +513,9 @@ class _HomePageState extends State<HomePage> {
           child: ClipPath(
             clipper: const ShapeBorderClipper(shape: StadiumBorder()),
             child: DecoratedBox(
-              decoration: ShapeDecoration(
-                color: navFill,
-                shape: const StadiumBorder(),
+              decoration: const ShapeDecoration(
+                color: Colors.transparent,
+                shape: StadiumBorder(),
               ),
               child: MiuixGlassNavigationBar(
                 backdrop: _navBackdrop,
@@ -1522,7 +1509,7 @@ class _ShareWorkspacePageState extends State<_ShareWorkspacePage> {
             scaffoldPadding: padding,
             constraints: constraints,
             child: EchoTabSection(
-              tabs: const ['设备', '远程', '消息'],
+              tabs: const ['局域网', '远程', '消息'],
               selectedIndex: _sectionIndex,
               onSelected: (index) => setState(() => _sectionIndex = index),
               child: IndexedStack(
@@ -1790,7 +1777,7 @@ class HostTab extends StatelessWidget {
 
 class UpdateAnnouncementDialog extends StatefulWidget {
   static const String announcementBody = '''
-【更新公告】BETA-0.1.0.0-27.0.1版本现已发布，感谢大家的耐心等待，同时欢迎大家安装体验新版本内容。
+【更新公告】BETA-0.1.0.0-28.0.1版本现已发布，感谢大家的耐心等待，同时欢迎大家安装体验新版本内容。
 
 更新日志：
 • 新增 白色剪影通知小图标
@@ -2135,9 +2122,12 @@ class _ProfileTabState extends State<ProfileTab> {
                               ],
                             ),
                           ),
-                          const EchoIcon(
-                            icon: Icons.chevron_right_outlined,
-                            size: EchoUiSpec.iconSizeSmall,
+                          const SizedBox(
+                            width: 24,
+                            child: EchoIcon(
+                              icon: Icons.chevron_right_outlined,
+                              size: EchoUiSpec.iconSizeButton,
+                            ),
                           ),
                         ],
                       ),

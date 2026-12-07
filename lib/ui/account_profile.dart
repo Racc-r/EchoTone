@@ -412,24 +412,42 @@ class EchoMemberPanel extends StatelessWidget {
     final colors = MiuixTheme.of(context).colors;
     return Padding(
       padding: const EdgeInsets.only(top: EchoUiSpec.spaceMd),
-      child: EchoCardHeader(
-        icon: Icons.workspace_premium_outlined,
-        title: '会员',
-        trailing: Container(
-          padding: const EdgeInsets.symmetric(
-            horizontal: EchoUiSpec.spaceSm,
-            vertical: EchoUiSpec.spaceXs,
+      child: Row(
+        children: [
+          const EchoIcon(
+            icon: Icons.workspace_premium_outlined,
+            size: EchoUiSpec.iconSizeCard,
+            selected: true,
           ),
-          decoration: BoxDecoration(
-            color: colors.primary.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(EchoUiSpec.chipCornerRadius),
+          const SizedBox(width: EchoUiSpec.spaceMd),
+          Expanded(
+            child: Row(
+              children: [
+                const EchoText(
+                  '会员',
+                  fontWeight: EchoUiSpec.fontWeightTitle,
+                ),
+                const SizedBox(width: EchoUiSpec.spaceSm),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: EchoUiSpec.spaceSm,
+                    vertical: EchoUiSpec.spaceXs,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.primary.withValues(alpha: 0.12),
+                    borderRadius:
+                        BorderRadius.circular(EchoUiSpec.chipCornerRadius),
+                  ),
+                  child: EchoText(
+                    _tierLabel,
+                    color: colors.primary,
+                    fontSize: EchoUiSpec.fontSizeCaption,
+                  ),
+                ),
+              ],
+            ),
           ),
-          child: EchoText(
-            _tierLabel,
-            color: colors.primary,
-            fontSize: EchoUiSpec.fontSizeCaption,
-          ),
-        ),
+        ],
       ),
     );
   }
