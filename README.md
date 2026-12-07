@@ -2,7 +2,7 @@
 
 ## 版本
 - Release：versionName `ALPHA-0.0.2.3-261203.0.1`，versionCode `23`
-- Debug：versionName `BETA-0.1.0.0-28.0.1`，versionCode `28`
+- Debug：versionName `BETA-0.1.0.0-29.0.1`，versionCode `29`
 - UI：按 `flutter_miuix` / Miuix Skill 的 HyperOS 风格组件组织；本地 Skill 指南位于 `.claude/skills/flutter-miuix/`。
 
 ## 技术栈
@@ -31,7 +31,7 @@
 - Flutter 3.50.1 stable、Dart 3.14.0、Rust 1.100.1 已在本环境安装验证；Rust Android cdylib 已随 APK 打包到 arm64-v8a 与 armeabi-v7a。
 - 0.0.1.7 起使用 release 构建；APK 使用独立 `android/app/release.jks` 签名。
 - Release 构建配置：applicationId `com.qikexing.echotone`；versionCode `23`；versionName `ALPHA-0.0.2.3-261203.0.1`；minSdk 24；targetSdk 37；ABI `arm64-v8a`、`armeabi-v7a`。
-- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `28`；versionName `BETA-0.1.0.0-28.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
+- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `29`；versionName `BETA-0.1.0.0-29.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
 - 本轮 Debug APK 将 `backend/server`、`backend/client-sdk` 与公开证书作为 Flutter assets 打包进客户端包；后端能力仍未在界面正式接线。
 
 ## 小米澎湃OS 适配（对照开放平台官方标准实现）
@@ -70,6 +70,7 @@
 - 运行时权限由 `lib/core/permission_guard.dart` 按具体业务动作申请；厂商 ROM 的特殊行为待真机核对。
 
 ## 本版已完成
+- BETA 29.0.1（versionCode 29）：浅色底栏改为高透明白色奶白底色，保留轻微透明玻璃质感；模糊半径调整为 15dp，深色模式沿用默认深色玻璃材质。回归校验为 18 个 Flutter 测试、7 个 Rust 测试通过，Go 服务端构建通过，静态分析保留 7 条基线 info。
 - BETA 28.0.1（versionCode 28）：底栏沿用 MIUIX 默认浅色玻璃配色，去掉遮挡背景的不透明白色填充，模糊半径独立调整为 28dp；会员档位标签紧邻会员标题排列，账号与会员共用的进入箭头加宽；分享页首个 Tab 由“设备”改为“局域网”。回归校验为 18 个 Flutter 测试、7 个 Rust 测试通过，Go 服务端构建通过，静态分析保留 7 条基线 info。
 - BETA 27.0.1（versionCode 27）：补齐 Android 17 本地网络运行时权限通道，局域网 UDP 发现延迟到权限就绪后启动，避免广播发送触发 EPERM。底栏改为稳定的纯白近不透明材质，保留 8dp 轻度模糊，不再在两种玻璃状态间切换；分享页“远程”与“消息”Tab 交换顺序；个人资料二级页的好友 Tab 替换为会员 Tab，“我的”页保留独立好友二级页入口；会员档位行与账号卡片共用右侧进入箭头。回归校验为 18 个 Flutter 测试、7 个 Rust 测试通过，Go 服务端构建通过，静态分析保留 7 条基线 info。
 - BETA 26.0.1（versionCode 26）：底栏自动识别下方是否存在可滚动内容：无内容压底栏时使用更纯白实色填充；有内容接触时启用轻度玻璃，保留较小模糊半径与纯白底色。新增账号登录二级页、账号名与唯一用户 ID 展示、个人资料/好友二级页和会员档位入口；页面状态与可见组件属于前端，账号、唯一 ID、资料持久化、好友关系、会员订单状态、中继转发与文件审核服务归入后端。分享二级页新增“远程”Tab，远程仅允许好友连接与聊天；远程文件上传仅限年度会员，月度会员不可上传，局域网传输不区分会员。局域网文件审核在前端执行，远程文件审核由后端执行；违规文件显示红色感叹号并可查看拦截原因。屏幕采集调整为先启动前台服务，再获取 MediaProjection、准备编码器并挂载投影。公告内容不可滚动时确认按钮默认可用；内容较长需要滚动时才要求阅读到底部。后端提供应用版本发布信息接口，前端进入“我的”页后静默检测并弹窗提醒。回归校验为 18 个 Flutter 测试、7 个 Rust 测试通过，Go 服务端构建通过，静态分析保留 7 条基线 info。

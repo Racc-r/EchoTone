@@ -474,8 +474,18 @@ class _HomePageState extends State<HomePage> {
         final navTheme = MiuixTheme.of(context);
         final navDark = navTheme.colors.background.computeLuminance() < .5;
         final navMaterial = navDark
-            ? MiuixGlassMaterials.puredThinGlassDark.copyWith(blurRadius: 28)
-            : MiuixGlassMaterials.puredThinGlassLight.copyWith(blurRadius: 28);
+            ? MiuixGlassMaterials.puredThinGlassDark.copyWith(blurRadius: 15)
+            : const MiuixGlassMaterial(
+                blurRadius: 15,
+                first: MiuixGlassColorLayer(
+                  Color(0xF5FFFFFF),
+                  MiuixGlassColorBlendMode.srcOver,
+                ),
+                second: MiuixGlassColorLayer(
+                  Color(0x14FFFFFF),
+                  MiuixGlassColorBlendMode.softLight,
+                ),
+              );
 
         final Widget legacyNavigation = NavigationBar(
           selectedIndex: _bottomIndex,
@@ -1777,7 +1787,7 @@ class HostTab extends StatelessWidget {
 
 class UpdateAnnouncementDialog extends StatefulWidget {
   static const String announcementBody = '''
-【更新公告】BETA-0.1.0.0-28.0.1版本现已发布，感谢大家的耐心等待，同时欢迎大家安装体验新版本内容。
+【更新公告】BETA-0.1.0.0-29.0.1版本现已发布，感谢大家的耐心等待，同时欢迎大家安装体验新版本内容。
 
 更新日志：
 • 新增 白色剪影通知小图标
