@@ -2,10 +2,11 @@
 
 ## APK 清单
 
-> `ALPHA-0.0.2.3-261203.0.1`、`BETA-0.1.0.0-9.0.1`、`BETA-0.1.0.0-10.0.1`、`BETA-0.1.0.0-11.0.1`、`BETA-0.1.0.0-12.0.1`、`BETA-0.1.0.0-13.0.1`、`BETA-0.1.0.0-14.0.1`、`BETA-0.1.0.0-15.0.1`、`BETA-0.1.0.0-16.0.1`、`BETA-0.1.0.0-17.0.1`、`BETA-0.1.0.0-18.0.1`、`BETA-0.1.0.0-19.0.1`、`BETA-0.1.0.0-20.0.1`、`BETA-0.1.0.0-21.0.1`、`BETA-0.1.0.0-22.0.1`、`BETA-0.1.0.0-23.0.1`、`BETA-0.1.0.0-24.0.1`、`BETA-0.1.0.0-25.0.1`、`BETA-0.1.0.0-26.0.1`、`BETA-0.1.0.0-27.0.1`、`BETA-0.1.0.0-28.0.1` 与 `BETA-0.1.0.0-29.0.1` APK 已分别上传对应 GitHub Release；普通 Git 树中不保存 APK 文件。
+> `ALPHA-0.0.2.3-261203.0.1`、`BETA-0.1.0.0-9.0.1`、`BETA-0.1.0.0-10.0.1`、`BETA-0.1.0.0-11.0.1`、`BETA-0.1.0.0-12.0.1`、`BETA-0.1.0.0-13.0.1`、`BETA-0.1.0.0-14.0.1`、`BETA-0.1.0.0-15.0.1`、`BETA-0.1.0.0-16.0.1`、`BETA-0.1.0.0-17.0.1`、`BETA-0.1.0.0-18.0.1`、`BETA-0.1.0.0-19.0.1`、`BETA-0.1.0.0-20.0.1`、`BETA-0.1.0.0-21.0.1`、`BETA-0.1.0.0-22.0.1`、`BETA-0.1.0.0-23.0.1`、`BETA-0.1.0.0-24.0.1`、`BETA-0.1.0.0-25.0.1`、`BETA-0.1.0.0-26.0.1`、`BETA-0.1.0.0-27.0.1`、`BETA-0.1.0.0-28.0.1`、`BETA-0.1.0.0-29.0.1` 与 `BETA-0.1.0.0-30.0.1` APK 已分别上传对应 GitHub Release；普通 Git 树中不保存 APK 文件。
 
 | 类型 | 文件 | versionCode | versionName | 大小（字节） | SHA-256 |
 | --- | --- | --- | --- | --- | --- |
+| Debug | `apks/同频-EchoTone-BETA-0.1.0.0-30.0.1-debug.apk` | 30 | `BETA-0.1.0.0-30.0.1` | 189,550,385 | `34619f4d645d0bfa8a8d434e5c34351800c9ef5404bf3f499b4290570bf01b86` |
 | Debug | `apks/同频-EchoTone-BETA-0.1.0.0-29.0.1-debug.apk` | 29 | `BETA-0.1.0.0-29.0.1` | 189,550,209 | `618dcb0e7790dc02a3588842f4b9ea91c6b3550c548aae5b2e91545945b39a8b` |
 | Debug | `apks/同频-EchoTone-BETA-0.1.0.0-28.0.1-debug.apk` | 28 | `BETA-0.1.0.0-28.0.1` | 189,550,021 | `ab73c99ebbdc4ba97bdbbcd90ea506d73a91f479f86a5cc63bd0008a630e564d` |
 | Debug | `apks/同频-EchoTone-BETA-0.1.0.0-27.0.1-debug.apk` | 27 | `BETA-0.1.0.0-27.0.1` | 216,013,765 | `aab4a3fb6fb8e790a08c4bf12131548295b6843ef2f90e40b94e1ea6e552c649` |
@@ -34,5 +35,5 @@
 
 - Release APK 使用项目独立 Release 签名，证书 DN 为 `CN=EchoTone, OU=Mobile App, O=EchoTone, L=Shenyang, ST=Liaoning, C=CN`；Debug APK 使用 Android 默认 Debug 签名。
 - 两个 APK 均包含 `arm64-v8a`、`armeabi-v7a` 原生 Rust 库；`x86_64` 仅包含 Flutter 运行库。
-- 源码、测试与 Gradle/Rust 配置位于仓库根目录；本地 SDK 路径和签名凭据不纳入版本控制。Debug APK 同时将 `backend/server`、`backend/client-sdk` 与公开证书作为 Flutter assets 打包进客户端包。
+- 源码、测试与 Gradle/Rust 配置位于仓库根目录；本地 SDK 路径和签名凭据不纳入版本控制。前端源码留在 `main`，后端源码分别留在三个后端分支；打包时合并 `main` 与三个后端分支，再将后端服务端、客户端接入层与公开证书作为 Flutter assets 打包进客户端包。
 - Release 源码同步到 `Racc-r/EchoTone`，Release APK 附在公开 Release；Debug 源码同步到私有仓库 `Racc-r/EchoTone_debug`，Debug APK 附在私有 Debug Release。
