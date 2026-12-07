@@ -2,7 +2,7 @@
 
 ## 版本
 - Release：versionName `ALPHA-0.0.2.3-261203.0.1`，versionCode `23`
-- Debug：versionName `BETA-0.1.0.0-22.0.1`，versionCode `22`
+- Debug：versionName `BETA-0.1.0.0-23.0.1`，versionCode `23`
 - UI：按 `flutter_miuix` / Miuix Skill 的 HyperOS 风格组件组织；本地 Skill 指南位于 `.claude/skills/flutter-miuix/`。
 
 ## 技术栈
@@ -31,7 +31,7 @@
 - Flutter 3.50.1 stable、Dart 3.14.0、Rust 1.100.1 已在本环境安装验证；Rust Android cdylib 已随 APK 打包到 arm64-v8a 与 armeabi-v7a。
 - 0.0.1.7 起使用 release 构建；APK 使用独立 `android/app/release.jks` 签名。
 - Release 构建配置：applicationId `com.qikexing.echotone`；versionCode `23`；versionName `ALPHA-0.0.2.3-261203.0.1`；minSdk 24；targetSdk 35；ABI `arm64-v8a`、`armeabi-v7a`。
-- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `22`；versionName `BETA-0.1.0.0-22.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
+- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `23`；versionName `BETA-0.1.0.0-23.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
 - 本轮 Debug APK 将 `backend/server`、`backend/client-sdk` 与公开证书作为 Flutter assets 打包进客户端包；后端能力仍未在界面正式接线。
 
 ## 小米澎湃OS 适配（对照开放平台官方标准实现）
@@ -70,6 +70,7 @@
 - 运行时权限由 `lib/core/permission_guard.dart` 按具体业务动作申请；厂商 ROM 的特殊行为待真机核对。
 
 ## 本版已完成
+- BETA 23.0.1（versionCode 23）：稳定悬浮玻璃底栏的底色与背景采样：捕获树补齐不透明背景、降低快照像素比并预热玻璃 shader；底栏保留原浅色白色 / 深色兜底色，在该底色之上叠加柔光玻璃；导航材质模糊半径调至 32dp，减少滚动时背景快速移动造成的闪烁。Android 15（API 35）以下的 Material 降级导航保持不变。公告正文沿用 Debug 上一版，仅同步头部版本号。回归校验为 18 个 Flutter 测试、7 个 Rust 测试通过，Go 服务端构建通过，静态分析保留 5 条基线 info。
 - BETA 22.0.1（versionCode 22）：控制页、分享页与“我的”页为悬浮玻璃导航加大滚动终点预留；恢复导航选中图标自动切换为主色蓝色高亮；接入导航背景采样 backdrop，按 `flutter_miuix` OS4 玻璃材质补齐柔光玻璃底栏；删除公告内开发阶段不稳定提示段；后端源码保留在私有 Debug 仓库，未回退。Android 15（API 35）以下的 Material 降级导航保持不变。公告正文沿用 Debug 上一版，仅同步头部版本号。回归校验为 18 个 Flutter 测试、7 个 Rust 测试通过，Go 服务端构建通过，静态分析保留 5 条基线 info。
 - BETA 21.0.1（versionCode 21）：高版本底部导航直接悬浮覆盖在内容层之上，不预留导航底衬；导航图标、间距与选中胶囊高亮沿用 Alpha 版玻璃导航外观；删除开发提示及控制页、登录卡片中的“暂不支持”文案；后端源码保留在私有 Debug 仓库，未回退。Android 15（API 35）以下的 Material 降级导航保持不变。公告正文沿用 Debug 上一版，仅同步头部版本号。回归校验为 18 个 Flutter 测试、7 个 Rust 测试通过，Go 服务端构建通过，静态分析保留 5 条基线 info。
 - BETA 20.0.1（versionCode 20）：继续保留原有 Glass 悬浮导航、选中胶囊、图标与文字；清除导航下方额外预留的底衬间距和页面底部重复安全区留白，Android 15（API 35）以下的 Material 降级导航保持不变。公告正文沿用 Debug 上一版，仅同步头部版本号。回归校验为 18 个 Flutter 测试、7 个 Rust 测试通过，Go 服务端构建通过，静态分析保留 5 条基线 info。

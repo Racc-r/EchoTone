@@ -40,6 +40,7 @@ void main() {
       };
 
       await PlatformCompatibility.instance.ensureInitialized();
+      await MiuixGlassRendering.load();
       runApp(const RemoteControlApp());
     },
     (error, stack) => report.recordError(error, stack, context: 'Zone'),
@@ -456,6 +457,12 @@ class _HomePageState extends State<HomePage> {
       builder: (context, constraints) {
         final useRail = AdaptiveLayout.useSideNavigation(context, constraints);
         final legacyUi = PlatformCompatibility.instance.legacyUi;
+        final navTheme = MiuixTheme.of(context);
+        final navDark = navTheme.colors.background.computeLuminance() < .5;
+        final navFill = navDark ? const Color(0xFF2C2C2C) : Colors.white;
+        final navMaterial = MiuixGlassMaterials.puredThinGlass(
+          navDark,
+        ).copyWith(blurRadius: 32);
 
         final Widget legacyNavigation = NavigationBar(
           selectedIndex: _bottomIndex,
@@ -491,42 +498,52 @@ class _HomePageState extends State<HomePage> {
 
         final Widget highNavigation = Padding(
           padding: AdaptiveLayout.bottomBarPadding(constraints),
-          child: MiuixGlassNavigationBar(
-            backdrop: _navBackdrop,
-            items: [
-              MiuixGlassNavigationItem(
-                icon: EchoIcon(
-                  icon: Icons.touch_app_outlined,
-                  size: EchoUiSpec.iconSizeNav,
-                  selected: _bottomIndex == 0,
-                  label: '控制',
-                ),
-                label: '控制',
-                contentDescription: '控制',
+          child: ClipPath(
+            clipper: const ShapeBorderClipper(shape: StadiumBorder()),
+            child: DecoratedBox(
+              decoration: ShapeDecoration(
+                color: navFill,
+                shape: const StadiumBorder(),
               ),
-              MiuixGlassNavigationItem(
-                icon: EchoIcon(
-                  icon: Icons.screen_share_outlined,
-                  size: EchoUiSpec.iconSizeNav,
-                  selected: _bottomIndex == 1,
-                  label: '分享',
-                ),
-                label: '分享',
-                contentDescription: '分享',
+              child: MiuixGlassNavigationBar(
+                backdrop: _navBackdrop,
+                material: navMaterial,
+                items: [
+                  MiuixGlassNavigationItem(
+                    icon: EchoIcon(
+                      icon: Icons.touch_app_outlined,
+                      size: EchoUiSpec.iconSizeNav,
+                      selected: _bottomIndex == 0,
+                      label: '控制',
+                    ),
+                    label: '控制',
+                    contentDescription: '控制',
+                  ),
+                  MiuixGlassNavigationItem(
+                    icon: EchoIcon(
+                      icon: Icons.screen_share_outlined,
+                      size: EchoUiSpec.iconSizeNav,
+                      selected: _bottomIndex == 1,
+                      label: '分享',
+                    ),
+                    label: '分享',
+                    contentDescription: '分享',
+                  ),
+                  MiuixGlassNavigationItem(
+                    icon: EchoIcon(
+                      icon: Icons.person_outline,
+                      size: EchoUiSpec.iconSizeNav,
+                      selected: _bottomIndex == 2,
+                      label: '我的',
+                    ),
+                    label: '我的',
+                    contentDescription: '我的',
+                  ),
+                ],
+                selectedIndex: _bottomIndex,
+                onSelect: (index) => setState(() => _bottomIndex = index),
               ),
-              MiuixGlassNavigationItem(
-                icon: EchoIcon(
-                  icon: Icons.person_outline,
-                  size: EchoUiSpec.iconSizeNav,
-                  selected: _bottomIndex == 2,
-                  label: '我的',
-                ),
-                label: '我的',
-                contentDescription: '我的',
-              ),
-            ],
-            selectedIndex: _bottomIndex,
-            onSelect: (index) => setState(() => _bottomIndex = index),
+            ),
           ),
         );
 
@@ -541,34 +558,38 @@ class _HomePageState extends State<HomePage> {
                 constraints: bodyConstraints,
                 child: MiuixLayerBackdropCapture(
                   backdrop: _navBackdrop,
-                  child: IndexedStack(
-                    index: _bottomIndex,
-                    children: [
-                      _ControlPanel(
-                        roleIndex: _roleIndex,
-                        onRoleChanged: (index) =>
-                            setState(() => _roleIndex = index),
-                        master: MasterTab(
-                          permissionsReady: _discoveryReady,
-                          status: _status,
-                          codeController: _codeController,
-                          onConnect: _connectRemote,
-                          onOpenSettings: _permissions.openSettingsIfNeeded,
-                          textureId: _screenMedia.textureId,
-                          onPrepareDecoder: _prepareScreenDecoder,
+                  pixelRatio: 1.0,
+                  child: ColoredBox(
+                    color: navTheme.colors.background,
+                    child: IndexedStack(
+                      index: _bottomIndex,
+                      children: [
+                        _ControlPanel(
+                          roleIndex: _roleIndex,
+                          onRoleChanged: (index) =>
+                              setState(() => _roleIndex = index),
+                          master: MasterTab(
+                            permissionsReady: _discoveryReady,
+                            status: _status,
+                            codeController: _codeController,
+                            onConnect: _connectRemote,
+                            onOpenSettings: _permissions.openSettingsIfNeeded,
+                            textureId: _screenMedia.textureId,
+                            onPrepareDecoder: _prepareScreenDecoder,
+                          ),
+                          host: HostTab(
+                            permissionsReady: _discoveryReady,
+                            pairingCode: _pair.activeCode,
+                            codeExpired: _pair.codeExpired,
+                            connected: _hostConnected,
+                            onStart: _startHost,
+                            onStartCapture: _startScreenCapture,
+                          ),
                         ),
-                        host: HostTab(
-                          permissionsReady: _discoveryReady,
-                          pairingCode: _pair.activeCode,
-                          codeExpired: _pair.codeExpired,
-                          connected: _hostConnected,
-                          onStart: _startHost,
-                          onStartCapture: _startScreenCapture,
-                        ),
-                      ),
-                      const ShareTab(),
-                      const ProfileTab(),
-                    ],
+                        const ShareTab(),
+                        const ProfileTab(),
+                      ],
+                    ),
                   ),
                 ),
               );
@@ -1727,7 +1748,7 @@ class HostTab extends StatelessWidget {
 
 class UpdateAnnouncementDialog extends StatefulWidget {
   static const String announcementBody = '''
-【更新公告】BETA-0.1.0.0-22.0.1版本现已发布，感谢大家的耐心等待，同时欢迎大家安装体验新版本内容。
+【更新公告】BETA-0.1.0.0-23.0.1版本现已发布，感谢大家的耐心等待，同时欢迎大家安装体验新版本内容。
 
 更新日志：
 • 新增 白色剪影通知小图标
