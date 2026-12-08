@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import '../core/adaptive_layout.dart';
+import 'echo_glass_back_button.dart';
 import 'echo_layout.dart';
 import 'echo_ui.dart';
 
@@ -120,13 +121,8 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
     return MiuixScaffold(
       topBar: MiuixSmallTopAppBar(
         title: '账号登录',
-        navigationIcon: IconButton(
-          tooltip: '返回',
+        navigationIcon: EchoGlassBackButton(
           onPressed: () => Navigator.of(context).maybePop(),
-          icon: const EchoIcon(
-            icon: Icons.arrow_back_outlined,
-            size: EchoUiSpec.iconSizeCard,
-          ),
         ),
       ),
       content: (padding) => EchoResponsiveBody(
@@ -267,13 +263,8 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
     return MiuixScaffold(
       topBar: MiuixSmallTopAppBar(
         title: '个人资料',
-        navigationIcon: IconButton(
-          tooltip: '返回',
+        navigationIcon: EchoGlassBackButton(
           onPressed: () => Navigator.of(context).maybePop(),
-          icon: const EchoIcon(
-            icon: Icons.arrow_back_outlined,
-            size: EchoUiSpec.iconSizeCard,
-          ),
         ),
       ),
       content: (padding) => EchoResponsiveBody(
@@ -380,13 +371,8 @@ class FriendsPage extends StatelessWidget {
     return MiuixScaffold(
       topBar: MiuixSmallTopAppBar(
         title: '好友',
-        navigationIcon: IconButton(
-          tooltip: '返回',
+        navigationIcon: EchoGlassBackButton(
           onPressed: () => Navigator.of(context).maybePop(),
-          icon: const EchoIcon(
-            icon: Icons.arrow_back_outlined,
-            size: EchoUiSpec.iconSizeCard,
-          ),
         ),
       ),
       content: (padding) => EchoResponsiveBody(
