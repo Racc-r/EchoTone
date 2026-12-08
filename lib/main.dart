@@ -23,6 +23,7 @@ import 'remote/screen_media_controller.dart';
 import 'ui/account_profile.dart';
 import 'ui/echo_layout.dart';
 import 'ui/echo_ui.dart';
+import 'ui/other_system_ui_placeholder.dart';
 import 'ui/remote_share_panel.dart';
 
 void main() {
@@ -177,7 +178,11 @@ class RemoteControlApp extends StatelessWidget {
               themeMode: ThemeMode.system,
               home: DefaultTextStyle.merge(
                 style: const TextStyle(decoration: TextDecoration.none),
-                child: const HomePage(),
+                child: PlatformCompatibility.instance.usesOtherSystemUi
+                    ? OtherSystemUiPlaceholder(
+                        reason: PlatformCompatibility.instance.systemUiReason,
+                      )
+                    : const HomePage(),
               ),
             ),
           );
