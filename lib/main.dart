@@ -1,12 +1,10 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'core/adaptive_layout.dart';
 import 'core/announcement_store.dart';
 import 'core/bug_report.dart';
@@ -23,10 +21,7 @@ import 'network/ble_pairing.dart';
 import 'network/share_session.dart';
 import 'remote/screen_media_controller.dart';
 import 'ui/account_profile.dart';
-import 'ui/echo_glass_back_button.dart';
-import 'ui/echo_glass_dialog.dart';
 import 'ui/echo_layout.dart';
-import 'ui/echo_liquid_button.dart';
 import 'ui/echo_ui.dart';
 import 'ui/remote_share_panel.dart';
 
@@ -49,17 +44,8 @@ void main() {
       };
 
       await PlatformCompatibility.instance.ensureInitialized();
-      await LiquidGlassWidgets.initialize();
       await MiuixGlassRendering.load();
-      runApp(
-        LiquidGlassWidgets.wrap(
-          child: const RemoteControlApp(),
-          adaptiveQuality: true,
-          adaptiveConfig: const GlassAdaptiveScopeConfig(
-            maxQuality: GlassQuality.standard,
-          ),
-        ),
-      );
+      runApp(const RemoteControlApp());
     },
     (error, stack) => report.recordError(error, stack, context: 'Zone'),
   );
@@ -370,24 +356,48 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       Socket socket, LanEndpoint endpoint) async {
     final matched = _discovered?.host == endpoint.host ? _discovered : null;
     final model = matched?.model ?? endpoint.model ?? '未知机型';
-    return showEchoAnimatedConfirm(
+    final result = await showDialog<bool>(
       context: context,
-      title: '连接请求',
-      message: '$model（${endpoint.host}）正在与你发生连接，是否允许？',
-      cancelLabel: '拒绝',
-      confirmLabel: '允许',
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: const Text('连接请求'),
+        content: Text('$model（${endpoint.host}）正在与你发生连接，是否允许？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('拒绝'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('允许'),
+          ),
+        ],
+      ),
     );
+    return result ?? false;
   }
 
   Future<bool> _confirmOutgoing(LanEndpoint endpoint) async {
     final model = endpoint.model ?? '未知机型';
-    return showEchoAnimatedConfirm(
+    final result = await showDialog<bool>(
       context: context,
-      title: '确认连接',
-      message: '将连接 $model（${endpoint.host}），是否继续？',
-      cancelLabel: '取消',
-      confirmLabel: '连接',
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: const Text('确认连接'),
+        content: Text('将连接 $model（${endpoint.host}），是否继续？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('连接'),
+          ),
+        ],
+      ),
     );
+    return result ?? false;
   }
 
   Future<void> _connectRemote() async {
@@ -524,7 +534,6 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
   void _selectTab(int index) {
     if (index == _bottomIndex) return;
-    HapticFeedback.selectionClick();
     final forward = index > _bottomIndex;
     setState(() {
       _bottomIndex = index;
@@ -790,58 +799,6 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   }
 }
 
-Future<bool> showEchoAnimatedConfirm({
-  required BuildContext context,
-  required String title,
-  required String message,
-  String cancelLabel = '取消',
-  String confirmLabel = '确定',
-}) async {
-  final disableAnimations =
-      MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-  final result = await showGeneralDialog<bool>(
-    context: context,
-    barrierDismissible: false,
-    barrierLabel: title,
-    barrierColor: Colors.black54,
-    transitionDuration:
-        disableAnimations ? Duration.zero : const Duration(milliseconds: 240),
-    pageBuilder: (dialogContext, animation, secondaryAnimation) {
-      return Center(
-        child: AlertDialog(
-          title: Text(title),
-          content: Text(message),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: Text(cancelLabel),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: Text(confirmLabel),
-            ),
-          ],
-        ),
-      );
-    },
-    transitionBuilder: (context, animation, secondaryAnimation, child) {
-      final curved = CurvedAnimation(
-        parent: animation,
-        curve: Curves.easeOutCubic,
-        reverseCurve: Curves.easeInCubic,
-      );
-      return FadeTransition(
-        opacity: curved,
-        child: ScaleTransition(
-          scale: Tween<double>(begin: 0.94, end: 1).animate(curved),
-          child: child,
-        ),
-      );
-    },
-  );
-  return result ?? false;
-}
-
 class _PageTitle extends StatelessWidget {
   final String title;
   final IconData icon;
@@ -889,8 +846,6 @@ class _ControlPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final landscape = AdaptiveLayout.isLandscape(context);
-    final disableAnimations =
-        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final viewConstraints = BoxConstraints.tight(MediaQuery.sizeOf(context));
     final scrollPadding = AdaptiveLayout.floatingNavScrollPadding(
       context,
@@ -907,7 +862,6 @@ class _ControlPanel extends StatelessWidget {
         if (!landscape) title,
         Expanded(
           child: EchoTabSection(
-            glass: true,
             tabs: const ['主控端', '被控端'],
             selectedIndex: roleIndex,
             onSelected: onRoleChanged,
@@ -918,61 +872,9 @@ class _ControlPanel extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (landscape) title,
-                  AnimatedSize(
-                    duration: disableAnimations
-                        ? Duration.zero
-                        : const Duration(milliseconds: 240),
-                    curve: Curves.easeOutCubic,
-                    alignment: Alignment.topCenter,
-                    child: AnimatedSwitcher(
-                      duration: disableAnimations
-                          ? Duration.zero
-                          : const Duration(milliseconds: 240),
-                      switchInCurve: Curves.easeOutCubic,
-                      switchOutCurve: Curves.easeInCubic,
-                      layoutBuilder: (currentChild, previousChildren) {
-                        return Stack(
-                          alignment: Alignment.topCenter,
-                          children: [
-                            ...previousChildren,
-                            if (currentChild != null) currentChild,
-                          ],
-                        );
-                      },
-                      transitionBuilder: (child, animation) {
-                        final slide = Tween<Offset>(
-                          begin: const Offset(0.02, 0),
-                          end: Offset.zero,
-                        ).animate(animation);
-                        return AnimatedBuilder(
-                          animation: animation,
-                          child: child,
-                          builder: (context, child) {
-                            final blur = (1 - animation.value) * 6;
-                            final faded = FadeTransition(
-                              opacity: animation,
-                              child: SlideTransition(
-                                position: slide,
-                                child: child,
-                              ),
-                            );
-                            if (blur < 0.05) return faded;
-                            return ImageFiltered(
-                              imageFilter: ui.ImageFilter.blur(
-                                sigmaX: blur,
-                                sigmaY: blur,
-                                tileMode: ui.TileMode.decal,
-                              ),
-                              child: faded,
-                            );
-                          },
-                        );
-                      },
-                      child: KeyedSubtree(
-                        key: ValueKey(roleIndex),
-                        child: roleIndex == 0 ? master : host,
-                      ),
-                    ),
+                  IndexedStack(
+                    index: roleIndex,
+                    children: [master, host],
                   ),
                 ],
               ),
@@ -1011,13 +913,25 @@ class _ShareTabState extends State<ShareTab> {
   }
 
   Future<bool> _confirmIncoming(String remoteAddress, String? model) async {
-    return showEchoAnimatedConfirm(
+    final result = await showDialog<bool>(
       context: context,
-      title: '连接请求',
-      message: '${model ?? '未知机型'}（$remoteAddress）正在与你分享连接，是否允许？',
-      cancelLabel: '拒绝',
-      confirmLabel: '允许',
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: const Text('连接请求'),
+        content: Text('${model ?? '未知机型'}（$remoteAddress）正在与你分享连接，是否允许？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('拒绝'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('允许'),
+          ),
+        ],
+      ),
     );
+    return result ?? false;
   }
 
   Future<void> _openWorkspace() async {
@@ -1077,33 +991,65 @@ class _ShareTabState extends State<ShareTab> {
                     ),
                     const SizedBox(height: EchoUiSpec.spaceLg),
                     if (_session.isActive)
-                      EchoLiquidButton(
-                        onPressed: _session.stopHost,
-                        icon: Icons.stop_circle_outlined,
-                        label: '关闭本机分享',
-                        expand: true,
+                      SizedBox(
+                        width: double.infinity,
+                        child: EchoButton(
+                          onPressed: _session.stopHost,
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              EchoIcon(
+                                icon: Icons.stop_circle_outlined,
+                                size: EchoUiSpec.iconSizeButton,
+                              ),
+                              SizedBox(width: EchoUiSpec.spaceSm),
+                              EchoText('关闭本机分享'),
+                            ],
+                          ),
+                        ),
                       )
                     else
-                      EchoLiquidButton(
-                        onPressed: _startShare,
-                        icon: Icons.wifi_tethering_outlined,
-                        label: '开启本机分享',
-                        accent: true,
-                        expand: true,
-                        style: GlassButtonStyle.filled,
+                      SizedBox(
+                        width: double.infinity,
+                        child: EchoButton(
+                          onPressed: _startShare,
+                          colors:
+                              MiuixButtonDefaults.buttonColorsPrimary(context),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              EchoIcon(
+                                icon: Icons.wifi_tethering_outlined,
+                                size: EchoUiSpec.iconSizeButton,
+                              ),
+                              SizedBox(width: EchoUiSpec.spaceSm),
+                              EchoText('开启本机分享'),
+                            ],
+                          ),
+                        ),
                       ),
                   ],
                 ),
               ),
               const SizedBox(height: EchoUiSpec.spaceMd),
               if (_session.isActive)
-                EchoLiquidButton(
-                  onPressed: _openWorkspace,
-                  icon: Icons.swap_horiz_outlined,
-                  label: '进入设备与消息',
-                  accent: true,
-                  expand: true,
-                  style: GlassButtonStyle.filled,
+                SizedBox(
+                  width: double.infinity,
+                  child: EchoButton(
+                    onPressed: _openWorkspace,
+                    colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        EchoIcon(
+                          icon: Icons.swap_horiz_outlined,
+                          size: EchoUiSpec.iconSizeButton,
+                        ),
+                        SizedBox(width: EchoUiSpec.spaceSm),
+                        EchoText('进入设备与消息'),
+                      ],
+                    ),
+                  ),
                 )
               else
                 Padding(
@@ -1153,13 +1099,25 @@ class _PeerPanelState extends State<_PeerPanel> {
 
   Future<bool> _confirmOutgoing(LanEndpoint peer) async {
     final model = peer.model ?? '未知机型';
-    return showEchoAnimatedConfirm(
+    final result = await showDialog<bool>(
       context: context,
-      title: '确认连接',
-      message: '将连接 $model（${peer.host}），是否继续？',
-      cancelLabel: '取消',
-      confirmLabel: '连接',
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: const Text('确认连接'),
+        content: Text('将连接 $model（${peer.host}），是否继续？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('连接'),
+          ),
+        ],
+      ),
     );
+    return result ?? false;
   }
 
   Future<void> _connect(LanEndpoint peer) async {
@@ -1653,8 +1611,13 @@ class _ShareWorkspacePageState extends State<_ShareWorkspacePage> {
         return MiuixScaffold(
           topBar: MiuixSmallTopAppBar(
             title: '设备与消息',
-            navigationIcon: EchoGlassBackButton(
+            navigationIcon: IconButton(
+              tooltip: '返回',
               onPressed: () => Navigator.of(context).maybePop(),
+              icon: const EchoIcon(
+                icon: Icons.arrow_back_outlined,
+                size: EchoUiSpec.iconSizeCard,
+              ),
             ),
           ),
           content: (padding) => EchoResponsiveBody(
@@ -1735,13 +1698,27 @@ class MasterTab extends StatelessWidget {
                 onSubmitted: (_) => onConnect(),
               ),
               const SizedBox(height: EchoUiSpec.spaceLg),
-              EchoLiquidButton(
-                onPressed: connected ? onDisconnect : onConnect,
-                icon: connected ? Icons.link_off_outlined : Icons.link_outlined,
-                label: connected ? '结束连接' : '作为主控端，连接对端',
-                accent: !connected,
-                expand: true,
-                style: GlassButtonStyle.filled,
+              SizedBox(
+                width: double.infinity,
+                child: EchoButton(
+                  onPressed: connected ? onDisconnect : onConnect,
+                  colors: connected
+                      ? null
+                      : MiuixButtonDefaults.buttonColorsPrimary(context),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      EchoIcon(
+                        icon: connected
+                            ? Icons.link_off_outlined
+                            : Icons.link_outlined,
+                        size: EchoUiSpec.iconSizeButton,
+                      ),
+                      const SizedBox(width: EchoUiSpec.spaceSm),
+                      EchoText(connected ? '结束连接' : '作为主控端，连接对端'),
+                    ],
+                  ),
+                ),
               ),
               if (status.isNotEmpty) ...[
                 const SizedBox(height: EchoUiSpec.spaceMd),
@@ -1785,24 +1762,46 @@ class MasterTab extends StatelessWidget {
                 ),
               ],
               const SizedBox(height: EchoUiSpec.spaceLg),
-              EchoLiquidButton(
-                onPressed: onToggleDecoder,
-                icon: decoderActive
-                    ? Icons.videocam_off_outlined
-                    : Icons.videocam_outlined,
-                label: decoderActive ? '停止接收投屏' : '准备接收投屏',
-                expand: true,
+              SizedBox(
+                width: double.infinity,
+                child: EchoButton(
+                  onPressed: onToggleDecoder,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      EchoIcon(
+                        icon: decoderActive
+                            ? Icons.videocam_off_outlined
+                            : Icons.videocam_outlined,
+                        size: EchoUiSpec.iconSizeButton,
+                      ),
+                      const SizedBox(width: EchoUiSpec.spaceSm),
+                      EchoText(decoderActive ? '停止接收投屏' : '准备接收投屏'),
+                    ],
+                  ),
+                ),
               ),
             ],
           ),
         ),
         if (!permissionsReady) ...[
           const SizedBox(height: EchoUiSpec.cardGap),
-          EchoLiquidButton(
-            onPressed: onOpenSettings,
-            icon: Icons.settings_outlined,
-            label: '前往系统设置开启权限',
-            expand: true,
+          SizedBox(
+            width: double.infinity,
+            child: EchoButton(
+              onPressed: onOpenSettings,
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  EchoIcon(
+                    icon: Icons.settings_outlined,
+                    size: EchoUiSpec.iconSizeButton,
+                  ),
+                  SizedBox(width: EchoUiSpec.spaceSm),
+                  EchoText('前往系统设置开启权限'),
+                ],
+              ),
+            ),
           ),
         ],
       ],
@@ -1926,22 +1925,43 @@ class HostTab extends StatelessWidget {
                 ),
               ],
               const SizedBox(height: EchoUiSpec.spaceLg),
-              EchoLiquidButton(
-                onPressed: onStart,
-                icon: Icons.qr_code_2_outlined,
-                label: '生成验证码',
-                accent: true,
-                expand: true,
-                style: GlassButtonStyle.filled,
+              SizedBox(
+                width: double.infinity,
+                child: EchoButton(
+                  onPressed: onStart,
+                  colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      EchoIcon(
+                        icon: Icons.qr_code_2_outlined,
+                        size: EchoUiSpec.iconSizeButton,
+                      ),
+                      SizedBox(width: EchoUiSpec.spaceSm),
+                      EchoText('生成验证码'),
+                    ],
+                  ),
+                ),
               ),
               const SizedBox(height: EchoUiSpec.spaceMd),
-              EchoLiquidButton(
-                onPressed: onToggleCapture,
-                icon: captureActive
-                    ? Icons.cast_connected_outlined
-                    : Icons.cast_outlined,
-                label: captureActive ? '结束屏幕采集' : '授权并开始屏幕采集',
-                expand: true,
+              SizedBox(
+                width: double.infinity,
+                child: EchoButton(
+                  onPressed: onToggleCapture,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      EchoIcon(
+                        icon: captureActive
+                            ? Icons.cast_connected_outlined
+                            : Icons.cast_outlined,
+                        size: EchoUiSpec.iconSizeButton,
+                      ),
+                      const SizedBox(width: EchoUiSpec.spaceSm),
+                      EchoText(captureActive ? '结束屏幕采集' : '授权并开始屏幕采集'),
+                    ],
+                  ),
+                ),
               ),
             ],
           ),
@@ -1953,7 +1973,7 @@ class HostTab extends StatelessWidget {
 
 class UpdateAnnouncementDialog extends StatefulWidget {
   static const String announcementBody = '''
-【更新公告】BETA-0.1.0.0-35.0.1版本现已发布，感谢大家的耐心等待，同时欢迎大家安装体验新版本内容。
+【更新公告】BETA-0.1.0.0-34.0.1版本现已发布，感谢大家的耐心等待，同时欢迎大家安装体验新版本内容。
 
 更新日志：
 • 新增 白色剪影通知小图标
@@ -2041,47 +2061,90 @@ class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
   Widget build(BuildContext context) {
     final colors = MiuixTheme.of(context).colors;
     final size = MediaQuery.sizeOf(context);
-    final canSkip = !widget.enforceReading || !_contentScrollable;
-    final buttonLabel = canSkip
-        ? '我知道了'
-        : _remainingSeconds > 0
-            ? '请阅读 $_remainingSeconds 秒'
-            : _reachedBottom
-                ? '我知道了'
-                : '请继续阅读至底部';
     return PopScope(
       canPop: !widget.enforceReading || !_contentScrollable,
-      child: GlassDialog(
-        title: '更新公告',
-        maxWidth: 420,
-        actionShape: const LiquidRoundedRectangle(borderRadius: 24),
-        actionTextStyle: const TextStyle(
-          fontFamily: 'MiSans',
-          fontSize: 15,
-          fontWeight: FontWeight.w500,
+      child: Dialog(
+        insetPadding: const EdgeInsets.symmetric(
+          horizontal: EchoUiSpec.spaceXl,
+          vertical: EchoUiSpec.spaceXl,
         ),
-        content: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: size.height * 0.45),
-          child: Scrollbar(
-            controller: _scrollController,
-            thumbVisibility: true,
-            child: SingleChildScrollView(
-              controller: _scrollController,
-              child: EchoText(
-                UpdateAnnouncementDialog.announcementBody,
-                color: colors.onSurfaceVariantSummary,
-              ),
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(EchoUiSpec.cardCornerRadius)),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: 420,
+            maxHeight: size.height * 0.72,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(EchoUiSpec.spaceLg),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Row(
+                  children: [
+                    EchoIcon(
+                      icon: Icons.campaign_outlined,
+                      size: EchoUiSpec.iconSizeCard,
+                      selected: true,
+                    ),
+                    SizedBox(width: EchoUiSpec.spaceMd),
+                    Expanded(
+                      child: EchoText(
+                        '更新公告',
+                        fontSize: EchoUiSpec.fontSizeTitle,
+                        fontWeight: EchoUiSpec.fontWeightTitle,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: EchoUiSpec.spaceMd),
+                Flexible(
+                  child: Scrollbar(
+                    controller: _scrollController,
+                    thumbVisibility: true,
+                    child: SingleChildScrollView(
+                      controller: _scrollController,
+                      child: EchoText(
+                        UpdateAnnouncementDialog.announcementBody,
+                        color: colors.onSurfaceVariantSummary,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: EchoUiSpec.spaceLg),
+                Builder(
+                  builder: (context) {
+                    final canSkip =
+                        !widget.enforceReading || !_contentScrollable;
+                    final buttonLabel = canSkip
+                        ? '我知道了'
+                        : _remainingSeconds > 0
+                            ? '请阅读 $_remainingSeconds 秒'
+                            : _reachedBottom
+                                ? '我知道了'
+                                : '请继续阅读至底部';
+                    return SizedBox(
+                      width: double.infinity,
+                      child: EchoButton(
+                        hapticFeedback: false,
+                        onPressed: _canConfirm ? _confirm : null,
+                        colors:
+                            MiuixButtonDefaults.buttonColorsPrimary(context),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            EchoText(buttonLabel),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
             ),
           ),
         ),
-        actions: [
-          GlassDialogAction(
-            label: buttonLabel,
-            onPressed: _canConfirm ? _confirm : null,
-            tintColor: colors.primary.withValues(alpha: 0.35),
-            foregroundColor: colors.onSurface,
-          ),
-        ],
       ),
     );
   }
@@ -2091,9 +2154,9 @@ Future<void> showUpdateAnnouncement(
   BuildContext context, {
   bool enforceReading = true,
 }) {
-  return showEchoGlassDialog<void>(
+  return showDialog<void>(
     context: context,
-    barrierLabel: '更新公告',
+    barrierDismissible: false,
     builder: (_) => UpdateAnnouncementDialog(enforceReading: enforceReading),
   );
 }
@@ -2271,13 +2334,24 @@ class _ProfileTabState extends State<ProfileTab> {
                         subtitle: '点击登录后展示账号名与唯一用户 ID。',
                       ),
                       const SizedBox(height: EchoUiSpec.spaceLg),
-                      EchoLiquidButton(
-                        onPressed: _openLogin,
-                        icon: Icons.login_outlined,
-                        label: '登录账号',
-                        accent: true,
-                        expand: true,
-                        style: GlassButtonStyle.filled,
+                      SizedBox(
+                        width: double.infinity,
+                        child: EchoButton(
+                          onPressed: _openLogin,
+                          colors:
+                              MiuixButtonDefaults.buttonColorsPrimary(context),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              EchoIcon(
+                                icon: Icons.login_outlined,
+                                size: EchoUiSpec.iconSizeButton,
+                              ),
+                              SizedBox(width: EchoUiSpec.spaceSm),
+                              EchoText('登录账号'),
+                            ],
+                          ),
+                        ),
                       ),
                     ],
                     EchoMemberPanel(
@@ -2307,16 +2381,27 @@ class _ProfileTabState extends State<ProfileTab> {
                       subtitle: '遇到卡顿、闪退或异常时，可在这里打开原生反馈弹窗；运行日志会随反馈内容一并带出。',
                     ),
                     const SizedBox(height: EchoUiSpec.spaceLg),
-                    EchoLiquidButton(
-                      onPressed: () =>
-                          BugReportController.instance.showFeedback(
-                        message: '手动反馈：请描述遇到的现象、操作步骤和设备信息。',
+                    SizedBox(
+                      width: double.infinity,
+                      child: EchoButton(
+                        onPressed: () =>
+                            BugReportController.instance.showFeedback(
+                          message: '手动反馈：请描述遇到的现象、操作步骤和设备信息。',
+                        ),
+                        colors:
+                            MiuixButtonDefaults.buttonColorsPrimary(context),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            EchoIcon(
+                              icon: Icons.bug_report_outlined,
+                              size: EchoUiSpec.iconSizeButton,
+                            ),
+                            SizedBox(width: EchoUiSpec.spaceSm),
+                            EchoText('反馈问题'),
+                          ],
+                        ),
                       ),
-                      icon: Icons.bug_report_outlined,
-                      label: '反馈问题',
-                      accent: true,
-                      expand: true,
-                      style: GlassButtonStyle.filled,
                     ),
                   ],
                 ),
@@ -2332,14 +2417,25 @@ class _ProfileTabState extends State<ProfileTab> {
                       subtitle: '查看本次版本的更新说明。',
                     ),
                     const SizedBox(height: EchoUiSpec.spaceLg),
-                    EchoLiquidButton(
-                      onPressed: () => showUpdateAnnouncement(context,
-                          enforceReading: false),
-                      icon: Icons.campaign_outlined,
-                      label: '查看公告',
-                      accent: true,
-                      expand: true,
-                      style: GlassButtonStyle.filled,
+                    SizedBox(
+                      width: double.infinity,
+                      child: EchoButton(
+                        onPressed: () => showUpdateAnnouncement(context,
+                            enforceReading: false),
+                        colors:
+                            MiuixButtonDefaults.buttonColorsPrimary(context),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            EchoIcon(
+                              icon: Icons.campaign_outlined,
+                              size: EchoUiSpec.iconSizeButton,
+                            ),
+                            SizedBox(width: EchoUiSpec.spaceSm),
+                            EchoText('查看公告'),
+                          ],
+                        ),
+                      ),
                     ),
                   ],
                 ),

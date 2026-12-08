@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../core/adaptive_layout.dart';
 import 'echo_ui.dart';
@@ -92,55 +91,23 @@ class EchoTabSection extends StatelessWidget {
     required this.selectedIndex,
     required this.onSelected,
     required this.child,
-    this.glass = false,
   });
 
   final List<String> tabs;
   final int selectedIndex;
   final ValueChanged<int> onSelected;
   final Widget child;
-  final bool glass;
 
   @override
   Widget build(BuildContext context) {
-    final colors = MiuixTheme.of(context).colors;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (glass)
-          GlassAdaptiveScope(
-            minQuality: GlassQuality.premium,
-            initialQuality: GlassQuality.premium,
-            child: GlassSegmentedControl(
-              quality: GlassQuality.premium,
-              segments: [for (final tab in tabs) GlassSegment(label: tab)],
-              selectedIndex: selectedIndex,
-              onSegmentSelected: onSelected,
-              height: 42,
-              borderRadius: GlassDefaults.capsuleRadius,
-              indicatorBorderRadius: GlassDefaults.capsuleRadius,
-              selectedTextStyle: TextStyle(
-                fontFamily: 'MiSans',
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-                color: colors.onSurface,
-                decoration: TextDecoration.none,
-              ),
-              unselectedTextStyle: TextStyle(
-                fontFamily: 'MiSans',
-                fontSize: 16,
-                fontWeight: FontWeight.w500,
-                color: colors.onSurfaceVariantSummary,
-                decoration: TextDecoration.none,
-              ),
-            ),
-          )
-        else
-          MiuixTabRow(
-            tabs: tabs,
-            selectedTabIndex: selectedIndex,
-            onTabSelected: onSelected,
-          ),
+        MiuixTabRow(
+          tabs: tabs,
+          selectedTabIndex: selectedIndex,
+          onTabSelected: onSelected,
+        ),
         const SizedBox(height: EchoUiSpec.cardGap),
         Expanded(child: child),
       ],
