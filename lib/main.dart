@@ -567,27 +567,15 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     final sidebarExpanded = constraints.maxWidth >= 700;
     const appBarHeight = 48.0;
 
-    final brand = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(
-          Icons.waves_outlined,
-          size: 26,
-          color: colors.onSurface,
-          semanticLabel: '同频 EchoTone',
-        ),
-        const SizedBox(width: 8),
-        Text(
-          '同频 EchoTone',
-          style: TextStyle(
-            fontFamily: 'MiSans',
-            fontSize: 20,
-            fontWeight: FontWeight.w600,
-            color: colors.onSurface,
-            decoration: TextDecoration.none,
-          ),
-        ),
-      ],
+    final brand = Text(
+      '同频 EchoTone',
+      style: TextStyle(
+        fontFamily: 'MiSans',
+        fontSize: 20,
+        fontWeight: FontWeight.w600,
+        color: colors.onSurface,
+        decoration: TextDecoration.none,
+      ),
     );
 
     final pages = AnimatedBuilder(
@@ -897,12 +885,6 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
           containerColor: navTheme.colors.surface,
           topBar: MiuixSmallTopAppBar(
             title: '同频 EchoTone',
-            navigationIcon: Icon(
-              Icons.waves_outlined,
-              size: 24,
-              color: navTheme.colors.onSurface,
-              semanticLabel: '同频 EchoTone',
-            ),
           ),
           snackbarHost: MiuixSnackbarHost(state: _snackbarHostState),
           bottomBar: useRail ? null : (legacyUi ? legacyNavigation : null),
