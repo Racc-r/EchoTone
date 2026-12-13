@@ -2,7 +2,7 @@
 
 ## 版本
 - Release：versionName `ALPHA-0.0.2.3-261203.0.1`，versionCode `23`
-- Debug：versionName `BETA-0.1.0.0-36.0.1`，versionCode `36`
+- Debug：versionName `BETA-0.1.0.0-37.0.1`，versionCode `37`
 - UI：按 `flutter_miuix` / Miuix Skill 的 HyperOS 风格组件组织；本地 Skill 指南位于 `.claude/skills/flutter-miuix/`。
 
 ## 技术栈
@@ -31,7 +31,7 @@
 - Flutter 3.50.1 stable、Dart 3.14.0、Rust 1.100.1 已在本环境安装验证；Rust Android cdylib 已随 APK 打包到 arm64-v8a 与 armeabi-v7a。
 - 0.0.1.7 起使用 release 构建；APK 使用独立 `android/app/release.jks` 签名。
 - Release 构建配置：applicationId `com.qikexing.echotone`；versionCode `23`；versionName `ALPHA-0.0.2.3-261203.0.1`；minSdk 24；targetSdk 37；ABI `arm64-v8a`、`armeabi-v7a`。
-- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `36`；versionName `BETA-0.1.0.0-36.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
+- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `37`；versionName `BETA-0.1.0.0-37.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
 - 前端源码留在 `main`，后端源码分别留在三个后端分支；各分支保持独立，不执行分支合并；后端能力仍未在界面正式接线。
 
 ## 小米澎湃OS 适配（对照开放平台官方标准实现）
@@ -70,6 +70,7 @@
 - 运行时权限由 `lib/core/permission_guard.dart` 按具体业务动作申请；厂商 ROM 的特殊行为待真机核对。
 
 ## 本版已完成
+- BETA 37.0.1（versionCode 37）：递增 Debug 版本号；保留 36.0.1 的非 MIUI/澎湃 OS 玻璃界面、浅色参考背景与底栏配色调整，玻璃材质与其他功能不变。
 - BETA 36.0.1（versionCode 36）：移除隔离的玻璃按钮、玻璃分段控件、玻璃返回按钮与玻璃反馈/公告弹窗；保留底栏/侧边导航切换页面时的横向淡入滑动过渡。导航切换不触发触感，普通 EchoButton 保留默认点按触感，公告确认按钮保持无触感；原生反馈日志入口保留。回归校验为 18 个 Flutter 测试、7 个 Rust 测试通过，Go 服务端构建通过，静态分析保留 7 条基线 info。
 - BETA 35.0.1（versionCode 35）：纳入液态玻璃操作按钮、主控/被控玻璃分段控件与导航切换过渡，二级页使用玻璃返回按钮；公告弹窗保留缩放淡入动画。反馈日志入口仍使用原有原生对话框，未替换为玻璃反馈弹窗；品牌图片、启动器图标与其他品牌素材不进入前端源码树。回归校验为 19 个 Flutter 测试、7 个 Rust 测试通过，Go 服务端构建通过，静态分析保留 11 条基线 info。
 - BETA 34.0.1（versionCode 34）：递增 Debug 版本号；保留 33.0.1 的条件式柔光玻璃底栏与 MIUIX surface 页面背景层级，其余功能与源码状态不变。回归校验为 18 个 Flutter 测试、7 个 Rust 测试通过，Go 服务端构建通过，静态分析保留 7 条基线 info。
