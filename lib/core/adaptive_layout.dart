@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../ui/echo_glass_ui_scope.dart';
 import 'platform_compatibility.dart';
 
 /// 手机、窄分屏与平板窗口共用的响应式布局基线。
@@ -53,11 +54,17 @@ class AdaptiveLayout {
     BuildContext context,
     BoxConstraints constraints,
   ) {
+    final glassSideNavigation =
+        EchoGlassUiScope.of(context) && useSideNavigationBar(context, constraints);
     if (PlatformCompatibility.instance.legacyUi ||
-        useSideNavigation(context, constraints)) {
+        (!EchoGlassUiScope.of(context) &&
+            useSideNavigation(context, constraints))) {
       return EdgeInsets.zero;
     }
     final systemBottom = MediaQuery.viewPaddingOf(context).bottom;
+    if (glassSideNavigation) {
+      return EdgeInsets.only(bottom: systemBottom + 24);
+    }
     final navBottomSpacing = bottomBarPadding(constraints).bottom;
     return EdgeInsets.only(
       bottom: floatingNavBarHeight + navBottomSpacing + systemBottom + 32,
@@ -75,5 +82,13 @@ class AdaptiveLayout {
     BoxConstraints constraints,
   ) {
     return isLandscape(context) && constraints.maxWidth >= tabletBreakpoint;
+  }
+
+  /// Liquid Glass 在横屏、平板与展开态折叠屏上使用左侧导航栏。
+  static bool useSideNavigationBar(
+    BuildContext context,
+    BoxConstraints constraints,
+  ) {
+    return isLandscape(context) || constraints.maxWidth >= tabletBreakpoint;
   }
 }
