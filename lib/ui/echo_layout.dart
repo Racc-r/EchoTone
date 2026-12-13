@@ -24,14 +24,22 @@ class EchoGlassBackdrop extends StatelessWidget {
     final colors = MiuixTheme.of(context).colors;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final surface = colors.surface;
-    final topGlow = Color.alphaBlend(
-      colors.primary.withValues(alpha: dark ? 0.22 : 0.14),
-      surface,
-    );
-    final bottomGlow = Color.alphaBlend(
-      colors.secondary.withValues(alpha: dark ? 0.20 : 0.12),
-      surface,
-    );
+    final topGlow = dark
+        ? Color.alphaBlend(
+            colors.primary.withValues(alpha: 0.22),
+            surface,
+          )
+        : const Color(0xFFFFFFFF);
+    final middleGlow = dark ? surface : const Color(0xFFF7FCFF);
+    final bottomGlow = dark
+        ? Color.alphaBlend(
+            colors.secondary.withValues(alpha: 0.20),
+            surface,
+          )
+        : const Color(0xFFF6F7F9);
+    final ambientGlow = dark
+        ? colors.primary.withValues(alpha: 0.20)
+        : const Color(0xFFE6F7FF).withValues(alpha: 0.55);
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -40,7 +48,7 @@ class EchoGlassBackdrop extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: [topGlow, surface, bottomGlow],
+              colors: [topGlow, middleGlow, bottomGlow],
               stops: const [0, 0.55, 1],
             ),
           ),
@@ -56,8 +64,8 @@ class EchoGlassBackdrop extends StatelessWidget {
                 shape: BoxShape.circle,
                 gradient: RadialGradient(
                   colors: [
-                    colors.primary.withValues(alpha: dark ? 0.20 : 0.12),
-                    colors.primary.withValues(alpha: 0),
+                    ambientGlow,
+                    ambientGlow.withValues(alpha: 0),
                   ],
                 ),
               ),

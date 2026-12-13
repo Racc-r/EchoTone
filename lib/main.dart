@@ -711,11 +711,15 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
   Widget _buildGlassTabBar(BuildContext context, double tint) {
     final colors = MiuixTheme.of(context).colors;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final activeColor = dark ? colors.primary : const Color(0xFFEF5B2B);
     // The bar was designed to stay clear by default; only the tinted half of
     // the slider adds a white glass tint to it.
-    final barTint = tint <= 0.45
-        ? const Color(0x00000000)
-        : echoGlassTintColor(Theme.of(context).brightness, tint);
+    final barTint = dark
+        ? tint <= 0.45
+            ? const Color(0x00000000)
+            : echoGlassTintColor(Theme.of(context).brightness, tint)
+        : const Color(0xD9FAFAFA);
     final barBlur =
         tint <= 0.45 ? 5 * (tint / 0.45) : 5 + 3 * ((tint - 0.45) / 0.55);
     return GlassAdaptiveScope(
@@ -729,9 +733,9 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         ],
         selectedIndex: _bottomIndex,
         onTabSelected: _selectTab,
-        selectedIconColor: colors.primary,
+        selectedIconColor: activeColor,
         unselectedIconColor: colors.onSurfaceVariantSummary,
-        selectedLabelColor: colors.primary,
+        selectedLabelColor: activeColor,
         unselectedLabelColor: colors.onSurfaceVariantSummary,
         labelFontSize: 11,
         quality: GlassQuality.premium,
