@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
@@ -130,20 +129,14 @@ class EchoMotion {
   static const Curve spatialCurve = Curves.easeInOutCubic;
 }
 
-/// Compose `HapticFeedbackType` 在 Flutter 中的对应触感入口。
+/// 按钮回调包装：导航与普通按钮均不触发系统点按触感。
 class EchoHaptic {
   EchoHaptic._();
 
-  /// 点按触感：先轻量选择反馈，再执行原回调。
-  static VoidCallback? tapGuard(VoidCallback? onPressed) {
-    if (onPressed == null) return null;
-    return () {
-      HapticFeedback.selectionClick();
-      onPressed();
-    };
-  }
+  /// 直接执行原回调，不发送选择触感。
+  static VoidCallback? tapGuard(VoidCallback? onPressed) => onPressed;
 
-  static void longPress() => HapticFeedback.mediumImpact();
+  static void longPress() {}
 }
 
 /// 统一图标包装：全部使用 Material outline 线性字形，三态颜色由语义角色解析。

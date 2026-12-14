@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -542,7 +541,6 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
   void _selectTab(int index) {
     if (index == _bottomIndex) return;
-    HapticFeedback.selectionClick();
     final forward = index > _bottomIndex;
     setState(() {
       _bottomIndex = index;
@@ -700,7 +698,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   Widget _buildGlassTabBar(BuildContext context, double tint) {
     final colors = MiuixTheme.of(context).colors;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final activeColor = dark ? colors.primary : const Color(0xFFEF5B2B);
+    final activeColor = colors.primary;
     // The bar was designed to stay clear by default; only the tinted half of
     // the slider adds a white glass tint to it.
     final barTint = dark
@@ -2507,11 +2505,16 @@ class _ProfileTabState extends State<ProfileTab> {
   }
 
   Future<void> _openLogin() async {
+    final useExpandRoute = PlatformCompatibility.instance.usesOtherSystemUi;
     final result = await Navigator.of(context).push<EchoAccountProfile>(
-      EchoExpandPageRoute<EchoAccountProfile>(
-        fromRect: _sourceRect(_loginButtonKey),
-        builder: (context) => const AccountLoginPage(),
-      ),
+      useExpandRoute
+          ? EchoExpandPageRoute<EchoAccountProfile>(
+              fromRect: _sourceRect(_loginButtonKey),
+              builder: (context) => const AccountLoginPage(),
+            )
+          : MaterialPageRoute<EchoAccountProfile>(
+              builder: (context) => const AccountLoginPage(),
+            ),
     );
     if (result == null || !mounted) return;
     setState(() => _loading = true);
@@ -2538,7 +2541,7 @@ class _ProfileTabState extends State<ProfileTab> {
 
   void _openFriends() {
     Navigator.of(context).push<void>(
-      CupertinoPageRoute<void>(
+      MaterialPageRoute<void>(
         builder: (context) => const FriendsPage(),
       ),
     );
@@ -2546,7 +2549,7 @@ class _ProfileTabState extends State<ProfileTab> {
 
   void _openDisplaySettings() {
     Navigator.of(context).push<void>(
-      CupertinoPageRoute<void>(
+      MaterialPageRoute<void>(
         builder: (context) => const DisplaySettingsPage(),
       ),
     );
