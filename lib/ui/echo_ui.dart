@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
-import '../core/platform_compatibility.dart';
 import '../network/share_message.dart';
 import 'echo_glass_ui_scope.dart';
 
