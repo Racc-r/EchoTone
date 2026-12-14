@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import '../core/platform_compatibility.dart';
 import '../network/share_message.dart';
 import 'echo_glass_ui_scope.dart';
 
@@ -397,13 +398,29 @@ class EchoGlassPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = MiuixTheme.of(context);
-    return Container(
-      decoration: ShapeDecoration(
-        color: theme.colors.surfaceContainerHigh,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(cornerRadius),
+    if (PlatformCompatibility.instance.legacyUi) {
+      return Container(
+        decoration: ShapeDecoration(
+          color: theme.colors.surfaceContainerHigh,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(cornerRadius),
+          ),
         ),
-      ),
+        child: Padding(padding: padding, child: child),
+      );
+    }
+
+    final dark = theme.brightness == Brightness.dark;
+    return MiuixGlassPanel(
+      // 未接入 backdrop 捕获时，面板由组件内部降级为实色；填充取语义
+      // surfaceContainerHigh，避免沿用包内置的硬编码白 / 深灰底。若后续接入
+      // backdrop，捕获层必须与本面板互为兄弟节点，不得包进同一采样子树。
+      fill: theme.colors.surfaceContainerHigh,
+      material: MiuixGlassMaterials.popupViewGlass(dark),
+      stroke: MiuixGlassStrokes.small(dark),
+      shadow: MiuixGlassShadows.regular,
+      shape: MiuixGlassShape(cornerRadius: cornerRadius),
+      shading: false,
       child: Padding(padding: padding, child: child),
     );
   }

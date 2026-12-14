@@ -25,7 +25,7 @@ void main() {
 
     await tester.pumpWidget(const RemoteControlApp());
     expect(find.text('开发中版本，可能有异常问题，请及时反馈'), findsNothing);
-    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byType(MiuixGlassNavigationBar), findsOneWidget);
 
     final portraitControlTitle = find.text('控制设备');
     expect(

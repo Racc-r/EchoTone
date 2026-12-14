@@ -40,24 +40,17 @@ class EchoLiquidButton extends StatelessWidget {
         onPressed: effectiveEnabled ? onPressed : null,
         colors:
             accent ? MiuixButtonDefaults.buttonColorsPrimary(context) : null,
-        child: Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontFamily: 'MiSans',
-            fontSize: EchoUiSpec.fontSizeBody,
-            fontWeight: FontWeight.w500,
-            color: MiuixTheme.of(context).colors.onSurface,
-            decoration: TextDecoration.none,
-          ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            EchoIcon(icon: icon, size: EchoUiSpec.iconSizeButton),
+            const SizedBox(width: EchoUiSpec.spaceSm),
+            EchoText(label),
+          ],
         ),
       );
       if (!expand) return Center(child: fallback);
-      return SizedBox(
-        width: double.infinity,
-        child: fallback,
-      );
+      return SizedBox(width: double.infinity, child: fallback);
     }
     final button = GlassButton.custom(
       onTap: effectiveEnabled ? onPressed! : () {},

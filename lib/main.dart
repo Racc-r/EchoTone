@@ -698,7 +698,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   Widget _buildGlassTabBar(BuildContext context, double tint) {
     final colors = MiuixTheme.of(context).colors;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final activeColor = colors.primary;
+    final activeColor = dark ? colors.primary : const Color(0xFFEF5B2B);
     // The bar was designed to stay clear by default; only the tinted half of
     // the slider adds a white glass tint to it.
     final barTint = dark
@@ -790,6 +790,13 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         final useRail = AdaptiveLayout.useSideNavigation(context, constraints);
         final legacyUi = PlatformCompatibility.instance.legacyUi;
         final navTheme = MiuixTheme.of(context);
+        final navDark = navTheme.colors.background.computeLuminance() < .5;
+        final navFill =
+            navDark ? const Color(0xFF2C2C2C) : const Color(0xFFFFFFFF);
+        final navMaterial = MiuixGlassMaterials.puredThinGlass(
+          navDark,
+        ).copyWith(blurRadius: 12);
+
         final Widget legacyNavigation = NavigationBar(
           selectedIndex: _bottomIndex,
           onDestinationSelected: _selectTab,
@@ -821,13 +828,64 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
           ],
         );
 
+        final Widget highNavigation = Padding(
+          padding: AdaptiveLayout.bottomBarPadding(constraints),
+          child: ClipPath(
+            clipper: const ShapeBorderClipper(shape: StadiumBorder()),
+            child: DecoratedBox(
+              decoration: ShapeDecoration(
+                color: navFill,
+                shape: const StadiumBorder(),
+              ),
+              child: MiuixGlassNavigationBar(
+                backdrop: _glassBackdropActive ? _navBackdrop : null,
+                material: navMaterial,
+                items: [
+                  MiuixGlassNavigationItem(
+                    icon: EchoIcon(
+                      icon: Icons.touch_app_outlined,
+                      size: EchoUiSpec.iconSizeNav,
+                      selected: _bottomIndex == 0,
+                      label: '控制',
+                    ),
+                    label: '控制',
+                    contentDescription: '控制',
+                  ),
+                  MiuixGlassNavigationItem(
+                    icon: EchoIcon(
+                      icon: Icons.screen_share_outlined,
+                      size: EchoUiSpec.iconSizeNav,
+                      selected: _bottomIndex == 1,
+                      label: '分享',
+                    ),
+                    label: '分享',
+                    contentDescription: '分享',
+                  ),
+                  MiuixGlassNavigationItem(
+                    icon: EchoIcon(
+                      icon: Icons.person_outline,
+                      size: EchoUiSpec.iconSizeNav,
+                      selected: _bottomIndex == 2,
+                      label: '我的',
+                    ),
+                    label: '我的',
+                    contentDescription: '我的',
+                  ),
+                ],
+                selectedIndex: _bottomIndex,
+                onSelect: _selectTab,
+              ),
+            ),
+          ),
+        );
+
         return MiuixScaffold(
           containerColor: navTheme.colors.surface,
           topBar: MiuixSmallTopAppBar(
             title: '同频 EchoTone',
           ),
           snackbarHost: MiuixSnackbarHost(state: _snackbarHostState),
-          bottomBar: useRail ? null : legacyNavigation,
+          bottomBar: useRail ? null : (legacyUi ? legacyNavigation : null),
           content: (padding) {
             Widget buildBody(BoxConstraints bodyConstraints) {
               return EchoResponsiveBody(
@@ -940,6 +998,23 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
             if (!useRail && legacyUi) {
               return buildBody(constraints);
+            }
+
+            if (!useRail) {
+              return Stack(
+                children: [
+                  buildBody(constraints),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: SafeArea(
+                      top: false,
+                      child: highNavigation,
+                    ),
+                  ),
+                ],
+              );
             }
 
             return Row(
@@ -1160,6 +1235,7 @@ class _ControlPanel extends StatelessWidget {
         if (!landscape) title,
         Expanded(
           child: EchoTabSection(
+            glass: true,
             tabs: const ['主控端', '被控端'],
             selectedIndex: roleIndex,
             onSelected: onRoleChanged,
@@ -1754,18 +1830,7 @@ class _MessagePanelState extends State<_MessagePanel> {
                 child: Center(
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 480),
-                    child: Container(
-                      decoration: ShapeDecoration(
-                        color: MiuixTheme.of(context)
-                            .colors
-                            .surfaceContainerHigh,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(
-                            EchoUiSpec.cardCornerRadius,
-                          ),
-                        ),
-                      ),
-                      padding: const EdgeInsets.all(EchoUiSpec.spaceMd),
+                    child: EchoGlassPanel(
                       child: Row(
                         children: [
                           Expanded(
@@ -2440,16 +2505,11 @@ class _ProfileTabState extends State<ProfileTab> {
   }
 
   Future<void> _openLogin() async {
-    final useExpandRoute = PlatformCompatibility.instance.usesOtherSystemUi;
     final result = await Navigator.of(context).push<EchoAccountProfile>(
-      useExpandRoute
-          ? EchoExpandPageRoute<EchoAccountProfile>(
-              fromRect: _sourceRect(_loginButtonKey),
-              builder: (context) => const AccountLoginPage(),
-            )
-          : MaterialPageRoute<EchoAccountProfile>(
-              builder: (context) => const AccountLoginPage(),
-            ),
+      EchoExpandPageRoute<EchoAccountProfile>(
+        fromRect: _sourceRect(_loginButtonKey),
+        builder: (context) => const AccountLoginPage(),
+      ),
     );
     if (result == null || !mounted) return;
     setState(() => _loading = true);
@@ -2699,26 +2759,21 @@ class _CodeBadge extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Flexible(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const EchoIcon(
-                  icon: Icons.password_outlined,
-                  size: EchoUiSpec.iconSizeSmall,
-                ),
-                const SizedBox(width: EchoUiSpec.spaceSm),
-                Flexible(
-                  child: EchoText(
-                    '本机验证码',
-                    color: colors.onSurfaceVariantSummary,
-                    fontSize: EchoUiSpec.fontSizeCaption,
-                  ),
-                ),
-              ],
-            ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const EchoIcon(
+                icon: Icons.password_outlined,
+                size: EchoUiSpec.iconSizeSmall,
+              ),
+              const SizedBox(width: EchoUiSpec.spaceSm),
+              EchoText(
+                '本机验证码',
+                color: colors.onSurfaceVariantSummary,
+                fontSize: EchoUiSpec.fontSizeCaption,
+              ),
+            ],
           ),
-          const SizedBox(width: EchoUiSpec.spaceSm),
           EchoText(
             code,
             fontWeight: EchoUiSpec.fontWeightTitle,
