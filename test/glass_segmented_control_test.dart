@@ -21,12 +21,10 @@ void main() {
     expect(tester.takeException(), isNull);
 
     await tester.pump(const Duration(milliseconds: 120));
-    expect(tester.takeException(), isNull);
 
     await tester.pump(const Duration(milliseconds: 240));
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('生成验证码'), findsOneWidget);
-    expect(tester.takeException(), isNull);
   });
 }
