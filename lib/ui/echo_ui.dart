@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../core/platform_compatibility.dart';
 import '../network/share_message.dart';
-import 'echo_glass_ui_scope.dart';
 
 /// EchoTone 共享设计系统：设计 token、动效/触感入口与统一外观组件。
 ///
@@ -129,14 +128,20 @@ class EchoMotion {
   static const Curve spatialCurve = Curves.easeInOutCubic;
 }
 
-/// 按钮回调包装：导航与普通按钮均不触发系统点按触感。
+/// Compose `HapticFeedbackType` 在 Flutter 中的对应触感入口。
 class EchoHaptic {
   EchoHaptic._();
 
-  /// 直接执行原回调，不发送选择触感。
-  static VoidCallback? tapGuard(VoidCallback? onPressed) => onPressed;
+  /// 点按触感：先轻量选择反馈，再执行原回调。
+  static VoidCallback? tapGuard(VoidCallback? onPressed) {
+    if (onPressed == null) return null;
+    return () {
+      HapticFeedback.selectionClick();
+      onPressed();
+    };
+  }
 
-  static void longPress() {}
+  static void longPress() => HapticFeedback.mediumImpact();
 }
 
 /// 统一图标包装：全部使用 Material outline 线性字形，三态颜色由语义角色解析。
@@ -221,7 +226,7 @@ class EchoText extends StatelessWidget {
   Widget build(BuildContext context) {
     return MiuixText(
       text,
-      color: color ?? MiuixTheme.of(context).colors.onSurface,
+      color: color,
       fontSize: fontSize,
       fontWeight: fontWeight,
       fontFamily: fontFamily,
@@ -257,23 +262,6 @@ class EchoCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (EchoGlassUiScope.of(context)) {
-      final content = onPressed == null
-          ? child
-          : GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: EchoHaptic.tapGuard(onPressed),
-              child: child,
-            );
-      return GlassContainer.card(
-        margin: margin,
-        padding: padding,
-        quality: GlassQuality.standard,
-        shape: LiquidRoundedSuperellipse(borderRadius: cornerRadius),
-        child: content,
-      );
-    }
-
     final theme = MiuixTheme.of(context);
     final light = theme.brightness == Brightness.light;
     final shadows = light
@@ -294,83 +282,6 @@ class EchoCard extends StatelessWidget {
         insideMargin: padding,
         onPressed: onPressed,
         child: child,
-      ),
-    );
-  }
-}
-
-/// 统一输入框：普通界面沿用 Miuix，玻璃界面使用 Liquid Glass 输入表面。
-class EchoTextField extends StatelessWidget {
-  const EchoTextField({
-    super.key,
-    required this.controller,
-    required this.label,
-    this.icon,
-    this.keyboardType,
-    this.obscureText = false,
-    this.singleLine = false,
-    this.maxLines,
-    this.onSubmitted,
-  });
-
-  final TextEditingController controller;
-  final String label;
-  final IconData? icon;
-  final TextInputType? keyboardType;
-  final bool obscureText;
-  final bool singleLine;
-  final int? maxLines;
-  final ValueChanged<String>? onSubmitted;
-
-  @override
-  Widget build(BuildContext context) {
-    if (!EchoGlassUiScope.of(context)) {
-      return MiuixTextField(
-        controller: controller,
-        keyboardType: keyboardType,
-        label: label,
-        leadingIcon: icon == null
-            ? null
-            : Padding(
-                padding: const EdgeInsets.only(left: 12, right: 10),
-                child: EchoIcon(icon: icon!),
-              ),
-        singleLine: singleLine,
-        obscureText: obscureText,
-        onSubmitted: onSubmitted,
-      );
-    }
-
-    final colors = MiuixTheme.of(context).colors;
-    return GlassTextField(
-      controller: controller,
-      keyboardType: keyboardType,
-      obscureText: obscureText,
-      onSubmitted: onSubmitted,
-      placeholder: label,
-      prefixIcon: icon == null
-          ? null
-          : EchoIcon(
-              icon: icon!,
-              size: EchoUiSpec.iconSizeCard,
-            ),
-      maxLines: singleLine ? 1 : (maxLines ?? 3),
-      minHeight: 52,
-      shape: const LiquidRoundedRectangle(
-        borderRadius: EchoUiSpec.controlCornerRadius,
-      ),
-      quality: GlassQuality.standard,
-      textStyle: TextStyle(
-        fontFamily: 'MiSans',
-        fontSize: EchoUiSpec.fontSizeBody,
-        color: colors.onSurface,
-        decoration: TextDecoration.none,
-      ),
-      placeholderStyle: TextStyle(
-        fontFamily: 'MiSans',
-        fontSize: EchoUiSpec.fontSizeBody,
-        color: colors.onSurfaceVariantSummary,
-        decoration: TextDecoration.none,
       ),
     );
   }
@@ -445,29 +356,8 @@ class EchoButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final effective =
-        hapticFeedback ? EchoHaptic.tapGuard(onPressed) : onPressed;
-    if (EchoGlassUiScope.of(context)) {
-      final theme = MiuixTheme.of(context);
-      return GlassButton.custom(
-        onTap: effective ?? () {},
-        enabled: onPressed != null,
-        height: EchoUiSpec.touchTargetMin,
-        style: GlassButtonStyle.filled,
-        tintColor: primary ? theme.colors.primary : null,
-        shape: const LiquidRoundedRectangle(
-          borderRadius: EchoUiSpec.controlCornerRadius,
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: EchoUiSpec.spaceLg,
-          ),
-          child: child,
-        ),
-      );
-    }
     return MiuixButton(
-      onPressed: effective,
+      onPressed: hapticFeedback ? EchoHaptic.tapGuard(onPressed) : onPressed,
       colors: colors ??
           (primary ? MiuixButtonDefaults.buttonColorsPrimary(context) : null),
       minHeight: EchoUiSpec.touchTargetMin,
@@ -496,7 +386,6 @@ class EchoCardHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = MiuixTheme.of(context).colors;
-    final glass = EchoGlassUiScope.of(context);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -504,9 +393,7 @@ class EchoCardHeader extends StatelessWidget {
           width: EchoUiSpec.leadingBoxSize,
           height: EchoUiSpec.leadingBoxSize,
           decoration: BoxDecoration(
-            color: glass
-                ? colors.onSurface.withValues(alpha: 0.08)
-                : colors.surfaceContainerHigh,
+            color: colors.surfaceContainerHigh,
             borderRadius: BorderRadius.circular(EchoUiSpec.chipCornerRadius),
           ),
           child: EchoIcon(
@@ -562,7 +449,6 @@ class EchoEmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = MiuixTheme.of(context).colors;
-    final glass = EchoGlassUiScope.of(context);
     return Center(
       child: Padding(
         padding: const EdgeInsets.symmetric(
@@ -576,9 +462,7 @@ class EchoEmptyState extends StatelessWidget {
               width: EchoUiSpec.leadingBoxSize + EchoUiSpec.spaceSm,
               height: EchoUiSpec.leadingBoxSize + EchoUiSpec.spaceSm,
               decoration: BoxDecoration(
-                color: glass
-                    ? colors.onSurface.withValues(alpha: 0.08)
-                    : colors.surfaceContainerHigh,
+                color: colors.surfaceContainerHigh,
                 borderRadius:
                     BorderRadius.circular(EchoUiSpec.cardCornerRadius),
               ),

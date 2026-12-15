@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import '../core/adaptive_layout.dart';
-import 'echo_glass_back_button.dart';
 import 'echo_layout.dart';
 import 'echo_ui.dart';
 
@@ -118,14 +117,20 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
 
   @override
   Widget build(BuildContext context) {
-    return EchoPageScaffold(
-      title: '账号登录',
-      leading: EchoGlassBackButton(
-        onPressed: () => Navigator.of(context).maybePop(),
+    return MiuixScaffold(
+      topBar: MiuixSmallTopAppBar(
+        title: '账号登录',
+        navigationIcon: IconButton(
+          tooltip: '返回',
+          onPressed: () => Navigator.of(context).maybePop(),
+          icon: const EchoIcon(
+            icon: Icons.arrow_back_outlined,
+            size: EchoUiSpec.iconSizeCard,
+          ),
+        ),
       ),
-      content: (_, padding) => EchoResponsiveBody(
+      content: (padding) => EchoResponsiveBody(
         scaffoldPadding: padding,
-        topPadding: EchoUiSpec.spaceMd,
         constraints: BoxConstraints.tight(MediaQuery.sizeOf(context)),
         child: SingleChildScrollView(
           padding: AdaptiveLayout.floatingNavScrollPadding(
@@ -145,20 +150,26 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
                       subtitle: '账号名与唯一用户 ID 由后端保存，页面只展示登录结果。',
                     ),
                     const SizedBox(height: EchoUiSpec.spaceLg),
-                    EchoTextField(
+                    MiuixTextField(
                       controller: _username,
                       keyboardType: TextInputType.name,
                       label: '用户名',
-                      icon: Icons.person_outline,
+                      leadingIcon: const Padding(
+                        padding: EdgeInsets.only(left: 12, right: 10),
+                        child: EchoIcon(icon: Icons.person_outline),
+                      ),
                       singleLine: true,
                     ),
                     const SizedBox(height: EchoUiSpec.spaceLg),
-                    EchoTextField(
+                    MiuixTextField(
                       controller: _password,
                       obscureText: true,
                       keyboardType: TextInputType.visiblePassword,
                       label: '密码',
-                      icon: Icons.lock_outline,
+                      leadingIcon: const Padding(
+                        padding: EdgeInsets.only(left: 12, right: 10),
+                        child: EchoIcon(icon: Icons.lock_outline),
+                      ),
                       singleLine: true,
                     ),
                     if (_error != null) ...[
@@ -253,22 +264,26 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
 
   @override
   Widget build(BuildContext context) {
-    return EchoPageScaffold(
-      title: '个人资料',
-      leading: EchoGlassBackButton(
-        onPressed: () => Navigator.of(context).maybePop(),
+    return MiuixScaffold(
+      topBar: MiuixSmallTopAppBar(
+        title: '个人资料',
+        navigationIcon: IconButton(
+          tooltip: '返回',
+          onPressed: () => Navigator.of(context).maybePop(),
+          icon: const EchoIcon(
+            icon: Icons.arrow_back_outlined,
+            size: EchoUiSpec.iconSizeCard,
+          ),
+        ),
       ),
-      content: (_, padding) => EchoResponsiveBody(
+      content: (padding) => EchoResponsiveBody(
         scaffoldPadding: padding,
-        topPadding: EchoUiSpec.spaceMd,
         constraints: BoxConstraints.tight(MediaQuery.sizeOf(context)),
         child: EchoTabSection(
-          glass: true,
           tabs: const ['个人资料', '会员'],
           selectedIndex: _sectionIndex,
           onSelected: (index) => setState(() => _sectionIndex = index),
-          child: EchoTabSwitcher(
-            expand: true,
+          child: IndexedStack(
             index: _sectionIndex,
             children: [
               SingleChildScrollView(
@@ -285,18 +300,24 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
                         title: '基础资料',
                       ),
                       const SizedBox(height: EchoUiSpec.spaceLg),
-                      EchoTextField(
+                      MiuixTextField(
                         controller: _nickname,
                         keyboardType: TextInputType.name,
                         label: '昵称',
-                        icon: Icons.badge_outlined,
+                        leadingIcon: const Padding(
+                          padding: EdgeInsets.only(left: 12, right: 10),
+                          child: EchoIcon(icon: Icons.badge_outlined),
+                        ),
                         singleLine: true,
                       ),
                       const SizedBox(height: EchoUiSpec.spaceLg),
-                      EchoTextField(
+                      MiuixTextField(
                         controller: _bio,
                         label: '个人简介',
-                        icon: Icons.notes_outlined,
+                        leadingIcon: const Padding(
+                          padding: EdgeInsets.only(left: 12, right: 10),
+                          child: EchoIcon(icon: Icons.notes_outlined),
+                        ),
                       ),
                       const SizedBox(height: EchoUiSpec.spaceLg),
                       SizedBox(
@@ -356,14 +377,20 @@ class FriendsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return EchoPageScaffold(
-      title: '好友',
-      leading: EchoGlassBackButton(
-        onPressed: () => Navigator.of(context).maybePop(),
+    return MiuixScaffold(
+      topBar: MiuixSmallTopAppBar(
+        title: '好友',
+        navigationIcon: IconButton(
+          tooltip: '返回',
+          onPressed: () => Navigator.of(context).maybePop(),
+          icon: const EchoIcon(
+            icon: Icons.arrow_back_outlined,
+            size: EchoUiSpec.iconSizeCard,
+          ),
+        ),
       ),
-      content: (_, padding) => EchoResponsiveBody(
+      content: (padding) => EchoResponsiveBody(
         scaffoldPadding: padding,
-        topPadding: EchoUiSpec.spaceMd,
         constraints: BoxConstraints.tight(MediaQuery.sizeOf(context)),
         child: SingleChildScrollView(
           padding: AdaptiveLayout.floatingNavScrollPadding(

@@ -68,5 +68,4 @@ class DeviceInfoController {
         const <dynamic, dynamic>{};
     return PlatformSdkInfo.fromMap(map);
   }
-
 }
