@@ -119,16 +119,6 @@ class MainActivity : FlutterActivity() {
                         "release" to Build.VERSION.RELEASE.orEmpty()
                     ))
                 }
-                "getSystemProfile" -> {
-                    result.success(mapOf(
-                        "manufacturer" to Build.MANUFACTURER.orEmpty(),
-                        "brand" to Build.BRAND.orEmpty(),
-                        "device" to Build.DEVICE.orEmpty(),
-                        "product" to Build.PRODUCT.orEmpty(),
-                        "display" to Build.DISPLAY.orEmpty(),
-                        "fingerprint" to Build.FINGERPRINT.orEmpty()
-                    ))
-                }
                 else -> result.notImplemented()
             }
         }

@@ -54,18 +54,13 @@ void main() {
 
       await PlatformCompatibility.instance.ensureInitialized();
       await DisplaySettings.load();
-      final useLiquidGlass = PlatformCompatibility.instance.usesOtherSystemUi;
-      if (useLiquidGlass) {
-        await LiquidGlassWidgets.initialize();
-      }
+      await LiquidGlassWidgets.initialize();
       await MiuixGlassRendering.load();
       runApp(
-        useLiquidGlass
-            ? LiquidGlassWidgets.wrap(
-                child: const RemoteControlApp(),
-                adaptiveQuality: true,
-              )
-            : const RemoteControlApp(),
+        LiquidGlassWidgets.wrap(
+          child: const RemoteControlApp(),
+          adaptiveQuality: true,
+        ),
       );
     },
     (error, stack) => report.recordError(error, stack, context: 'Zone'),
@@ -185,7 +180,7 @@ class RemoteControlApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return EchoGlassUiScope(
-      enabled: PlatformCompatibility.instance.usesOtherSystemUi,
+      enabled: true,
       child: ValueListenableBuilder<double>(
         valueListenable: DisplaySettings.glassTint,
         builder: (context, tint, child) => GlassTheme(
@@ -788,7 +783,6 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     return LayoutBuilder(
       builder: (context, constraints) {
         final useRail = AdaptiveLayout.useSideNavigation(context, constraints);
-        final legacyUi = PlatformCompatibility.instance.legacyUi;
         final navTheme = MiuixTheme.of(context);
         final navDark = navTheme.colors.background.computeLuminance() < .5;
         final navFill =
@@ -796,37 +790,6 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         final navMaterial = MiuixGlassMaterials.puredThinGlass(
           navDark,
         ).copyWith(blurRadius: 12);
-
-        final Widget legacyNavigation = NavigationBar(
-          selectedIndex: _bottomIndex,
-          onDestinationSelected: _selectTab,
-          destinations: [
-            NavigationDestination(
-              icon: EchoIcon(
-                icon: Icons.touch_app_outlined,
-                size: EchoUiSpec.iconSizeNav,
-                selected: _bottomIndex == 0,
-              ),
-              label: '控制',
-            ),
-            NavigationDestination(
-              icon: EchoIcon(
-                icon: Icons.screen_share_outlined,
-                size: EchoUiSpec.iconSizeNav,
-                selected: _bottomIndex == 1,
-              ),
-              label: '分享',
-            ),
-            NavigationDestination(
-              icon: EchoIcon(
-                icon: Icons.person_outline,
-                size: EchoUiSpec.iconSizeNav,
-                selected: _bottomIndex == 2,
-              ),
-              label: '我的',
-            ),
-          ],
-        );
 
         final Widget highNavigation = Padding(
           padding: AdaptiveLayout.bottomBarPadding(constraints),
@@ -885,7 +848,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
             title: '同频 EchoTone',
           ),
           snackbarHost: MiuixSnackbarHost(state: _snackbarHostState),
-          bottomBar: useRail ? null : (legacyUi ? legacyNavigation : null),
+          bottomBar: useRail ? null : highNavigation,
           content: (padding) {
             Widget buildBody(BoxConstraints bodyConstraints) {
               return EchoResponsiveBody(
@@ -954,51 +917,28 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
               );
             }
 
-            final Widget railNavigation = legacyUi
-                ? NavigationRail(
-                    selectedIndex: _bottomIndex,
-                    onDestinationSelected: _selectTab,
-                    destinations: const [
-                      NavigationRailDestination(
-                        icon: Icon(Icons.touch_app_outlined),
-                        label: Text('控制'),
-                      ),
-                      NavigationRailDestination(
-                        icon: Icon(Icons.screen_share_outlined),
-                        label: Text('分享'),
-                      ),
-                      NavigationRailDestination(
-                        icon: Icon(Icons.person_outline),
-                        label: Text('我的'),
-                      ),
-                    ],
-                  )
-                : MiuixNavigationRail(
-                    children: [
-                      MiuixNavigationRailItem(
-                        selected: _bottomIndex == 0,
-                        onPressed: () => _selectTab(0),
-                        icon: const SizedBox.shrink(),
-                        label: '控制',
-                      ),
-                      MiuixNavigationRailItem(
-                        selected: _bottomIndex == 1,
-                        onPressed: () => _selectTab(1),
-                        icon: const SizedBox.shrink(),
-                        label: '分享',
-                      ),
-                      MiuixNavigationRailItem(
-                        selected: _bottomIndex == 2,
-                        onPressed: () => _selectTab(2),
-                        icon: const SizedBox.shrink(),
-                        label: '我的',
-                      ),
-                    ],
-                  );
-
-            if (!useRail && legacyUi) {
-              return buildBody(constraints);
-            }
+            final Widget railNavigation = MiuixNavigationRail(
+              children: [
+                MiuixNavigationRailItem(
+                  selected: _bottomIndex == 0,
+                  onPressed: () => _selectTab(0),
+                  icon: const SizedBox.shrink(),
+                  label: '控制',
+                ),
+                MiuixNavigationRailItem(
+                  selected: _bottomIndex == 1,
+                  onPressed: () => _selectTab(1),
+                  icon: const SizedBox.shrink(),
+                  label: '分享',
+                ),
+                MiuixNavigationRailItem(
+                  selected: _bottomIndex == 2,
+                  onPressed: () => _selectTab(2),
+                  icon: const SizedBox.shrink(),
+                  label: '我的',
+                ),
+              ],
+            );
 
             if (!useRail) {
               return Stack(
