@@ -18,6 +18,59 @@ class PlatformSdkInfo {
   }
 }
 
+/// Android 系统与机型标识，用于区分 MIUI / HyperOS 当前界面和其他系统占位界面。
+class SystemDeviceProfile {
+  final String manufacturer;
+  final String brand;
+  final String device;
+  final String product;
+  final String display;
+  final String fingerprint;
+
+  const SystemDeviceProfile({
+    required this.manufacturer,
+    required this.brand,
+    required this.device,
+    required this.product,
+    required this.display,
+    required this.fingerprint,
+  });
+
+  factory SystemDeviceProfile.fromMap(Map<dynamic, dynamic> map) {
+    String text(String key) => (map[key] as String? ?? '').trim();
+    return SystemDeviceProfile(
+      manufacturer: text('manufacturer'),
+      brand: text('brand'),
+      device: text('device'),
+      product: text('product'),
+      display: text('display'),
+      fingerprint: text('fingerprint'),
+    );
+  }
+
+  /// 机型代号 Zircon 固定归入其他系统，不随品牌或系统字符串改变。
+  bool get isZircon =>
+      device.toLowerCase() == 'zircon' || product.toLowerCase() == 'zircon';
+
+  bool get isMiuiOrHyperOs {
+    final haystack = [
+      manufacturer,
+      brand,
+      device,
+      product,
+      display,
+      fingerprint,
+    ].join(' ').toLowerCase();
+
+    return haystack.contains('miui') ||
+        haystack.contains('hyperos') ||
+        haystack.contains('hyper os') ||
+        haystack.contains('xiaomi') ||
+        haystack.contains('redmi') ||
+        haystack.contains('poco');
+  }
+}
+
 class DeviceIdentity {
   final String model;
   final String androidId;
@@ -67,5 +120,13 @@ class DeviceInfoController {
         ) ??
         const <dynamic, dynamic>{};
     return PlatformSdkInfo.fromMap(map);
+  }
+
+  Future<SystemDeviceProfile> getSystemProfile() async {
+    final map = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+          'getSystemProfile',
+        ) ??
+        const <dynamic, dynamic>{};
+    return SystemDeviceProfile.fromMap(map);
   }
 }
