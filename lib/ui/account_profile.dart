@@ -162,6 +162,7 @@ class _AccountLoginPageState extends State<AccountLoginPage>
   final TextEditingController _code = TextEditingController();
   final TextEditingController _password = TextEditingController();
   late final AnimationController _switchIconController;
+  late final CurvedAnimation _switchRotation;
   Timer? _codeTimer;
   Timer? _switchTimer;
   int _countdown = 0;
@@ -179,6 +180,10 @@ class _AccountLoginPageState extends State<AccountLoginPage>
     _switchIconController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 250),
+    );
+    _switchRotation = CurvedAnimation(
+      parent: _switchIconController,
+      curve: Curves.easeInOutCubic,
     );
     _identifier.addListener(_refreshSubmitState);
     _code.addListener(_refreshSubmitState);
@@ -215,6 +220,7 @@ class _AccountLoginPageState extends State<AccountLoginPage>
   void dispose() {
     _codeTimer?.cancel();
     _switchTimer?.cancel();
+    _switchRotation.dispose();
     _switchIconController.dispose();
     _identifier.removeListener(_refreshSubmitState);
     _code.removeListener(_refreshSubmitState);
@@ -414,8 +420,7 @@ class _AccountLoginPageState extends State<AccountLoginPage>
                                               _switchToCode ? -1.0 : 1.0;
                                           return Transform.rotate(
                                             angle: direction *
-                                                0.5 *
-                                                _switchIconController.value *
+                                                _switchRotation.value *
                                                 math.pi,
                                             child: child,
                                           );
@@ -455,25 +460,33 @@ class _AccountLoginPageState extends State<AccountLoginPage>
                         if (entering) {
                           final enter = CurvedAnimation(
                             parent: animation,
-                            curve: const Interval(0.45, 1.0, curve: Curves.easeOut),
+                            curve: const Interval(0.45, 1.0,
+                                curve: Curves.easeOutCubic),
                           );
                           return FadeTransition(
                             opacity: enter,
-                            child: ScaleTransition(
-                              scale: Tween<double>(begin: 1.15, end: 1.0)
-                                  .animate(enter),
-                              child: child,
+                            child: SlideTransition(
+                              position: Tween<Offset>(
+                                begin: const Offset(0, 0.08),
+                                end: Offset.zero,
+                              ).animate(enter),
+                              child: ScaleTransition(
+                                scale: Tween<double>(begin: 1.12, end: 1.0)
+                                    .animate(enter),
+                                child: child,
+                              ),
                             ),
                           );
                         }
                         final exit = CurvedAnimation(
                           parent: animation,
-                          curve: Curves.easeIn,
+                          curve: const Interval(0.0, 0.45,
+                              curve: Curves.easeInOutCubic),
                         );
                         return AnimatedBuilder(
                           animation: exit,
                           builder: (context, _) => Transform.translate(
-                            offset: Offset(0, -84 * (1 - exit.value)),
+                            offset: Offset(0, -72 * (1 - exit.value)),
                             child: FadeTransition(opacity: exit, child: child),
                           ),
                         );
