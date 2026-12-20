@@ -484,6 +484,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       return;
     }
     if (!granted) return;
+    if (mounted) setState(() {});
     await _screenMedia.startCapture(
       width: 1280,
       height: 720,
@@ -713,6 +714,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                               onOpenAccessibility:
                                   ControlInjectionController.instance
                                       .openAccessibilitySettings,
+                              snackbarHostState: _snackbarHostState,
                             ),
                           ),
                           ShareTab(mediaController: _screenMedia),
@@ -2026,6 +2028,7 @@ class HostTab extends StatefulWidget {
   final VoidCallback onStart;
   final VoidCallback onToggleCapture;
   final VoidCallback onOpenAccessibility;
+  final MiuixSnackbarHostState? snackbarHostState;
 
   const HostTab({
     super.key,
@@ -2037,6 +2040,7 @@ class HostTab extends StatefulWidget {
     required this.onStart,
     required this.onToggleCapture,
     required this.onOpenAccessibility,
+    this.snackbarHostState,
   });
 
   @override
@@ -2065,14 +2069,11 @@ class _HostTabState extends State<HostTab> with WidgetsBindingObserver {
     final enabled =
         await ControlInjectionController.instance.isAccessibilityEnabled();
     if (!mounted) return;
-    final messenger = ScaffoldMessenger.maybeOf(context);
     final becameEnabled = enabled && !_accessibilityEnabled;
     setState(() => _accessibilityEnabled = enabled);
-    if (becameEnabled && !_announcedEnabled && messenger != null) {
+    if (becameEnabled && !_announcedEnabled) {
       _announcedEnabled = true;
-      messenger.showSnackBar(
-        const SnackBar(content: EchoText('无障碍操控服务已开启')),
-      );
+      await widget.snackbarHostState?.showSnackbar('无障碍操控服务已开启');
     }
   }
 

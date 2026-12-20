@@ -2,7 +2,7 @@
 
 ## 版本
 - Release：versionName `ALPHA-0.0.2.3-261203.0.1`，versionCode `23`
-- Debug：versionName `BETA-0.1.0.0-46.0.1`，versionCode `46`
+- Debug：versionName `BETA-0.1.0.0-47.0.1`，versionCode `47`
 - UI：按 `flutter_miuix` / Miuix Skill 的 HyperOS 风格组件组织；本地 Skill 指南位于 `.claude/skills/flutter-miuix/`。
 
 ## 技术栈
@@ -31,7 +31,7 @@
 - Flutter 3.50.1 stable、Dart 3.14.0、Rust 1.100.1 已在本环境安装验证；Rust Android cdylib 已随 APK 打包到 arm64-v8a 与 armeabi-v7a。
 - 0.0.1.7 起使用 release 构建；APK 使用独立 `android/app/release.jks` 签名。
 - Release 构建配置：applicationId `com.qikexing.echotone`；versionCode `23`；versionName `ALPHA-0.0.2.3-261203.0.1`；minSdk 24；targetSdk 37；ABI `arm64-v8a`、`armeabi-v7a`。
-- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `46`；versionName `BETA-0.1.0.0-46.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
+- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `47`；versionName `BETA-0.1.0.0-47.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
 - 前端源码留在 `main`，后端源码分别留在三个后端分支；各分支保持独立，不执行分支合并；后端能力仍未在界面正式接线。
 
 ## 小米澎湃OS 适配（对照开放平台官方标准实现）
@@ -70,6 +70,7 @@
 - 运行时权限由 `lib/core/permission_guard.dart` 按具体业务动作申请；厂商 ROM 的特殊行为待真机核对。
 
 ## 本版已完成
+- BETA 47.0.1（versionCode 47）：SnackBar 改用主页 Miuix SnackBar，不再走 ScaffoldMessenger；屏幕采集授权结果刷新 UI；未接入应用列表/使用情况收集权限。
 - BETA 46.0.1（versionCode 46）：修复无 Scaffold 时 SnackBar 断言；未开启无障碍前先引导开启权限，返回后再生成验证码；账号登录二级页与好友入口标题放大。
 - BETA 45.0.1（versionCode 45）：账号登录与好友入口改为卡片内垂直居中，标题字号放大一档；问题反馈保持靠左不变。
 - BETA 44.0.1（versionCode 44）：控制会话复用配对 TCP 连接，不再重复绑定 47821；无障碍已开启仅弹一次 Toast，不常驻状态卡片；验证码徽标改为弹性换行，消除右侧 0.5px 溢出。
