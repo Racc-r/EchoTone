@@ -1,9 +1,10 @@
-import 'dart:math';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
+import '../account/account_controller.dart';
+import '../account/api_client.dart';
 import '../core/adaptive_layout.dart';
+import 'agreement_page.dart';
 import 'echo_layout.dart';
 import 'echo_ui.dart';
 
@@ -22,6 +23,14 @@ class EchoAccountProfile {
   final String userId;
   final String bio;
 
+  factory EchoAccountProfile.fromUser(AccountUser user) => EchoAccountProfile(
+        username: user.username,
+        displayName:
+            user.nickname.trim().isNotEmpty ? user.nickname : user.username,
+        userId: user.id,
+        bio: '这个人很懒，还没有填写简介。',
+      );
+
   EchoAccountProfile copyWith({
     String? username,
     String? displayName,
@@ -37,14 +46,53 @@ class EchoAccountProfile {
   }
 }
 
-String _generateUserId() {
-  final random = Random.secure();
-  final buffer = StringBuffer('u_');
-  const alphabet = '0123456789abcdef';
-  for (var i = 0; i < 16; i++) {
-    buffer.write(alphabet[random.nextInt(alphabet.length)]);
+/// 协议同意勾选行：勾选框 + 可点击的协议正文入口。
+///
+/// 协议页面本身不做强制阅读；是否同意只由本勾选框决定，状态本地持久化。
+class _AgreementConsentRow extends StatefulWidget {
+  const _AgreementConsentRow({required this.consent, required this.onChanged});
+
+  final bool consent;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  State<_AgreementConsentRow> createState() => _AgreementConsentRowState();
+}
+
+class _AgreementConsentRowState extends State<_AgreementConsentRow> {
+  @override
+  Widget build(BuildContext context) {
+    final colors = MiuixTheme.of(context).colors;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        MiuixCheckbox(
+          value: widget.consent,
+          onChanged: (value) => widget.onChanged(value == true),
+        ),
+        const SizedBox(width: EchoUiSpec.spaceSm),
+        Expanded(
+          child: Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              const EchoText('我已阅读并同意'),
+              GestureDetector(
+                onTap: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute<void>(
+                    builder: (context) => const AgreementPage(),
+                  ),
+                ),
+                child: EchoText(
+                  '《EchoTone用户注册协议》',
+                  color: colors.primary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
   }
-  return buffer.toString();
 }
 
 /// 登录二级页：登录成功后留在“我的”页，由外层短暂展示加载状态。
@@ -59,16 +107,20 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
   final TextEditingController _username = TextEditingController();
   final TextEditingController _password = TextEditingController();
   bool _busy = false;
+  bool _consent = false;
   String? _error;
-
-  bool get _canSubmit =>
-      _username.text.trim().isNotEmpty && _password.text.isNotEmpty;
 
   @override
   void initState() {
     super.initState();
     _username.addListener(_refreshSubmitState);
     _password.addListener(_refreshSubmitState);
+    _loadConsent();
+  }
+
+  Future<void> _loadConsent() async {
+    final agreed = await AgreementConsentStore.loadConsent();
+    if (mounted) setState(() => _consent = agreed);
   }
 
   void _refreshSubmitState() {
@@ -84,6 +136,12 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
     super.dispose();
   }
 
+  bool get _canSubmit =>
+      _username.text.trim().isNotEmpty &&
+      _password.text.isNotEmpty &&
+      _consent &&
+      !_busy;
+
   Future<void> _login() async {
     final username = _username.text.trim();
     final password = _password.text;
@@ -91,21 +149,42 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
       setState(() => _error = '请输入用户名和密码');
       return;
     }
+    if (!_consent) {
+      setState(() => _error = '请先阅读并同意用户注册协议');
+      return;
+    }
     setState(() {
       _error = null;
       _busy = true;
     });
-    await Future<void>.delayed(const Duration(milliseconds: 600));
-    if (!mounted) return;
-    setState(() => _busy = false);
-    Navigator.of(context).pop(
-      EchoAccountProfile(
+    try {
+      await AccountController.instance.login(
         username: username,
-        displayName: username,
-        userId: _generateUserId(),
-        bio: '这个人很懒，还没有填写简介。',
+        password: password,
+      );
+      final user = AccountController.instance.user;
+      if (!mounted || user == null) return;
+      await AgreementConsentStore.saveConsent(true);
+      Navigator.of(context).pop<EchoAccountProfile>(
+        EchoAccountProfile.fromUser(user),
+      );
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } catch (error) {
+      if (mounted) setState(() => _error = '$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _openRegister() {
+    Navigator.of(context).push<EchoAccountProfile>(
+      MaterialPageRoute<EchoAccountProfile>(
+        builder: (context) => const AccountRegisterPage(),
       ),
-    );
+    ).then((result) {
+      if (result != null && mounted) Navigator.of(context).pop(result);
+    });
   }
 
   @override
@@ -168,6 +247,14 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
                       ),
                       singleLine: true,
                     ),
+                    const SizedBox(height: EchoUiSpec.spaceLg),
+                    _AgreementConsentRow(
+                      consent: _consent,
+                      onChanged: (value) => setState(() {
+                        _consent = value;
+                        _error = null;
+                      }),
+                    ),
                     if (_error != null) ...[
                       const SizedBox(height: EchoUiSpec.spaceMd),
                       EchoText(
@@ -180,9 +267,8 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
                     SizedBox(
                       width: double.infinity,
                       child: EchoButton(
-                        onPressed: _busy || !_canSubmit ? null : _login,
-                        colors:
-                            MiuixButtonDefaults.buttonColorsPrimary(context),
+                        onPressed: _canSubmit ? _login : null,
+                        colors: MiuixButtonDefaults.buttonColorsPrimary(context),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -200,7 +286,25 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
                               size: EchoUiSpec.iconSizeButton,
                             ),
                             const SizedBox(width: EchoUiSpec.spaceSm),
-                            EchoText(_busy ? '登录中…' : '登录'),
+                            EchoText(_busy ? '登录中…' : '登录账号'),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: EchoUiSpec.spaceMd),
+                    SizedBox(
+                      width: double.infinity,
+                      child: EchoButton(
+                        onPressed: _busy ? null : _openRegister,
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            EchoIcon(
+                              icon: Icons.person_add_outlined,
+                              size: EchoUiSpec.iconSizeButton,
+                            ),
+                            SizedBox(width: EchoUiSpec.spaceSm),
+                            EchoText('注册账号'),
                           ],
                         ),
                       ),
@@ -216,7 +320,223 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
   }
 }
 
-/// 个人资料 / 好友二级页，复用首页共享骨架与 Echo 卡片组件。
+/// 注册二级页：用户名、密码、昵称 + 协议同意，提交后调用后端注册接口。
+class AccountRegisterPage extends StatefulWidget {
+  const AccountRegisterPage({super.key});
+
+  @override
+  State<AccountRegisterPage> createState() => _AccountRegisterPageState();
+}
+
+class _AccountRegisterPageState extends State<AccountRegisterPage> {
+  final TextEditingController _username = TextEditingController();
+  final TextEditingController _nickname = TextEditingController();
+  final TextEditingController _password = TextEditingController();
+  bool _busy = false;
+  bool _consent = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _username.addListener(_refreshSubmitState);
+    _nickname.addListener(_refreshSubmitState);
+    _password.addListener(_refreshSubmitState);
+    _loadConsent();
+  }
+
+  Future<void> _loadConsent() async {
+    final agreed = await AgreementConsentStore.loadConsent();
+    if (mounted) setState(() => _consent = agreed);
+  }
+
+  void _refreshSubmitState() {
+    if (mounted) setState(() => _error = null);
+  }
+
+  @override
+  void dispose() {
+    _username.removeListener(_refreshSubmitState);
+    _nickname.removeListener(_refreshSubmitState);
+    _password.removeListener(_refreshSubmitState);
+    _username.dispose();
+    _nickname.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  bool get _canSubmit =>
+      _username.text.trim().isNotEmpty &&
+      _password.text.isNotEmpty &&
+      _consent &&
+      !_busy;
+
+  Future<void> _register() async {
+    final username = _username.text.trim();
+    final nickname = _nickname.text.trim();
+    final password = _password.text;
+    if (username.length < 3 || username.length > 24) {
+      setState(() => _error = '用户名需为 3–24 个字符（字母、数字、下划线或短横线）');
+      return;
+    }
+    if (password.length < 8 || password.length > 72) {
+      setState(() => _error = '密码需为 8–72 位');
+      return;
+    }
+    if (nickname.length > 24) {
+      setState(() => _error = '昵称不能超过 24 个字符');
+      return;
+    }
+    if (!_consent) {
+      setState(() => _error = '请先阅读并同意用户注册协议');
+      return;
+    }
+    setState(() {
+      _error = null;
+      _busy = true;
+    });
+    try {
+      await AccountController.instance.register(
+        username: username,
+        password: password,
+        nickname: nickname,
+      );
+      final user = AccountController.instance.user;
+      if (!mounted || user == null) return;
+      await AgreementConsentStore.saveConsent(true);
+      Navigator.of(context).pop<EchoAccountProfile>(
+        EchoAccountProfile.fromUser(user),
+      );
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } catch (error) {
+      if (mounted) setState(() => _error = '$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MiuixScaffold(
+      topBar: MiuixSmallTopAppBar(
+        title: '注册账号',
+        navigationIcon: IconButton(
+          tooltip: '返回',
+          onPressed: () => Navigator.of(context).maybePop(),
+          icon: const EchoIcon(
+            icon: Icons.arrow_back_outlined,
+            size: EchoUiSpec.iconSizeCard,
+          ),
+        ),
+      ),
+      content: (padding) => EchoResponsiveBody(
+        scaffoldPadding: padding,
+        constraints: BoxConstraints.tight(MediaQuery.sizeOf(context)),
+        child: SingleChildScrollView(
+          padding: AdaptiveLayout.floatingNavScrollPadding(
+            context,
+            BoxConstraints.tight(MediaQuery.sizeOf(context)),
+          ),
+          child: EchoCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.only(top: EchoUiSpec.spaceSm),
+                  child: EchoCardHeader(
+                    icon: Icons.person_add_outlined,
+                    title: '创建 EchoTone 账号',
+                    largeTitle: true,
+                  ),
+                ),
+                const SizedBox(height: EchoUiSpec.spaceLg),
+                MiuixTextField(
+                  controller: _username,
+                  keyboardType: TextInputType.name,
+                  label: '用户名',
+                  leadingIcon: const Padding(
+                    padding: EdgeInsets.only(left: 12, right: 10),
+                    child: EchoIcon(icon: Icons.person_outline),
+                  ),
+                  singleLine: true,
+                ),
+                const SizedBox(height: EchoUiSpec.spaceLg),
+                MiuixTextField(
+                  controller: _nickname,
+                  keyboardType: TextInputType.name,
+                  label: '昵称（可选）',
+                  leadingIcon: const Padding(
+                    padding: EdgeInsets.only(left: 12, right: 10),
+                    child: EchoIcon(icon: Icons.badge_outlined),
+                  ),
+                  singleLine: true,
+                ),
+                const SizedBox(height: EchoUiSpec.spaceLg),
+                MiuixTextField(
+                  controller: _password,
+                  obscureText: true,
+                  keyboardType: TextInputType.visiblePassword,
+                  label: '密码',
+                  leadingIcon: const Padding(
+                    padding: EdgeInsets.only(left: 12, right: 10),
+                    child: EchoIcon(icon: Icons.lock_outline),
+                  ),
+                  singleLine: true,
+                ),
+                const SizedBox(height: EchoUiSpec.spaceLg),
+                _AgreementConsentRow(
+                  consent: _consent,
+                  onChanged: (value) => setState(() {
+                    _consent = value;
+                    _error = null;
+                  }),
+                ),
+                if (_error != null) ...[
+                  const SizedBox(height: EchoUiSpec.spaceMd),
+                  EchoText(
+                    _error!,
+                    color: Theme.of(context).colorScheme.error,
+                    fontSize: EchoUiSpec.fontSizeCaption,
+                  ),
+                ],
+                const SizedBox(height: EchoUiSpec.spaceLg),
+                SizedBox(
+                  width: double.infinity,
+                  child: EchoButton(
+                    onPressed: _canSubmit ? _register : null,
+                    colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (_busy) ...[
+                          const SizedBox(
+                            width: EchoUiSpec.iconSizeButton,
+                            height: EchoUiSpec.iconSizeButton,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                          const SizedBox(width: EchoUiSpec.spaceSm),
+                        ],
+                        const EchoIcon(
+                          icon: Icons.check_outlined,
+                          size: EchoUiSpec.iconSizeButton,
+                        ),
+                        const SizedBox(width: EchoUiSpec.spaceSm),
+                        EchoText(_busy ? '注册中…' : '注册账号'),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 个人资料二级页，复用首页共享骨架与 Echo 卡片组件。
 class ProfileDetailPage extends StatefulWidget {
   const ProfileDetailPage({
     super.key,
@@ -235,6 +555,18 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
       TextEditingController(text: _profile.displayName);
   late final TextEditingController _bio =
       TextEditingController(text: _profile.bio);
+  bool _agreed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadConsent();
+  }
+
+  Future<void> _loadConsent() async {
+    final agreed = await AgreementConsentStore.loadConsent();
+    if (mounted) setState(() => _agreed = agreed);
+  }
 
   @override
   void dispose() {
@@ -253,6 +585,13 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
       );
     });
     Navigator.of(context).pop(_profile);
+  }
+
+  Future<void> _revokeConsent() async {
+    await AgreementConsentStore.saveConsent(false);
+    await AccountController.instance.logout();
+    if (!mounted) return;
+    Navigator.of(context).pop();
   }
 
   @override
@@ -277,56 +616,92 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
             context,
             BoxConstraints.tight(MediaQuery.sizeOf(context)),
           ),
-          child: EchoCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const EchoCardHeader(
-                  icon: Icons.badge_outlined,
-                  title: '基础资料',
-                ),
-                const SizedBox(height: EchoUiSpec.spaceLg),
-                MiuixTextField(
-                  controller: _nickname,
-                  keyboardType: TextInputType.name,
-                  label: '昵称',
-                  leadingIcon: const Padding(
-                    padding: EdgeInsets.only(left: 12, right: 10),
-                    child: EchoIcon(icon: Icons.badge_outlined),
-                  ),
-                  singleLine: true,
-                ),
-                const SizedBox(height: EchoUiSpec.spaceLg),
-                MiuixTextField(
-                  controller: _bio,
-                  label: '个人简介',
-                  leadingIcon: const Padding(
-                    padding: EdgeInsets.only(left: 12, right: 10),
-                    child: EchoIcon(icon: Icons.notes_outlined),
-                  ),
-                ),
-                const SizedBox(height: EchoUiSpec.spaceLg),
-                SizedBox(
-                  width: double.infinity,
-                  child: EchoButton(
-                    onPressed: _saveProfile,
-                    colors:
-                        MiuixButtonDefaults.buttonColorsPrimary(context),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        EchoIcon(
-                          icon: Icons.check_outlined,
-                          size: EchoUiSpec.iconSizeButton,
-                        ),
-                        SizedBox(width: EchoUiSpec.spaceSm),
-                        EchoText('保存资料'),
-                      ],
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              EchoCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const EchoCardHeader(
+                      icon: Icons.badge_outlined,
+                      title: '基础资料',
                     ),
-                  ),
+                    const SizedBox(height: EchoUiSpec.spaceLg),
+                    MiuixTextField(
+                      controller: _nickname,
+                      keyboardType: TextInputType.name,
+                      label: '昵称',
+                      leadingIcon: const Padding(
+                        padding: EdgeInsets.only(left: 12, right: 10),
+                        child: EchoIcon(icon: Icons.badge_outlined),
+                      ),
+                      singleLine: true,
+                    ),
+                    const SizedBox(height: EchoUiSpec.spaceLg),
+                    MiuixTextField(
+                      controller: _bio,
+                      label: '个人简介',
+                      leadingIcon: const Padding(
+                        padding: EdgeInsets.only(left: 12, right: 10),
+                        child: EchoIcon(icon: Icons.notes_outlined),
+                      ),
+                    ),
+                    const SizedBox(height: EchoUiSpec.spaceLg),
+                    SizedBox(
+                      width: double.infinity,
+                      child: EchoButton(
+                        onPressed: _saveProfile,
+                        colors:
+                            MiuixButtonDefaults.buttonColorsPrimary(context),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            EchoIcon(
+                              icon: Icons.check_outlined,
+                              size: EchoUiSpec.iconSizeButton,
+                            ),
+                            SizedBox(width: EchoUiSpec.spaceSm),
+                            EchoText('保存资料'),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(height: EchoUiSpec.cardGap),
+              EchoCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const EchoCardHeader(
+                      icon: Icons.gavel_outlined,
+                      title: '协议同意',
+                      subtitle: '撤销同意注册协议后，需再次同意才能继续使用账号功能。',
+                    ),
+                    const SizedBox(height: EchoUiSpec.spaceLg),
+                    SizedBox(
+                      width: double.infinity,
+                      child: EchoButton(
+                        onPressed: _agreed ? _revokeConsent : null,
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            EchoIcon(
+                              icon: Icons.block_outlined,
+                              size: EchoUiSpec.iconSizeButton,
+                            ),
+                            SizedBox(width: EchoUiSpec.spaceSm),
+                            EchoText('撤销同意注册协议'),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       ),

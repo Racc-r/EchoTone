@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 
 import '../remote/control_event.dart';
+import 'native_fallback.dart';
 
 /// 被控端原生触摸注入桥接。
 ///
@@ -35,8 +36,13 @@ class ControlInjectionController {
     if (!Platform.isAndroid) return;
     try {
       await _channel.invokeMethod<void>('openAccessibilitySettings');
-    } catch (_) {
-      // 原生通道不可用时由界面层兜底提示。
+    } catch (error) {
+      if (NativeFallback.isMissingPlugin(error)) {
+        NativeFallback.report(
+          '无障碍通道不可用',
+          '当前应用未接入原生无障碍服务，远程触控注入可能无法使用。请重启应用或检查安装完整性。',
+        );
+      }
     }
   }
 

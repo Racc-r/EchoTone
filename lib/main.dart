@@ -10,6 +10,7 @@ import 'core/announcement_store.dart';
 import 'core/bug_report.dart';
 import 'core/content_audit.dart';
 import 'core/control_injection_controller.dart';
+import 'core/native_fallback.dart';
 import 'core/notification_controller.dart';
 import 'core/permission_guard.dart';
 import 'core/update_checker.dart';
@@ -23,6 +24,7 @@ import 'network/ble_pairing.dart';
 import 'network/share_session.dart';
 import 'remote/control_event.dart';
 import 'remote/screen_media_controller.dart';
+import 'account/account_controller.dart';
 import 'ui/account_profile.dart';
 import 'ui/echo_layout.dart';
 import 'ui/echo_ui.dart';
@@ -173,6 +175,7 @@ class RemoteControlApp extends StatelessWidget {
           return MediaQuery(
             data: AdaptiveLayout.mediaQuery(context),
             child: MaterialApp(
+              navigatorKey: NativeFallback.navigatorKey,
               title: 'EchoTone',
               debugShowCheckedModeBanner: false,
               theme: _materialTheme(MiuixThemeData.light()),
@@ -251,6 +254,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       if (!mounted) return;
       setState(() {});
     }));
+    unawaited(AccountController.instance.init());
     unawaited(
         NotificationController.instance.getInitialOpenShare().then((openShare) {
       if (!mounted || !openShare) return;
@@ -549,6 +553,12 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
   void _selectTab(int index) {
     if (index == _bottomIndex) return;
+    // 未登录前只允许停留在“我的”页；控制、分享、远程等功能先拦截到登录流程。
+    if (index != 2 && !AccountController.instance.isLoggedIn) {
+      _snackbarHostState.showSnackbar('请先登录 EchoTone 账号后再使用');
+      setState(() => _bottomIndex = 2);
+      return;
+    }
     final forward = index > _bottomIndex;
     setState(() {
       _bottomIndex = index;
@@ -718,7 +728,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                             ),
                           ),
                           ShareTab(mediaController: _screenMedia),
-                          const ProfileTab(),
+                          ProfileTab(active: _bottomIndex == 2),
                         ],
                       ),
                       builder: (context, child) {
@@ -2206,7 +2216,7 @@ class _AccessibilityGuide extends StatelessWidget {
               size: EchoUiSpec.iconSizeButton,
             ),
             SizedBox(width: EchoUiSpec.spaceSm),
-            EchoText('前往无障碍设置开启权限'),
+            EchoText('前往开启无障碍权限'),
           ],
         ),
       ),
@@ -2405,7 +2415,9 @@ Future<void> showUpdateAnnouncement(
 }
 
 class ProfileTab extends StatefulWidget {
-  const ProfileTab({super.key});
+  const ProfileTab({super.key, this.active = false});
+
+  final bool active;
 
   @override
   State<ProfileTab> createState() => _ProfileTabState();
@@ -2415,11 +2427,37 @@ class _ProfileTabState extends State<ProfileTab> {
   final ScrollController _scrollController = ScrollController();
   EchoAccountProfile? _profile;
   bool _loading = false;
+  bool _loginFlowOpened = false;
 
   @override
   void initState() {
     super.initState();
+    AccountController.instance.addListener(_onAccountChanged);
     unawaited(_checkForUpdate());
+  }
+
+  @override
+  void didUpdateWidget(ProfileTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.active && !widget.active) {
+      _loginFlowOpened = false;
+    }
+    if (!oldWidget.active && widget.active) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _autoOpenLogin());
+    }
+  }
+
+  void _onAccountChanged() {
+    if (!mounted) return;
+    final user = AccountController.instance.user;
+    setState(() => _profile = user == null ? null : EchoAccountProfile.fromUser(user));
+  }
+
+  Future<void> _autoOpenLogin() async {
+    if (_loginFlowOpened || !mounted) return;
+    if (AccountController.instance.isLoggedIn) return;
+    _loginFlowOpened = true;
+    await _openLogin();
   }
 
   Future<void> _checkForUpdate() async {
@@ -2446,6 +2484,7 @@ class _ProfileTabState extends State<ProfileTab> {
 
   @override
   void dispose() {
+    AccountController.instance.removeListener(_onAccountChanged);
     _scrollController.dispose();
     super.dispose();
   }
@@ -2514,7 +2553,7 @@ class _ProfileTabState extends State<ProfileTab> {
               if (landscape) title,
               const SizedBox(height: EchoUiSpec.spaceLg),
               EchoCard(
-                onPressed: _profile == null ? _openLogin : _openProfileDetail,
+                onPressed: _profile == null ? _openLogin : null,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -2561,13 +2600,6 @@ class _ProfileTabState extends State<ProfileTab> {
                               ],
                             ),
                           ),
-                          const SizedBox(
-                            width: 24,
-                            child: EchoIcon(
-                              icon: Icons.chevron_right_outlined,
-                              size: EchoUiSpec.iconSizeButton,
-                            ),
-                          ),
                         ],
                       ),
                     ] else ...[
@@ -2602,7 +2634,27 @@ class _ProfileTabState extends State<ProfileTab> {
               ),
               const SizedBox(height: EchoUiSpec.cardGap),
               EchoCard(
-                onPressed: _openFriends,
+                onPressed: _profile == null ? null : _openProfileDetail,
+                child: Align(
+                  alignment: Alignment.center,
+                  heightFactor: 1,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: EchoUiSpec.spaceSm),
+                    child: EchoCardHeader(
+                      icon: Icons.badge_outlined,
+                      title: '个人资料',
+                      largeTitle: true,
+                      trailing: EchoIcon(
+                        icon: Icons.chevron_right_outlined,
+                        size: EchoUiSpec.iconSizeSmall,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: EchoUiSpec.cardGap),
+              EchoCard(
+                onPressed: _profile == null ? null : _openFriends,
                 child: Align(
                   alignment: Alignment.center,
                   heightFactor: 1,

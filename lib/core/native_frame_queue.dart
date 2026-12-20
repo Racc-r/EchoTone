@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 
 import '../remote/screen_frame.dart';
+import 'native_fallback.dart';
 
 /// Rust 原生帧队列与分片重组 FFI 绑定。
 ///
@@ -32,6 +33,7 @@ class NativeFrameQueue {
   void Function()? _reassemblerReset;
 
   bool _initialized = false;
+  bool _reportedUnavailable = false;
 
   /// 懒加载并兜底：Rust 库未随 APK 打包或符号缺失时，不让首页直接崩溃。
   bool ensureInitialized() {
@@ -91,6 +93,13 @@ class NativeFrameQueue {
       _reassemblerDispatch = null;
       _reassemblerReset = null;
       _initialized = true;
+      if (!_reportedUnavailable) {
+        _reportedUnavailable = true;
+        NativeFallback.report(
+          '原生帧队列不可用',
+          'Rust 原生帧队列未随应用打包，屏幕画面将走 Dart 兜底重组，体验可能下降。',
+        );
+      }
       return false;
     }
   }

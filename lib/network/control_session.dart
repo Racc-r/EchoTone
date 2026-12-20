@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
@@ -32,6 +33,10 @@ class ControlSession extends ChangeNotifier {
   LanEndpoint? _peer;
   bool _connected = false;
   bool _disposed = false;
+  bool _clientSide = false;
+  Timer? _reconnectTimer;
+  LanEndpoint? _reconnectEndpoint;
+  int _reconnectAttempts = 0;
 
   /// 收到主控触控事件后的回调；由被控端页面/控制器注册，转交原生注入通道。
   void Function(ControlEvent event)? onControlEvent;
@@ -63,6 +68,8 @@ class ControlSession extends ChangeNotifier {
 
   /// 接入配对阶段已建立的 Socket；被控端由配对监听回调转交，主控端为直连复用。
   void attachSocket(Socket socket, LanEndpoint endpoint) {
+    _cancelReconnect();
+    _clientSide = false;
     _attachSocket(socket, endpoint);
     _connected = true;
     notifyListeners();
@@ -73,6 +80,9 @@ class ControlSession extends ChangeNotifier {
     if (endpoint.isSelfEndpoint(_localEndpoint)) {
       throw StateError('不能连接自己：本机端点不能作为控制对端');
     }
+    _clientSide = true;
+    _reconnectEndpoint = endpoint;
+    _reconnectAttempts = 0;
     final socket = endpoint.socket ??
         await Socket.connect(endpoint.host, endpoint.port);
     _attachSocket(socket, endpoint);
@@ -94,12 +104,14 @@ class ControlSession extends ChangeNotifier {
   }
 
   Future<void> stop() async {
+    _cancelReconnect();
     _subscription?.cancel();
     _subscription = null;
     _socket = null;
     _buffer.clear();
     _connected = false;
     _peer = null;
+    _clientSide = false;
     notifyListeners();
   }
 
@@ -164,7 +176,43 @@ class ControlSession extends ChangeNotifier {
     _socket = null;
     _peer = null;
     _buffer.clear();
+
+    final endpoint = _reconnectEndpoint;
+    if (_clientSide && endpoint != null && !_disposed) {
+      _scheduleReconnect(endpoint);
+    }
     notifyListeners();
+  }
+
+  void _scheduleReconnect(LanEndpoint endpoint) {
+    _reconnectAttempts++;
+    final seconds = math.min(10, 1 << (_reconnectAttempts - 1));
+    _reconnectTimer = Timer(
+      Duration(seconds: seconds),
+      () => _reconnect(endpoint),
+    );
+  }
+
+  Future<void> _reconnect(LanEndpoint endpoint) async {
+    if (_disposed) return;
+    try {
+      final socket = await Socket.connect(endpoint.host, endpoint.port);
+      _attachSocket(socket, endpoint);
+      _connected = true;
+      _reconnectAttempts = 0;
+      _reconnectTimer = null;
+    } catch (error) {
+      BugReportController.instance.log('控制会话重连失败：$error');
+      if (!_disposed) _scheduleReconnect(endpoint);
+    }
+    notifyListeners();
+  }
+
+  void _cancelReconnect() {
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    _reconnectAttempts = 0;
+    _reconnectEndpoint = null;
   }
 
   Future<String?> _localIPv4() async {
@@ -182,6 +230,7 @@ class ControlSession extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _cancelReconnect();
     _subscription?.cancel();
     _subscription = null;
     _socket = null;
