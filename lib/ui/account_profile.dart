@@ -7,9 +7,6 @@ import '../core/adaptive_layout.dart';
 import 'echo_layout.dart';
 import 'echo_ui.dart';
 
-/// 会员档位：年度会员可远程上传文件，月度会员不可上传文件。
-enum MembershipTier { none, monthly, annual }
-
 /// 前端账号展示模型。账号、唯一 ID、资料与好友关系的持久化由后端仓库承载；
 /// 这里只保留页面渲染所需的本地状态结构。
 class EchoAccountProfile {
@@ -18,28 +15,24 @@ class EchoAccountProfile {
     required this.displayName,
     required this.userId,
     required this.bio,
-    this.tier = MembershipTier.none,
   });
 
   final String username;
   final String displayName;
   final String userId;
   final String bio;
-  final MembershipTier tier;
 
   EchoAccountProfile copyWith({
     String? username,
     String? displayName,
     String? userId,
     String? bio,
-    MembershipTier? tier,
   }) {
     return EchoAccountProfile(
       username: username ?? this.username,
       displayName: displayName ?? this.displayName,
       userId: userId ?? this.userId,
       bio: bio ?? this.bio,
-      tier: tier ?? this.tier,
     );
   }
 }
@@ -144,10 +137,13 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const EchoCardHeader(
-                      icon: Icons.account_circle_outlined,
-                      title: '登录 EchoTone 账号',
-                      largeTitle: true,
+                    const Padding(
+                      padding: EdgeInsets.only(top: EchoUiSpec.spaceSm),
+                      child: EchoCardHeader(
+                        icon: Icons.account_circle_outlined,
+                        title: '登录 EchoTone 账号',
+                        largeTitle: true,
+                      ),
                     ),
                     const SizedBox(height: EchoUiSpec.spaceLg),
                     MiuixTextField(
@@ -225,11 +221,9 @@ class ProfileDetailPage extends StatefulWidget {
   const ProfileDetailPage({
     super.key,
     required this.profile,
-    this.initialSection = 0,
   });
 
   final EchoAccountProfile profile;
-  final int initialSection;
 
   @override
   State<ProfileDetailPage> createState() => _ProfileDetailPageState();
@@ -241,7 +235,6 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
       TextEditingController(text: _profile.displayName);
   late final TextEditingController _bio =
       TextEditingController(text: _profile.bio);
-  late int _sectionIndex = widget.initialSection;
 
   @override
   void dispose() {
@@ -279,91 +272,61 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
       content: (padding) => EchoResponsiveBody(
         scaffoldPadding: padding,
         constraints: BoxConstraints.tight(MediaQuery.sizeOf(context)),
-        child: EchoTabSection(
-          tabs: const ['个人资料', '会员'],
-          selectedIndex: _sectionIndex,
-          onSelected: (index) => setState(() => _sectionIndex = index),
-          child: IndexedStack(
-            index: _sectionIndex,
-            children: [
-              SingleChildScrollView(
-                padding: AdaptiveLayout.floatingNavScrollPadding(
-                  context,
-                  BoxConstraints.tight(MediaQuery.sizeOf(context)),
+        child: SingleChildScrollView(
+          padding: AdaptiveLayout.floatingNavScrollPadding(
+            context,
+            BoxConstraints.tight(MediaQuery.sizeOf(context)),
+          ),
+          child: EchoCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const EchoCardHeader(
+                  icon: Icons.badge_outlined,
+                  title: '基础资料',
                 ),
-                child: EchoCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const EchoCardHeader(
-                        icon: Icons.badge_outlined,
-                        title: '基础资料',
-                      ),
-                      const SizedBox(height: EchoUiSpec.spaceLg),
-                      MiuixTextField(
-                        controller: _nickname,
-                        keyboardType: TextInputType.name,
-                        label: '昵称',
-                        leadingIcon: const Padding(
-                          padding: EdgeInsets.only(left: 12, right: 10),
-                          child: EchoIcon(icon: Icons.badge_outlined),
-                        ),
-                        singleLine: true,
-                      ),
-                      const SizedBox(height: EchoUiSpec.spaceLg),
-                      MiuixTextField(
-                        controller: _bio,
-                        label: '个人简介',
-                        leadingIcon: const Padding(
-                          padding: EdgeInsets.only(left: 12, right: 10),
-                          child: EchoIcon(icon: Icons.notes_outlined),
-                        ),
-                      ),
-                      const SizedBox(height: EchoUiSpec.spaceLg),
-                      SizedBox(
-                        width: double.infinity,
-                        child: EchoButton(
-                          onPressed: _saveProfile,
-                          colors:
-                              MiuixButtonDefaults.buttonColorsPrimary(context),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              EchoIcon(
-                                icon: Icons.check_outlined,
-                                size: EchoUiSpec.iconSizeButton,
-                              ),
-                              SizedBox(width: EchoUiSpec.spaceSm),
-                              EchoText('保存资料'),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
+                const SizedBox(height: EchoUiSpec.spaceLg),
+                MiuixTextField(
+                  controller: _nickname,
+                  keyboardType: TextInputType.name,
+                  label: '昵称',
+                  leadingIcon: const Padding(
+                    padding: EdgeInsets.only(left: 12, right: 10),
+                    child: EchoIcon(icon: Icons.badge_outlined),
+                  ),
+                  singleLine: true,
+                ),
+                const SizedBox(height: EchoUiSpec.spaceLg),
+                MiuixTextField(
+                  controller: _bio,
+                  label: '个人简介',
+                  leadingIcon: const Padding(
+                    padding: EdgeInsets.only(left: 12, right: 10),
+                    child: EchoIcon(icon: Icons.notes_outlined),
                   ),
                 ),
-              ),
-              SingleChildScrollView(
-                padding: AdaptiveLayout.floatingNavScrollPadding(
-                  context,
-                  BoxConstraints.tight(MediaQuery.sizeOf(context)),
-                ),
-                child: EchoCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      EchoMemberPanel(tier: widget.profile.tier),
-                      const SizedBox(height: EchoUiSpec.spaceMd),
-                      const EchoEmptyState(
-                        icon: Icons.workspace_premium_outlined,
-                        title: '会员服务',
-                        subtitle: '会员档位与支付流程由后端提供，当前版本先展示状态。',
-                      ),
-                    ],
+                const SizedBox(height: EchoUiSpec.spaceLg),
+                SizedBox(
+                  width: double.infinity,
+                  child: EchoButton(
+                    onPressed: _saveProfile,
+                    colors:
+                        MiuixButtonDefaults.buttonColorsPrimary(context),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        EchoIcon(
+                          icon: Icons.check_outlined,
+                          size: EchoUiSpec.iconSizeButton,
+                        ),
+                        SizedBox(width: EchoUiSpec.spaceSm),
+                        EchoText('保存资料'),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -415,65 +378,6 @@ class FriendsPage extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// 账号卡片内的紧凑会员档位行。支付流程、订单和会员状态持久化属于后端；
-/// 前端只展示当前档位，不展示说明文案。
-class EchoMemberPanel extends StatelessWidget {
-  const EchoMemberPanel({super.key, required this.tier});
-
-  final MembershipTier tier;
-
-  String get _tierLabel => switch (tier) {
-        MembershipTier.annual => '年度会员',
-        MembershipTier.monthly => '月度会员',
-        MembershipTier.none => '普通用户',
-      };
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = MiuixTheme.of(context).colors;
-    return Padding(
-      padding: const EdgeInsets.only(top: EchoUiSpec.spaceMd),
-      child: Row(
-        children: [
-          const EchoIcon(
-            icon: Icons.workspace_premium_outlined,
-            size: EchoUiSpec.iconSizeCard,
-            selected: true,
-          ),
-          const SizedBox(width: EchoUiSpec.spaceMd),
-          Expanded(
-            child: Row(
-              children: [
-                const EchoText(
-                  '会员',
-                  fontWeight: EchoUiSpec.fontWeightTitle,
-                ),
-                const SizedBox(width: EchoUiSpec.spaceSm),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: EchoUiSpec.spaceSm,
-                    vertical: EchoUiSpec.spaceXs,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colors.primary.withValues(alpha: 0.12),
-                    borderRadius:
-                        BorderRadius.circular(EchoUiSpec.chipCornerRadius),
-                  ),
-                  child: EchoText(
-                    _tierLabel,
-                    color: colors.primary,
-                    fontSize: EchoUiSpec.fontSizeCaption,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }

@@ -18,6 +18,7 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
 import android.util.Base64
 import android.view.WindowManager
@@ -230,17 +231,20 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "requestProjection" -> {
                         pendingProjectionResult = result
-        startActivityForResult(
-            projectionManager.createScreenCaptureIntent(),
-            PROJECTION_REQUEST_CODE,
-        )
+                        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            projectionManager.createScreenCaptureIntent(
+                                MediaProjectionConfig.createConfigForDefaultDisplay(),
+                            )
+                        } else {
+                            projectionManager.createScreenCaptureIntent()
+                        }
+        startActivityForResult(intent, PROJECTION_REQUEST_CODE)
                     }
                     "startCapture" -> try {
                         val width = call.argument<Int>("width") ?: 1280
                         val height = call.argument<Int>("height") ?: 720
                         val fps = call.argument<Int>("fps") ?: 30
                         val bitrate = call.argument<Int>("bitrate") ?: 4_000_000
-                        startProjectionService()
                         val resultCode = projectionResultCode
                         val data = projectionData
                         val projection = pendingProjection ?: run {
@@ -255,6 +259,7 @@ class MainActivity : FlutterActivity() {
                             result.error("SCREEN_CAPTURE_DENIED", "屏幕采集授权无效", null)
                             return@setMethodCallHandler
                         }
+                        startProjectionService()
                         screenMediaCodec.prepareEncoder(width, height, fps, bitrate)
                         screenMediaCodec.attachProjection(projection)
                         result.success(true)

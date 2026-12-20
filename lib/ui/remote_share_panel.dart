@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_miuix/miuix.dart';
 
 import 'echo_ui.dart';
 
@@ -10,7 +9,6 @@ class RemoteSharePanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = MiuixTheme.of(context).colors;
     return EchoCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -25,13 +23,6 @@ class RemoteSharePanel extends StatelessWidget {
             icon: Icons.group_outlined,
             title: '暂无远程设备',
             subtitle: '添加好友并通过后端验证后，可在这里发起远程分享。',
-          ),
-          const SizedBox(height: EchoUiSpec.spaceMd),
-          EchoText(
-            '远程分享仅允许聊天；文件上传需年度会员，月度会员不可上传文件。局域网传输不区分会员。',
-            color: colors.onSurfaceVariantSummary,
-            fontSize: EchoUiSpec.fontSizeCaption,
-            height: EchoUiSpec.lineHeightBody,
           ),
         ],
       ),

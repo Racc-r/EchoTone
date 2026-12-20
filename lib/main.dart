@@ -2597,23 +2597,25 @@ class _ProfileTabState extends State<ProfileTab> {
                         ),
                       ),
                     ],
-                    EchoMemberPanel(
-                        tier: _profile?.tier ?? MembershipTier.none),
                   ],
                 ),
               ),
               const SizedBox(height: EchoUiSpec.cardGap),
               EchoCard(
                 onPressed: _openFriends,
-                child: const Center(
+                child: Align(
+                  alignment: Alignment.center,
                   heightFactor: 1,
-                  child: EchoCardHeader(
-                    icon: Icons.group_outlined,
-                    title: '好友',
-                    largeTitle: true,
-                    trailing: EchoIcon(
-                      icon: Icons.chevron_right_outlined,
-                      size: EchoUiSpec.iconSizeSmall,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: EchoUiSpec.spaceSm),
+                    child: EchoCardHeader(
+                      icon: Icons.group_outlined,
+                      title: '好友',
+                      largeTitle: true,
+                      trailing: EchoIcon(
+                        icon: Icons.chevron_right_outlined,
+                        size: EchoUiSpec.iconSizeSmall,
+                      ),
                     ),
                   ),
                 ),
@@ -2734,15 +2736,13 @@ class _CodeBadge extends StatelessWidget {
               ),
             ],
           ),
-          Flexible(
-            child: EchoText(
-              code,
-              fontWeight: EchoUiSpec.fontWeightTitle,
-              letterSpacing: 2,
-              fontSize: EchoUiSpec.fontSizeBody,
-              style: const TextStyle(
-                fontFeatures: [FontFeature.tabularFigures()],
-              ),
+          EchoText(
+            code,
+            fontWeight: EchoUiSpec.fontWeightTitle,
+            letterSpacing: 4,
+            fontSize: EchoUiSpec.fontSizeBody,
+            style: const TextStyle(
+              fontFeatures: [FontFeature.tabularFigures()],
             ),
           ),
         ],
