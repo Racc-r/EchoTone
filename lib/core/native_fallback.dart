@@ -18,6 +18,14 @@ class NativeFallback {
   static final MiuixSnackbarHostState snackbarHostState =
       MiuixSnackbarHostState();
 
+  /// 所有页面统一挂载同一个 MIUIX Snackbar Host。
+  static Widget buildSnackbarHost() {
+    return MiuixSnackbarHost(
+      state: snackbarHostState,
+      builder: snackbarBuilder,
+    );
+  }
+
   static bool _dialogShowing = false;
 
   /// 全局提示入口：统一使用 MIUIX Snackbar 作为 Toast 反馈样式。
@@ -42,10 +50,14 @@ class NativeFallback {
     ).whenComplete(() => _dialogShowing = false);
   }
 
-  /// 全局 Toast 反馈统一使用 MIUIX Snackbar 卡片样式。
+  /// 全局 Toast 反馈统一使用 MIUIX Snackbar 毛玻璃卡片样式。
   static Widget snackbarBuilder(
       BuildContext context, MiuixSnackbarData data) {
-    return MiuixSnackbar(data: data);
+    return MiuixSnackbar(
+      data: data,
+      blurSigma: 30,
+      blurBackgroundAlpha: 0.55,
+    );
   }
 }
 

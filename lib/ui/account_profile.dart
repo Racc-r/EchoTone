@@ -344,10 +344,7 @@ class _AccountLoginPageState extends State<AccountLoginPage>
   @override
   Widget build(BuildContext context) {
     return MiuixScaffold(
-      snackbarHost: MiuixSnackbarHost(
-        state: NativeFallback.snackbarHostState,
-        builder: NativeFallback.snackbarBuilder,
-      ),
+      snackbarHost: NativeFallback.buildSnackbarHost(),
       topBar: MiuixSmallTopAppBar(
         title: '账号登录',
         navigationIcon: IconButton(
@@ -885,10 +882,7 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
           ),
         ),
       ),
-      snackbarHost: MiuixSnackbarHost(
-        state: NativeFallback.snackbarHostState,
-        builder: NativeFallback.snackbarBuilder,
-      ),
+      snackbarHost: NativeFallback.buildSnackbarHost(),
       content: (padding) => EchoResponsiveBody(
         scaffoldPadding: padding,
         constraints: BoxConstraints.tight(MediaQuery.sizeOf(context)),
@@ -1463,10 +1457,7 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
           ),
         ),
       ),
-      snackbarHost: MiuixSnackbarHost(
-        state: NativeFallback.snackbarHostState,
-        builder: NativeFallback.snackbarBuilder,
-      ),
+      snackbarHost: NativeFallback.buildSnackbarHost(),
       content: (padding) => EchoResponsiveBody(
         scaffoldPadding: padding,
         constraints: BoxConstraints.tight(MediaQuery.sizeOf(context)),

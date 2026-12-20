@@ -669,10 +669,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         return MiuixScaffold(
           containerColor: navTheme.colors.surface,
           topBar: const MiuixSmallTopAppBar(title: 'EchoTone'),
-          snackbarHost: MiuixSnackbarHost(
-            state: NativeFallback.snackbarHostState,
-            builder: NativeFallback.snackbarBuilder,
-          ),
+          snackbarHost: NativeFallback.buildSnackbarHost(),
           bottomBar: useRail ? null : (legacyUi ? legacyNavigation : null),
           content: (padding) {
             Widget buildBody(BoxConstraints bodyConstraints) {
