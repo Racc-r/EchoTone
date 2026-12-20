@@ -21,7 +21,7 @@
     <uses-permission android:name="android.permission.BIND_ACCESSIBILITY_SERVICE" />
 
     <application
-        android:label="同频 EchoTone"
+        android:label="EchoTone"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <meta-data

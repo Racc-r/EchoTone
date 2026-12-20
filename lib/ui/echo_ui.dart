@@ -376,12 +376,14 @@ class EchoCardHeader extends StatelessWidget {
     required this.title,
     this.subtitle,
     this.trailing,
+    this.centerTitle = false,
   });
 
   final IconData icon;
   final String title;
   final String? subtitle;
   final Widget? trailing;
+  final bool centerTitle;
 
   @override
   Widget build(BuildContext context) {
@@ -405,13 +407,15 @@ class EchoCardHeader extends StatelessWidget {
         const SizedBox(width: EchoUiSpec.spaceMd),
         Expanded(
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment:
+                centerTitle ? CrossAxisAlignment.center : CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
               EchoText(
                 title,
                 fontSize: EchoUiSpec.fontSizeBody,
                 fontWeight: EchoUiSpec.fontWeightTitle,
+                textAlign: centerTitle ? TextAlign.center : TextAlign.start,
               ),
               if (subtitle != null && subtitle!.isNotEmpty) ...[
                 const SizedBox(height: EchoUiSpec.spaceXs),

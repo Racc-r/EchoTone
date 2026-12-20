@@ -173,7 +173,7 @@ class RemoteControlApp extends StatelessWidget {
           return MediaQuery(
             data: AdaptiveLayout.mediaQuery(context),
             child: MaterialApp(
-              title: '同频 EchoTone',
+              title: 'EchoTone',
               debugShowCheckedModeBanner: false,
               theme: _materialTheme(MiuixThemeData.light()),
               darkTheme: _materialTheme(MiuixThemeData.dark()),
@@ -241,7 +241,6 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       }
       _discovered = endpoint;
     });
-    _lan.confirmIncoming = _confirmControlIncoming;
     _lan.onPeerClosed = (endpoint) {
       _pair.markConnectionClosed();
       if (mounted) {
@@ -356,7 +355,11 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       return;
     }
     _session.attach(video: false, control: false, remote: endpoint);
-    unawaited(_controlSession.startHost());
+    await _controlSession.startHost();
+    _lan.confirmIncoming = (socket, remote) {
+      _controlSession.attachSocket(socket, remote);
+      return _confirmControlIncoming(socket, remote);
+    };
     _ble.emitHostAdvertisement(code: code, endpoint: endpoint);
   }
 
@@ -657,7 +660,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
         return MiuixScaffold(
           containerColor: navTheme.colors.surface,
-          topBar: const MiuixSmallTopAppBar(title: '同频 EchoTone'),
+          topBar: const MiuixSmallTopAppBar(title: 'EchoTone'),
           snackbarHost: MiuixSnackbarHost(state: _snackbarHostState),
           bottomBar: useRail ? null : (legacyUi ? legacyNavigation : null),
           content: (padding) {
@@ -1345,8 +1348,6 @@ class _PeerCard extends StatelessWidget {
                     fontSize: EchoUiSpec.fontSizeCaption,
                   ),
                 ],
-                const SizedBox(height: EchoUiSpec.spaceSm),
-                const _PeerTag(text: '局域网 IP'),
               ],
             ),
           ),
@@ -2044,6 +2045,7 @@ class HostTab extends StatefulWidget {
 
 class _HostTabState extends State<HostTab> with WidgetsBindingObserver {
   bool _accessibilityEnabled = false;
+  bool _announcedEnabled = false;
 
   @override
   void initState() {
@@ -2062,7 +2064,15 @@ class _HostTabState extends State<HostTab> with WidgetsBindingObserver {
   Future<void> _refreshAccessibility() async {
     final enabled =
         await ControlInjectionController.instance.isAccessibilityEnabled();
-    if (mounted) setState(() => _accessibilityEnabled = enabled);
+    if (!mounted) return;
+    final becameEnabled = enabled && !_accessibilityEnabled;
+    setState(() => _accessibilityEnabled = enabled);
+    if (becameEnabled && !_announcedEnabled) {
+      _announcedEnabled = true;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: EchoText('无障碍操控服务已开启')),
+      );
+    }
   }
 
   @override
@@ -2175,55 +2185,26 @@ class _AccessibilityGuide extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = MiuixTheme.of(context).colors;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
+    if (enabled) return const SizedBox.shrink();
+    return SizedBox(
+      width: double.infinity,
+      child: EchoButton(
+        onPressed: () {
+          onOpenSettings();
+          onRefresh();
+        },
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
             EchoIcon(
-              icon: enabled
-                  ? Icons.check_circle_outline
-                  : Icons.accessibility_new_outlined,
+              icon: Icons.settings_accessibility_outlined,
               size: EchoUiSpec.iconSizeButton,
-              disabled: !enabled,
             ),
-            const SizedBox(width: EchoUiSpec.spaceSm),
-            Expanded(
-              child: EchoText(
-                enabled ? '无障碍操控服务已开启' : '无障碍操控服务未开启，开启后主控端才能点击和滑动本机',
-                fontSize: EchoUiSpec.fontSizeCaption,
-                color: enabled
-                    ? colors.primary
-                    : colors.onSurfaceVariantSummary,
-              ),
-            ),
+            SizedBox(width: EchoUiSpec.spaceSm),
+            EchoText('前往系统无障碍设置开启'),
           ],
         ),
-        if (!enabled) ...[
-          const SizedBox(height: EchoUiSpec.spaceMd),
-          SizedBox(
-            width: double.infinity,
-            child: EchoButton(
-              onPressed: () {
-                onOpenSettings();
-                onRefresh();
-              },
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  EchoIcon(
-                    icon: Icons.settings_accessibility_outlined,
-                    size: EchoUiSpec.iconSizeButton,
-                  ),
-                  SizedBox(width: EchoUiSpec.spaceSm),
-                  EchoText('前往系统无障碍设置开启'),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ],
+      ),
     );
   }
 }
@@ -2589,6 +2570,7 @@ class _ProfileTabState extends State<ProfileTab> {
                         icon: Icons.person_outline,
                         title: '账号登录',
                         subtitle: '点击登录后展示账号名与唯一用户 ID。',
+                        centerTitle: true,
                       ),
                       const SizedBox(height: EchoUiSpec.spaceLg),
                       SizedBox(
@@ -2616,11 +2598,13 @@ class _ProfileTabState extends State<ProfileTab> {
                   ],
                 ),
               ),
+              const SizedBox(height: EchoUiSpec.cardGap),
               EchoCard(
                 onPressed: _openFriends,
                 child: const EchoCardHeader(
                   icon: Icons.group_outlined,
                   title: '好友',
+                  centerTitle: true,
                   trailing: EchoIcon(
                     icon: Icons.chevron_right_outlined,
                     size: EchoUiSpec.iconSizeSmall,
@@ -2636,6 +2620,7 @@ class _ProfileTabState extends State<ProfileTab> {
                       icon: Icons.bug_report_outlined,
                       title: '问题反馈',
                       subtitle: '遇到卡顿、闪退或异常时，可在这里打开原生反馈弹窗；运行日志会随反馈内容一并带出。',
+                      centerTitle: true,
                     ),
                     const SizedBox(height: EchoUiSpec.spaceLg),
                     SizedBox(
@@ -2743,13 +2728,15 @@ class _CodeBadge extends StatelessWidget {
               ),
             ],
           ),
-          EchoText(
-            code,
-            fontWeight: EchoUiSpec.fontWeightTitle,
-            letterSpacing: 4,
-            fontSize: EchoUiSpec.fontSizeBody,
-            style: const TextStyle(
-              fontFeatures: [FontFeature.tabularFigures()],
+          Flexible(
+            child: EchoText(
+              code,
+              fontWeight: EchoUiSpec.fontWeightTitle,
+              letterSpacing: 2,
+              fontSize: EchoUiSpec.fontSizeBody,
+              style: const TextStyle(
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
             ),
           ),
         ],

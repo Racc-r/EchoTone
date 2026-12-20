@@ -404,7 +404,7 @@ class MainActivity : FlutterActivity() {
         if (manager.getNotificationChannel(RemoteControlService.CHANNEL_ID) == null) {
             val channel = NotificationChannel(
                 RemoteControlService.CHANNEL_ID,
-                "同频 EchoTone 后台分享",
+                "EchoTone 后台分享",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
                 description = "保持局域网分享与远程连接的后台状态提示"
@@ -483,14 +483,14 @@ class MainActivity : FlutterActivity() {
     private fun copyLogs(logs: String) {
         val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(
-            ClipData.newPlainText("同频 EchoTone 运行日志", logs)
+            ClipData.newPlainText("EchoTone 运行日志", logs)
         )
     }
 
     private fun shareLogs(logs: String) {
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "同频 EchoTone 问题反馈")
+            putExtra(Intent.EXTRA_SUBJECT, "EchoTone 问题反馈")
             putExtra(Intent.EXTRA_TEXT, logs)
         }
         startActivity(Intent.createChooser(intent, "反馈运行日志"))

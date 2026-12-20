@@ -146,8 +146,7 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
                   children: [
                     const EchoCardHeader(
                       icon: Icons.account_circle_outlined,
-                      title: '登录同频账号',
-                      subtitle: '账号名与唯一用户 ID 由后端保存，页面只展示登录结果。',
+                      title: '登录 EchoTone 账号',
                     ),
                     const SizedBox(height: EchoUiSpec.spaceLg),
                     MiuixTextField(

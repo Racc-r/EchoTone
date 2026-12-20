@@ -1,8 +1,8 @@
-# 同频 EchoTone Android 应用
+# EchoTone Android 应用
 
 ## 版本
 - Release：versionName `ALPHA-0.0.2.3-261203.0.1`，versionCode `23`
-- Debug：versionName `BETA-0.1.0.0-43.0.1`，versionCode `43`
+- Debug：versionName `BETA-0.1.0.0-44.0.1`，versionCode `44`
 - UI：按 `flutter_miuix` / Miuix Skill 的 HyperOS 风格组件组织；本地 Skill 指南位于 `.claude/skills/flutter-miuix/`。
 
 ## 技术栈
@@ -31,7 +31,7 @@
 - Flutter 3.50.1 stable、Dart 3.14.0、Rust 1.100.1 已在本环境安装验证；Rust Android cdylib 已随 APK 打包到 arm64-v8a 与 armeabi-v7a。
 - 0.0.1.7 起使用 release 构建；APK 使用独立 `android/app/release.jks` 签名。
 - Release 构建配置：applicationId `com.qikexing.echotone`；versionCode `23`；versionName `ALPHA-0.0.2.3-261203.0.1`；minSdk 24；targetSdk 37；ABI `arm64-v8a`、`armeabi-v7a`。
-- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `43`；versionName `BETA-0.1.0.0-43.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
+- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `44`；versionName `BETA-0.1.0.0-44.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
 - 前端源码留在 `main`，后端源码分别留在三个后端分支；各分支保持独立，不执行分支合并；后端能力仍未在界面正式接线。
 
 ## 小米澎湃OS 适配（对照开放平台官方标准实现）
@@ -70,6 +70,7 @@
 - 运行时权限由 `lib/core/permission_guard.dart` 按具体业务动作申请；厂商 ROM 的特殊行为待真机核对。
 
 ## 本版已完成
+- BETA 44.0.1（versionCode 44）：控制会话复用配对 TCP 连接，不再重复绑定 47821；无障碍已开启仅弹一次 Toast，不常驻状态卡片；验证码徽标改为弹性换行，消除右侧 0.5px 溢出。
 - BETA 43.0.1（versionCode 43）：接入独立控制会话（TCP 47821）与无障碍手势注入；主控端投屏预览与全屏页采集点击、滑动并按 0–1 归一化坐标上报；被控端提供无障碍服务状态查询与系统设置引导，原生层按当前显示区域实时换算像素。
 - BETA 42.0.1（versionCode 42）：在 41.0.1 基础上递增 Debug 版本号，界面、功能与其他源码状态保持不变。
 - BETA 41.0.1（versionCode 41）：在 40.0.1 非玻璃基线基础上递增 Debug 版本号，界面、功能与其他源码状态保持不变。

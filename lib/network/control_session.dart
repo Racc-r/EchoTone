@@ -10,11 +10,11 @@ import '../core/device_info.dart';
 import '../remote/control_event.dart';
 import 'lan_endpoint.dart';
 
-/// 主控/被控之间的独立控制会话（TCP 47821，与配对发现端口 47822 对应）。
+/// 主控/被控之间的控制事件会话。
 ///
 /// 设计边界：
-/// - 控制帧与投屏/聊天/文件帧分离，走配对阶段建立的独立 Socket；
-/// - 验证码配对校验沿用上层 `PairController`，本会话不在网络层另做 HMAC 握手；
+/// - 控制帧复用配对阶段由 `LanDiscovery` 建立的 TCP Socket，不在本会话重复
+///   bind 47821；配对校验仍由上层 `PairController` 负责；
 /// - 会话只负责控制事件的序列化、分帧收发与断线状态；真正的原生触摸注入由
 ///   被控端 Android 无障碍服务承接，Dart 侧通过回调把事件交给原生通道。
 ///
@@ -24,7 +24,6 @@ class ControlSession extends ChangeNotifier {
   static const int servicePort = 47821;
   static const int discoveryPort = 47822;
 
-  ServerSocket? _server;
   Socket? _socket;
   StreamSubscription<List<int>>? _subscription;
   final BytesBuilder _buffer = BytesBuilder();
@@ -40,37 +39,42 @@ class ControlSession extends ChangeNotifier {
   ControlSession();
 
   bool get isConnected => _socket != null && _connected;
-  bool get isHosting => _server != null;
-  bool get isActive => isHosting || isConnected;
+  bool get isHosting => false;
+  bool get isActive => isConnected;
   LanEndpoint? get localEndpoint => _localEndpoint;
   LanEndpoint? get peer => _peer;
 
-  /// 被控端：绑定控制监听端口。验证码与对端准入仍由上层配对流程决定。
+  /// 被控端：登记本机端点；配对 TCP 监听由 `LanDiscovery` 持有。
   Future<LanEndpoint> startHost() async {
-    _server?.close();
-    _server = await ServerSocket.bind(InternetAddress.anyIPv4, servicePort);
     final localIp = await _localIPv4();
     final identity = await DeviceInfoController.instance.getIdentity();
     _localEndpoint = LanEndpoint(
       host: localIp ?? '0.0.0.0',
-      port: _server!.port,
+      port: servicePort,
       model: identity.model,
       deviceId: identity.deviceId,
       androidId: identity.androidId,
       imei: identity.imei,
       isLocal: true,
     );
-    _server!.listen(_onIncomingSocket);
     notifyListeners();
     return _localEndpoint!;
   }
 
-  /// 主控端：连接被控端控制端口。
+  /// 接入配对阶段已建立的 Socket；被控端由配对监听回调转交，主控端为直连复用。
+  void attachSocket(Socket socket, LanEndpoint endpoint) {
+    _attachSocket(socket, endpoint);
+    _connected = true;
+    notifyListeners();
+  }
+
+  /// 主控端：连接被控端控制端口；复用配对端点的 TCP 连接。
   Future<void> connect(LanEndpoint endpoint) async {
     if (endpoint.isSelfEndpoint(_localEndpoint)) {
       throw StateError('不能连接自己：本机端点不能作为控制对端');
     }
-    final socket = await Socket.connect(endpoint.host, endpoint.port);
+    final socket = endpoint.socket ??
+        await Socket.connect(endpoint.host, endpoint.port);
     _attachSocket(socket, endpoint);
     _connected = true;
     notifyListeners();
@@ -92,31 +96,10 @@ class ControlSession extends ChangeNotifier {
   Future<void> stop() async {
     _subscription?.cancel();
     _subscription = null;
-    await _socket?.close();
     _socket = null;
-    await _server?.close();
-    _server = null;
     _buffer.clear();
     _connected = false;
     _peer = null;
-    notifyListeners();
-  }
-
-  void _onIncomingSocket(Socket socket) {
-    final remoteAddress = socket.remoteAddress.address;
-    final localHost = _localEndpoint?.host;
-    if (remoteAddress == '127.0.0.1' ||
-        remoteAddress == '::1' ||
-        (localHost != null && remoteAddress == localHost)) {
-      unawaited(socket.close());
-      return;
-    }
-    final remote = LanEndpoint(
-      host: remoteAddress,
-      port: socket.remotePort,
-    );
-    _attachSocket(socket, remote);
-    _connected = true;
     notifyListeners();
   }
 
@@ -201,10 +184,7 @@ class ControlSession extends ChangeNotifier {
     _disposed = true;
     _subscription?.cancel();
     _subscription = null;
-    unawaited(_socket?.close());
     _socket = null;
-    unawaited(_server?.close());
-    _server = null;
     _buffer.clear();
     _connected = false;
     _peer = null;
