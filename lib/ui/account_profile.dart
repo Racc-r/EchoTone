@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -167,6 +168,7 @@ class _AccountLoginPageState extends State<AccountLoginPage>
   bool _busy = false;
   bool _consent = false;
   bool _usePassword = false;
+  bool _switchToCode = false;
   bool _switching = false;
   bool _obscurePassword = true;
   String? _error;
@@ -186,8 +188,10 @@ class _AccountLoginPageState extends State<AccountLoginPage>
 
   void _toggleMode() {
     if (_switching) return;
+    final switchToCode = !_usePassword;
     setState(() {
       _usePassword = !_usePassword;
+      _switchToCode = switchToCode;
       _error = null;
       _switching = true;
     });
@@ -403,8 +407,19 @@ class _AccountLoginPageState extends State<AccountLoginPage>
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      RotationTransition(
-                                        turns: _switchIconController,
+                                      AnimatedBuilder(
+                                        animation: _switchIconController,
+                                        builder: (context, child) {
+                                          final direction =
+                                              _switchToCode ? -1.0 : 1.0;
+                                          return Transform.rotate(
+                                            angle: direction *
+                                                0.5 *
+                                                _switchIconController.value *
+                                                math.pi,
+                                            child: child,
+                                          );
+                                        },
                                         child: const EchoIcon(
                                           icon: Icons.swap_horiz_outlined,
                                           size: EchoUiSpec.iconSizeButton,
@@ -1210,8 +1225,7 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
   }
 
   void _openBindGuide(String label) {
-    NativeFallback.snackbarHostState
-        .showSnackbar('$label绑定功能将在后续版本开放');
+    unawaited(NativeFallback.showMessage('$label绑定功能将在后续版本开放'));
   }
 
   Widget _infoRow({

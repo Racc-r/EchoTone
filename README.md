@@ -2,7 +2,7 @@
 
 ## 版本
 - Release：versionName `ALPHA-0.0.2.3-261203.0.1`，versionCode `23`
-- Debug：versionName `BETA-0.1.0.0-53.0.1`，versionCode `53`
+- Debug：versionName `BETA-0.1.0.0-54.0.1`，versionCode `54`
 - UI：按 `flutter_miuix` / Miuix Skill 的 HyperOS 风格组件组织；本地 Skill 指南位于 `.claude/skills/flutter-miuix/`。
 
 ## 技术栈
@@ -31,7 +31,7 @@
 - Flutter 3.50.1 stable、Dart 3.14.0、Rust 1.100.1 已在本环境安装验证；Rust Android cdylib 已随 APK 打包到 arm64-v8a 与 armeabi-v7a。
 - 0.0.1.7 起使用 release 构建；APK 使用独立 `android/app/release.jks` 签名。
 - Release 构建配置：applicationId `com.qikexing.echotone`；versionCode `23`；versionName `ALPHA-0.0.2.3-261203.0.1`；minSdk 24；targetSdk 37；ABI `arm64-v8a`、`armeabi-v7a`。
-- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `53`；versionName `BETA-0.1.0.0-53.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
+- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `54`；versionName `BETA-0.1.0.0-54.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
 - 前端源码留在 `main`，后端源码分别留在三个后端分支；各分支保持独立，不执行分支合并；后端能力仍未在界面正式接线。
 
 ## 小米澎湃OS 适配（对照开放平台官方标准实现）
@@ -70,6 +70,7 @@
 - 运行时权限由 `lib/core/permission_guard.dart` 按具体业务动作申请；厂商 ROM 的特殊行为待真机核对。
 
 ## 本版已完成
+- BETA 54.0.1（versionCode 54）：登录方式切换图标改为 180° 旋转；切到验证码模式反向旋转，切回密码模式保持原方向，旋转时长沿用 250ms；保留紧凑切换卡片、点按触感与动画结束前重复点击锁定；测试账号由后端服务初始化，前端不保存本地账号兜底；全局提示统一使用 MIUIX Snackbar Toast 样式。
 - BETA 53.0.1（versionCode 53）：个人信息页拆为“个人资料 / 账号信息”双标签；账号信息展示脱敏手机号与邮箱，未绑定提供“去绑定”引导；复用注册表单实现验证码修改密码；退出登录使用 MIUIX 风格确认弹窗，同类选择与提示弹窗统一为 MIUIX / 系统样式；协议落款回到左侧；登录方式切换保留紧凑按钮卡片与点按触感，动画结束前锁定重复点击，交换图标切换时快速旋转一圈。
 - BETA 52.0.1（versionCode 52）：登录切换入口采用副标题样式，输入框尺寸统一；确认密码空闲检测改为 1.5 秒，错误仅显示在确认密码框，空闲且无其他输入焦点时再聚焦；Toast 复用 MIUIX Snackbar Host，降级系统保留原生 Material 样式；配对与被控端副标题文案调整。
 - BETA 51.0.1（versionCode 51）：登录页验证码/用户名密码双模式切换及字段过渡动画，切换入口采用副标题样式，密码模式输入框对齐验证码行布局；注册页错误提示就近显示，确认密码空闲 3 秒自动比对一致性；密码框支持明文切换；未登录拦截先跳转登录页再提示；协议落款右对齐并加粗；修复 ScaffoldMessenger 无后代 Scaffold 的报错。

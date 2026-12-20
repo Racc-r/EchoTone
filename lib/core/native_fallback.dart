@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import '../ui/echo_ui.dart';
-import 'platform_compatibility.dart';
 
 /// 原生通道（MethodChannel / FFI）不可用时的统一 Flutter 弹窗兜底。
 ///
@@ -21,6 +20,13 @@ class NativeFallback {
 
   static bool _dialogShowing = false;
 
+  /// 全局提示入口：统一使用 MIUIX Snackbar 作为 Toast 反馈样式。
+  static Future<void> showMessage(String message) async {
+    final text = message.trim();
+    if (text.isEmpty) return;
+    await snackbarHostState.showSnackbar(text);
+  }
+
   /// 判断异常是否为原生插件/通道未注册（MissingPluginException）。
   static bool isMissingPlugin(Object error) => error is MissingPluginException;
 
@@ -36,32 +42,10 @@ class NativeFallback {
     ).whenComplete(() => _dialogShowing = false);
   }
 
-  /// Snackbar 外观：MIUIX 界面使用 MiuixSnackbar；降级界面保留原生 Material 样式。
+  /// 全局 Toast 反馈统一使用 MIUIX Snackbar 卡片样式。
   static Widget snackbarBuilder(
       BuildContext context, MiuixSnackbarData data) {
-    if (!PlatformCompatibility.instance.legacyUi) {
-      return MiuixSnackbar(data: data);
-    }
-    final theme = Theme.of(context);
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.all(EchoUiSpec.spaceMd),
-        child: Material(
-          color: theme.colorScheme.inverseSurface,
-          borderRadius: BorderRadius.circular(4),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: EchoUiSpec.spaceLg,
-              vertical: EchoUiSpec.spaceMd,
-            ),
-            child: EchoText(
-              data.visuals.message,
-              color: theme.colorScheme.onInverseSurface,
-            ),
-          ),
-        ),
-      ),
-    );
+    return MiuixSnackbar(data: data);
   }
 }
 

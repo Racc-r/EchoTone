@@ -141,7 +141,7 @@ TextTheme _noDecorationTextTheme(TextTheme base) {
 
 void _showMessage(BuildContext context, String message) {
   if (!context.mounted) return;
-  unawaited(NativeFallback.snackbarHostState.showSnackbar(message));
+  unawaited(NativeFallback.showMessage(message));
 }
 
 /// 未登录功能拦截：先跳转登录二级页，再提示需登录或注册后使用。
@@ -350,7 +350,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     if (!result.ok) {
       if (mounted) {
         unawaited(
-          NativeFallback.snackbarHostState.showSnackbar(
+          NativeFallback.showMessage(
             '验证码 ${_pair.refreshLockDescription}不可再次生成，请稍后刷新',
           ),
         );
@@ -724,8 +724,6 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                               onOpenAccessibility:
                                   ControlInjectionController.instance
                                       .openAccessibilitySettings,
-                              snackbarHostState:
-                                  NativeFallback.snackbarHostState,
                             ),
                           ),
                           ShareTab(mediaController: _screenMedia),
@@ -2009,7 +2007,6 @@ class HostTab extends StatefulWidget {
   final VoidCallback onStart;
   final VoidCallback onToggleCapture;
   final VoidCallback onOpenAccessibility;
-  final MiuixSnackbarHostState? snackbarHostState;
 
   const HostTab({
     super.key,
@@ -2021,7 +2018,6 @@ class HostTab extends StatefulWidget {
     required this.onStart,
     required this.onToggleCapture,
     required this.onOpenAccessibility,
-    this.snackbarHostState,
   });
 
   @override
@@ -2054,7 +2050,7 @@ class _HostTabState extends State<HostTab> with WidgetsBindingObserver {
     setState(() => _accessibilityEnabled = enabled);
     if (becameEnabled && !_announcedEnabled) {
       _announcedEnabled = true;
-      await widget.snackbarHostState?.showSnackbar('无障碍操控服务已开启');
+      await NativeFallback.showMessage('无障碍操控服务已开启');
     }
   }
 
