@@ -2658,7 +2658,7 @@ class _ProfileTabState extends State<ProfileTab> {
                       const EchoCardHeader(
                         icon: Icons.person_outline,
                         title: '账号登录',
-                        subtitle: '点击登录后展示账号名与唯一用户 ID。',
+                        subtitle: 'EchoTone功能需登录后使用',
                       ),
                       const SizedBox(height: EchoUiSpec.spaceLg),
                       SizedBox(
