@@ -141,10 +141,12 @@ class AccountLoginPage extends StatefulWidget {
 class _AccountLoginPageState extends State<AccountLoginPage> {
   final TextEditingController _identifier = TextEditingController();
   final TextEditingController _code = TextEditingController();
+  final TextEditingController _password = TextEditingController();
   Timer? _codeTimer;
   int _countdown = 0;
   bool _busy = false;
   bool _consent = false;
+  bool _usePassword = false;
   String? _error;
 
   @override
@@ -152,7 +154,15 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
     super.initState();
     _identifier.addListener(_refreshSubmitState);
     _code.addListener(_refreshSubmitState);
+    _password.addListener(_refreshSubmitState);
     _loadConsent();
+  }
+
+  void _toggleMode() {
+    setState(() {
+      _usePassword = !_usePassword;
+      _error = null;
+    });
   }
 
   Future<void> _loadConsent() async {
@@ -169,16 +179,26 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
     _codeTimer?.cancel();
     _identifier.removeListener(_refreshSubmitState);
     _code.removeListener(_refreshSubmitState);
+    _password.removeListener(_refreshSubmitState);
     _identifier.dispose();
     _code.dispose();
+    _password.dispose();
     super.dispose();
   }
 
-  bool get _canSubmit =>
-      isValidAccountIdentifier(_identifier.text.trim()) &&
-      _code.text.trim().isNotEmpty &&
-      _consent &&
-      !_busy;
+  bool get _canSubmit {
+    final identifier = _identifier.text.trim();
+    if (_usePassword) {
+      return identifier.isNotEmpty &&
+          _password.text.isNotEmpty &&
+          _consent &&
+          !_busy;
+    }
+    return isValidAccountIdentifier(identifier) &&
+        _code.text.trim().isNotEmpty &&
+        _consent &&
+        !_busy;
+  }
 
   void _startCountdown() {
     _countdown = 60;
@@ -216,13 +236,26 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
   Future<void> _login() async {
     final identifier = _identifier.text.trim();
     final code = _code.text.trim();
-    if (!isValidAccountIdentifier(identifier)) {
-      setState(() => _error = '请输入正确的手机号或邮箱');
-      return;
-    }
-    if (code.isEmpty) {
-      setState(() => _error = '请输入收到的验证码');
-      return;
+    String? password;
+    if (_usePassword) {
+      password = _password.text;
+      if (identifier.isEmpty) {
+        setState(() => _error = '请输入用户名');
+        return;
+      }
+      if (password.isEmpty) {
+        setState(() => _error = '请输入密码');
+        return;
+      }
+    } else {
+      if (!isValidAccountIdentifier(identifier)) {
+        setState(() => _error = '请输入正确的手机号或邮箱');
+        return;
+      }
+      if (code.isEmpty) {
+        setState(() => _error = '请输入收到的验证码');
+        return;
+      }
     }
     if (!_consent) {
       setState(() => _error = '请先阅读并同意用户注册协议');
@@ -235,7 +268,8 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
     try {
       await AccountController.instance.login(
         identifier: identifier,
-        verificationCode: code,
+        verificationCode: _usePassword ? '' : code,
+        password: password,
       );
       final user = AccountController.instance.user;
       if (!mounted || user == null) return;
@@ -299,40 +333,128 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
                         largeTitle: true,
                       ),
                     ),
-                    const SizedBox(height: EchoUiSpec.spaceLg),
-                    MiuixTextField(
-                      controller: _identifier,
-                      keyboardType: TextInputType.emailAddress,
-                      label: '手机号 / 邮箱',
-                      leadingIcon: const Padding(
-                        padding: EdgeInsets.only(left: 12, right: 10),
-                        child: EchoIcon(icon: Icons.alternate_email_outlined),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: EchoButton(
+                        onPressed: _toggleMode,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const EchoIcon(
+                              icon: Icons.swap_horiz_outlined,
+                              size: EchoUiSpec.iconSizeButton,
+                            ),
+                            const SizedBox(width: EchoUiSpec.spaceSm),
+                            EchoText(_usePassword ? '切换验证码登录' : '切换密码登录'),
+                          ],
+                        ),
                       ),
-                      singleLine: true,
                     ),
                     const SizedBox(height: EchoUiSpec.spaceLg),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: MiuixTextField(
-                            controller: _code,
-                            keyboardType: TextInputType.number,
-                            label: '验证码',
-                            leadingIcon: const Padding(
-                              padding: EdgeInsets.only(left: 12, right: 10),
-                              child: EchoIcon(icon: Icons.sms_outlined),
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 500),
+                      transitionBuilder: (child, animation) {
+                        final entering = child.key ==
+                            ValueKey(_usePassword ? 'login-password' : 'login-code');
+                        if (entering) {
+                          final enter = CurvedAnimation(
+                            parent: animation,
+                            curve: const Interval(0.45, 1.0, curve: Curves.easeOut),
+                          );
+                          return FadeTransition(
+                            opacity: enter,
+                            child: ScaleTransition(
+                              scale: Tween<double>(begin: 1.15, end: 1.0)
+                                  .animate(enter),
+                              child: child,
                             ),
-                            singleLine: true,
+                          );
+                        }
+                        final exit = CurvedAnimation(
+                          parent: animation,
+                          curve: Curves.easeIn,
+                        );
+                        return AnimatedBuilder(
+                          animation: exit,
+                          builder: (context, _) => Transform.translate(
+                            offset: Offset(0, -80 * (1 - exit.value)),
+                            child: FadeTransition(opacity: exit, child: child),
                           ),
-                        ),
-                        const SizedBox(width: EchoUiSpec.spaceSm),
-                        EchoButton(
-                          onPressed: _countdown > 0 ? null : _sendCode,
-                          child: EchoText(
-                            _countdown > 0 ? '${_countdown}s 后重发' : '获取验证码',
-                          ),
-                        ),
-                      ],
+                        );
+                      },
+                      child: _usePassword
+                          ? Column(
+                              key: const ValueKey('login-password'),
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                MiuixTextField(
+                                  controller: _identifier,
+                                  keyboardType: TextInputType.text,
+                                  label: '用户名',
+                                  leadingIcon: const Padding(
+                                    padding: EdgeInsets.only(left: 12, right: 10),
+                                    child: EchoIcon(icon: Icons.person_outline),
+                                  ),
+                                  singleLine: true,
+                                ),
+                                const SizedBox(height: EchoUiSpec.spaceLg),
+                                MiuixTextField(
+                                  controller: _password,
+                                  obscureText: true,
+                                  keyboardType: TextInputType.visiblePassword,
+                                  label: '密码',
+                                  leadingIcon: const Padding(
+                                    padding: EdgeInsets.only(left: 12, right: 10),
+                                    child: EchoIcon(icon: Icons.lock_outline),
+                                  ),
+                                  singleLine: true,
+                                ),
+                              ],
+                            )
+                          : Column(
+                              key: const ValueKey('login-code'),
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                MiuixTextField(
+                                  controller: _identifier,
+                                  keyboardType: TextInputType.emailAddress,
+                                  label: '手机号 / 邮箱',
+                                  leadingIcon: const Padding(
+                                    padding: EdgeInsets.only(left: 12, right: 10),
+                                    child: EchoIcon(
+                                        icon: Icons.alternate_email_outlined),
+                                  ),
+                                  singleLine: true,
+                                ),
+                                const SizedBox(height: EchoUiSpec.spaceLg),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: MiuixTextField(
+                                        controller: _code,
+                                        keyboardType: TextInputType.number,
+                                        label: '验证码',
+                                        leadingIcon: const Padding(
+                                          padding:
+                                              EdgeInsets.only(left: 12, right: 10),
+                                          child: EchoIcon(icon: Icons.sms_outlined),
+                                        ),
+                                        singleLine: true,
+                                      ),
+                                    ),
+                                    const SizedBox(width: EchoUiSpec.spaceSm),
+                                    EchoButton(
+                                      onPressed: _countdown > 0 ? null : _sendCode,
+                                      child: EchoText(
+                                        _countdown > 0
+                                            ? '${_countdown}s 后重发'
+                                            : '获取验证码',
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
                     ),
                     const SizedBox(height: EchoUiSpec.spaceLg),
                     _AgreementConsentRow(

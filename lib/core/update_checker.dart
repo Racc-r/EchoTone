@@ -29,8 +29,8 @@ class UpdateChecker {
   UpdateChecker._();
 
   /// 与 android/gradle.properties 中的 Debug versionCode / versionName 保持一致。
-  static const int currentVersionCode = 50;
-  static const String currentVersionName = 'BETA-0.1.0.0-50.0.1';
+  static const int currentVersionCode = 51;
+  static const String currentVersionName = 'BETA-0.1.0.0-51.0.1';
 
   static const String _apiHost =
       'https://echotone.local/echotone/api/v1/app/release';
