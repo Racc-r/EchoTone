@@ -9,16 +9,19 @@ import 'core/adaptive_layout.dart';
 import 'core/announcement_store.dart';
 import 'core/bug_report.dart';
 import 'core/content_audit.dart';
+import 'core/control_injection_controller.dart';
 import 'core/notification_controller.dart';
 import 'core/permission_guard.dart';
 import 'core/update_checker.dart';
 import 'core/platform_compatibility.dart';
 import 'pair/pair_controller.dart';
 import 'network/connection_session.dart';
+import 'network/control_session.dart';
 import 'network/lan_discovery.dart';
 import 'network/lan_endpoint.dart';
 import 'network/ble_pairing.dart';
 import 'network/share_session.dart';
+import 'remote/control_event.dart';
 import 'remote/screen_media_controller.dart';
 import 'ui/account_profile.dart';
 import 'ui/echo_layout.dart';
@@ -197,6 +200,7 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   final PairController _pair = PairController();
   final ConnectionSession _session = ConnectionSession();
+  final ControlSession _controlSession = ControlSession();
   final PermissionGuard _permissions = PermissionGuard();
   final LanDiscovery _lan = LanDiscovery();
   final BlePairing _ble = BlePairing();
@@ -227,6 +231,9 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       duration: const Duration(milliseconds: 240),
       value: 1,
     );
+    _controlSession.onControlEvent = (event) {
+      ControlInjectionController.instance.inject(event);
+    };
     _ble.advertised.listen((ad) => _pair.acceptPeerCode(ad.code));
     _lan.found.listen((endpoint) {
       if (endpoint.pairingCode != null) {
@@ -349,6 +356,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       return;
     }
     _session.attach(video: false, control: false, remote: endpoint);
+    unawaited(_controlSession.startHost());
     _ble.emitHostAdvertisement(code: code, endpoint: endpoint);
   }
 
@@ -438,7 +446,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       final confirmed = await _confirmOutgoing(endpoint);
       if (!mounted || !confirmed) return;
       await endpoint.connect();
-      _session.attach(video: false, control: false, remote: endpoint);
+      await _controlSession.connect(endpoint);
+      _session.attach(video: false, control: true, remote: endpoint);
       setState(() {
         _remoteConnected = true;
         _status = '验证码校验通过，局域网连接已建立';
@@ -453,6 +462,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
   Future<void> _disconnectRemote() async {
     await _discovered?.close();
+    await _controlSession.stop();
     _session.reset();
     _discovered = null;
     if (mounted) {
@@ -495,6 +505,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     _uiRefreshTimer?.cancel();
     _ble.dispose();
     _lan.stop();
+    _controlSession.dispose();
     _screenMedia.dispose();
     _codeController.dispose();
     _snackbarHostState.dispose();
@@ -683,6 +694,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                               onOpenSettings: _permissions.openSettingsIfNeeded,
                               textureId: _screenMedia.textureId,
                               onToggleDecoder: _toggleScreenDecoder,
+                              onControlEvent: (event) =>
+                                  _controlSession.sendControlEvent(event),
                             ),
                             host: HostTab(
                               permissionsReady: _discoveryReady,
@@ -694,6 +707,9 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                               onToggleCapture: _screenMedia.captureActive
                                   ? _stopScreenCapture
                                   : _startScreenCapture,
+                              onOpenAccessibility:
+                                  ControlInjectionController.instance
+                                      .openAccessibilitySettings,
                             ),
                           ),
                           ShareTab(mediaController: _screenMedia),
@@ -1654,6 +1670,7 @@ class MasterTab extends StatelessWidget {
   final VoidCallback onOpenSettings;
   final int? textureId;
   final VoidCallback onToggleDecoder;
+  final void Function(ControlEvent event) onControlEvent;
 
   const MasterTab({
     super.key,
@@ -1667,6 +1684,7 @@ class MasterTab extends StatelessWidget {
     required this.onOpenSettings,
     this.textureId,
     required this.onToggleDecoder,
+    required this.onControlEvent,
   });
 
   @override
@@ -1742,23 +1760,10 @@ class MasterTab extends StatelessWidget {
               ),
               if (textureId != null) ...[
                 const SizedBox(height: EchoUiSpec.spaceMd),
-                GestureDetector(
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (context) => ProjectionPage(
-                        textureId: textureId!,
-                        onClose: () => Navigator.of(context).pop(),
-                      ),
-                    ),
-                  ),
-                  child: AspectRatio(
-                    aspectRatio: 16 / 9,
-                    child: ClipRRect(
-                      borderRadius:
-                          BorderRadius.circular(EchoUiSpec.controlCornerRadius),
-                      child: Texture(textureId: textureId!),
-                    ),
-                  ),
+                _ControlPreview(
+                  textureId: textureId!,
+                  connected: connected,
+                  onControlEvent: onControlEvent,
                 ),
               ],
               const SizedBox(height: EchoUiSpec.spaceLg),
@@ -1809,15 +1814,140 @@ class MasterTab extends StatelessWidget {
   }
 }
 
-class ProjectionPage extends StatelessWidget {
+class _ControlPreview extends StatefulWidget {
+  final int textureId;
+  final bool connected;
+  final void Function(ControlEvent event) onControlEvent;
+
+  const _ControlPreview({
+    required this.textureId,
+    required this.connected,
+    required this.onControlEvent,
+  });
+
+  @override
+  State<_ControlPreview> createState() => _ControlPreviewState();
+}
+
+class _ControlPreviewState extends State<_ControlPreview> {
+  Offset? _lastLocal;
+
+  void _emit(Offset local, Size size, ControlAction action, {Offset? previous}) {
+    if (!widget.connected) return;
+    final x = size.width <= 0 ? 0.0 : (local.dx / size.width).clamp(0.0, 1.0);
+    final y = size.height <= 0 ? 0.0 : (local.dy / size.height).clamp(0.0, 1.0);
+    widget.onControlEvent(
+      ControlEvent(
+        action: action,
+        x: x,
+        y: y,
+        timestampMs: DateTime.now().millisecondsSinceEpoch,
+        previous: previous == null
+            ? null
+            : ControlPoint(
+                x: size.width <= 0
+                    ? 0.0
+                    : (previous.dx / size.width).clamp(0.0, 1.0),
+                y: size.height <= 0
+                    ? 0.0
+                    : (previous.dy / size.height).clamp(0.0, 1.0),
+              ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final size = Size(constraints.maxWidth, constraints.maxHeight);
+        return GestureDetector(
+          onTapUp: (details) => _emit(details.localPosition, size, ControlAction.tap),
+          onPanStart: (details) {
+            _lastLocal = details.localPosition;
+            _emit(details.localPosition, size, ControlAction.down);
+          },
+          onPanUpdate: (details) {
+            final previous = _lastLocal;
+            _lastLocal = details.localPosition;
+            _emit(
+              details.localPosition,
+              size,
+              ControlAction.move,
+              previous: previous,
+            );
+          },
+          onPanEnd: (details) {
+            _emit(details.localPosition, size, ControlAction.up);
+            _lastLocal = null;
+          },
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (context) => ProjectionPage(
+                textureId: widget.textureId,
+                onClose: () => Navigator.of(context).pop(),
+                onControlEvent: widget.onControlEvent,
+                connected: widget.connected,
+              ),
+            ),
+          ),
+          child: AspectRatio(
+            aspectRatio: 16 / 9,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(EchoUiSpec.controlCornerRadius),
+              child: Texture(textureId: widget.textureId),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class ProjectionPage extends StatefulWidget {
   final int textureId;
   final VoidCallback onClose;
+  final void Function(ControlEvent event) onControlEvent;
+  final bool connected;
 
   const ProjectionPage({
     super.key,
     required this.textureId,
     required this.onClose,
+    required this.onControlEvent,
+    required this.connected,
   });
+
+  @override
+  State<ProjectionPage> createState() => _ProjectionPageState();
+}
+
+class _ProjectionPageState extends State<ProjectionPage> {
+  Offset? _lastLocal;
+
+  void _emit(Offset local, Size size, ControlAction action, {Offset? previous}) {
+    if (!widget.connected) return;
+    final x = size.width <= 0 ? 0.0 : (local.dx / size.width).clamp(0.0, 1.0);
+    final y = size.height <= 0 ? 0.0 : (local.dy / size.height).clamp(0.0, 1.0);
+    widget.onControlEvent(
+      ControlEvent(
+        action: action,
+        x: x,
+        y: y,
+        timestampMs: DateTime.now().millisecondsSinceEpoch,
+        previous: previous == null
+            ? null
+            : ControlPoint(
+                x: size.width <= 0
+                    ? 0.0
+                    : (previous.dx / size.width).clamp(0.0, 1.0),
+                y: size.height <= 0
+                    ? 0.0
+                    : (previous.dy / size.height).clamp(0.0, 1.0),
+              ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1826,7 +1956,7 @@ class ProjectionPage extends StatelessWidget {
         title: const EchoText('投屏画面'),
         actions: [
           IconButton(
-            onPressed: onClose,
+            onPressed: widget.onClose,
             icon: const Icon(Icons.close),
           ),
         ],
@@ -1836,27 +1966,47 @@ class ProjectionPage extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Expanded(
-              child: ClipRRect(
-                borderRadius:
-                    BorderRadius.circular(EchoUiSpec.controlCornerRadius),
-                child: Texture(textureId: textureId),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final size = Size(constraints.maxWidth, constraints.maxHeight);
+                  return GestureDetector(
+                    onTapUp: (details) =>
+                        _emit(details.localPosition, size, ControlAction.tap),
+                    onPanStart: (details) {
+                      _lastLocal = details.localPosition;
+                      _emit(details.localPosition, size, ControlAction.down);
+                    },
+                    onPanUpdate: (details) {
+                      final previous = _lastLocal;
+                      _lastLocal = details.localPosition;
+                      _emit(
+                        details.localPosition,
+                        size,
+                        ControlAction.move,
+                        previous: previous,
+                      );
+                    },
+                    onPanEnd: (details) {
+                      _emit(details.localPosition, size, ControlAction.up);
+                      _lastLocal = null;
+                    },
+                    child: ClipRRect(
+                      borderRadius:
+                          BorderRadius.circular(EchoUiSpec.controlCornerRadius),
+                      child: Texture(textureId: widget.textureId),
+                    ),
+                  );
+                },
               ),
             ),
             Padding(
               padding: const EdgeInsets.all(EchoUiSpec.spaceLg),
-              child: EchoButton(
-                onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: EchoText('触控控制通道待接入')),
-                ),
-                colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    EchoIcon(icon: Icons.touch_app_outlined),
-                    SizedBox(width: EchoUiSpec.spaceSm),
-                    EchoText('控制设备'),
-                  ],
-                ),
+              child: EchoText(
+                widget.connected
+                    ? '直接点击或滑动画面，触控将发送到被控端'
+                    : '连接建立后即可操控被控端',
+                color: MiuixTheme.of(context).colors.onSurfaceVariantSummary,
+                fontSize: EchoUiSpec.fontSizeCaption,
               ),
             ),
           ],
@@ -1866,7 +2016,7 @@ class ProjectionPage extends StatelessWidget {
   }
 }
 
-class HostTab extends StatelessWidget {
+class HostTab extends StatefulWidget {
   final bool permissionsReady;
   final String? pairingCode;
   final bool codeExpired;
@@ -1874,6 +2024,7 @@ class HostTab extends StatelessWidget {
   final bool captureActive;
   final VoidCallback onStart;
   final VoidCallback onToggleCapture;
+  final VoidCallback onOpenAccessibility;
 
   const HostTab({
     super.key,
@@ -1884,7 +2035,41 @@ class HostTab extends StatelessWidget {
     required this.captureActive,
     required this.onStart,
     required this.onToggleCapture,
+    required this.onOpenAccessibility,
   });
+
+  @override
+  State<HostTab> createState() => _HostTabState();
+}
+
+class _HostTabState extends State<HostTab> with WidgetsBindingObserver {
+  bool _accessibilityEnabled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_refreshAccessibility());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_refreshAccessibility());
+    }
+  }
+
+  Future<void> _refreshAccessibility() async {
+    final enabled =
+        await ControlInjectionController.instance.isAccessibilityEnabled();
+    if (mounted) setState(() => _accessibilityEnabled = enabled);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1904,11 +2089,11 @@ class HostTab extends StatelessWidget {
               ),
               const SizedBox(height: EchoUiSpec.spaceLg),
               _CodeBadge(
-                code: pairingCode != null && !codeExpired
-                    ? pairingCode!
+                code: widget.pairingCode != null && !widget.codeExpired
+                    ? widget.pairingCode!
                     : '******',
               ),
-              if (connected) ...[
+              if (widget.connected) ...[
                 const SizedBox(height: EchoUiSpec.spaceSm),
                 EchoText(
                   '连接已结束，验证码已自动失效；2 分钟后可重新生成',
@@ -1916,7 +2101,7 @@ class HostTab extends StatelessWidget {
                   fontSize: EchoUiSpec.fontSizeCaption,
                 ),
               ],
-              if (pairingCode != null) ...[
+              if (widget.pairingCode != null) ...[
                 const SizedBox(height: EchoUiSpec.spaceSm),
                 EchoText(
                   '验证码 10 分钟内有效',
@@ -1928,7 +2113,7 @@ class HostTab extends StatelessWidget {
               SizedBox(
                 width: double.infinity,
                 child: EchoButton(
-                  onPressed: onStart,
+                  onPressed: widget.onStart,
                   colors: MiuixButtonDefaults.buttonColorsPrimary(context),
                   child: const Row(
                     mainAxisSize: MainAxisSize.min,
@@ -1944,21 +2129,27 @@ class HostTab extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: EchoUiSpec.spaceMd),
+              _AccessibilityGuide(
+                enabled: _accessibilityEnabled,
+                onOpenSettings: widget.onOpenAccessibility,
+                onRefresh: _refreshAccessibility,
+              ),
+              const SizedBox(height: EchoUiSpec.spaceMd),
               SizedBox(
                 width: double.infinity,
                 child: EchoButton(
-                  onPressed: onToggleCapture,
+                  onPressed: widget.onToggleCapture,
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       EchoIcon(
-                        icon: captureActive
+                        icon: widget.captureActive
                             ? Icons.cast_connected_outlined
                             : Icons.cast_outlined,
                         size: EchoUiSpec.iconSizeButton,
                       ),
                       const SizedBox(width: EchoUiSpec.spaceSm),
-                      EchoText(captureActive ? '结束屏幕采集' : '授权并开始屏幕采集'),
+                      EchoText(widget.captureActive ? '结束屏幕采集' : '授权并开始屏幕采集'),
                     ],
                   ),
                 ),
@@ -1966,6 +2157,72 @@ class HostTab extends StatelessWidget {
             ],
           ),
         ),
+      ],
+    );
+  }
+}
+
+class _AccessibilityGuide extends StatelessWidget {
+  final bool enabled;
+  final VoidCallback onOpenSettings;
+  final VoidCallback onRefresh;
+
+  const _AccessibilityGuide({
+    required this.enabled,
+    required this.onOpenSettings,
+    required this.onRefresh,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = MiuixTheme.of(context).colors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            EchoIcon(
+              icon: enabled
+                  ? Icons.check_circle_outline
+                  : Icons.accessibility_new_outlined,
+              size: EchoUiSpec.iconSizeButton,
+              disabled: !enabled,
+            ),
+            const SizedBox(width: EchoUiSpec.spaceSm),
+            Expanded(
+              child: EchoText(
+                enabled ? '无障碍操控服务已开启' : '无障碍操控服务未开启，开启后主控端才能点击和滑动本机',
+                fontSize: EchoUiSpec.fontSizeCaption,
+                color: enabled
+                    ? colors.primary
+                    : colors.onSurfaceVariantSummary,
+              ),
+            ),
+          ],
+        ),
+        if (!enabled) ...[
+          const SizedBox(height: EchoUiSpec.spaceMd),
+          SizedBox(
+            width: double.infinity,
+            child: EchoButton(
+              onPressed: () {
+                onOpenSettings();
+                onRefresh();
+              },
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  EchoIcon(
+                    icon: Icons.settings_accessibility_outlined,
+                    size: EchoUiSpec.iconSizeButton,
+                  ),
+                  SizedBox(width: EchoUiSpec.spaceSm),
+                  EchoText('前往系统无障碍设置开启'),
+                ],
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }

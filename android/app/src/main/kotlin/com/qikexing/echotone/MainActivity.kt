@@ -11,7 +11,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.wifi.WifiManager
-import androidx.core.app.ActivityCompat
 import android.provider.Settings
 import android.telephony.TelephonyManager
 import android.view.Surface
@@ -21,6 +20,8 @@ import android.os.Bundle
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.util.Base64
+import android.view.WindowManager
+import androidx.core.app.ActivityCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -34,6 +35,8 @@ class MainActivity : FlutterActivity() {
         const val NOTIFICATION_CHANNEL = "com.qikexing.echotone/notification"
         const val WIFI_CHANNEL = "com.qikexing.echotone/wifi_multicast"
         const val SCREEN_MEDIA_CHANNEL = "com.qikexing.echotone/screen_media"
+        const val CONTROL_INJECTION_CHANNEL =
+            "com.qikexing.echotone/control_injection"
         const val MESSAGE_CHANNEL_ID = "echotone_share_messages"
         const val MESSAGE_NOTIFICATION_ID_BASE = 2002
         const val OPEN_SHARE_EXTRA = "open_share"
@@ -201,6 +204,24 @@ class MainActivity : FlutterActivity() {
             }
         }
 
+        MethodChannel(engine.dartExecutor.binaryMessenger, CONTROL_INJECTION_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "isAccessibilityEnabled" -> result.success(
+                        RemoteControlAccessibilityService.instance?.isReady() == true
+                    )
+                    "openAccessibilitySettings" -> {
+                        startActivity(
+                            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                        result.success(true)
+                    }
+                    "inject" -> handleControlInjection(call, result)
+                    else -> result.notImplemented()
+                }
+            }
+
         screenMediaChannel = MethodChannel(
             engine.dartExecutor.binaryMessenger,
             SCREEN_MEDIA_CHANNEL,
@@ -309,6 +330,50 @@ class MainActivity : FlutterActivity() {
             grantResults[0] == PackageManager.PERMISSION_GRANTED
         pendingLocalNetworkResult?.success(granted)
         pendingLocalNetworkResult = null
+    }
+
+    private fun handleControlInjection(
+        call: io.flutter.plugin.common.MethodCall,
+        result: io.flutter.plugin.common.MethodChannel.Result,
+    ) {
+        val service = RemoteControlAccessibilityService.instance
+        if (service == null || !service.isReady()) {
+            result.error("ACCESSIBILITY_DISABLED", "无障碍服务未开启", null)
+            return
+        }
+        val action = call.argument<String>("action") ?: "tap"
+        val unitX = (call.argument<Number>("x")?.toFloat() ?: 0f).coerceIn(0f, 1f)
+        val unitY = (call.argument<Number>("y")?.toFloat() ?: 0f).coerceIn(0f, 1f)
+
+        val windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val bounds = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            windowManager.currentWindowMetrics.bounds
+        } else {
+            @Suppress("DEPRECATION")
+            val display = windowManager.defaultDisplay
+            val point = android.graphics.Point()
+            @Suppress("DEPRECATION")
+            display.getRealSize(point)
+            android.graphics.Rect(0, 0, point.x, point.y)
+        }
+        val width = bounds.width().coerceAtLeast(1).toFloat()
+        val height = bounds.height().coerceAtLeast(1).toFloat()
+        val x = unitX * width
+        val y = unitY * height
+
+        when (action) {
+            "down", "tap" -> service.dispatchTap(x, y, 120)
+            "move" -> {
+                val previous = call.argument<Map<String, Any?>>("previous")
+                val fromX = ((previous?.get("x") as? Number)?.toFloat() ?: unitX) * width
+                val fromY = ((previous?.get("y") as? Number)?.toFloat() ?: unitY) * height
+                service.dispatchSwipe(fromX, fromY, x, y, 80)
+            }
+            "up" -> service.dispatchTap(x, y, 60)
+            "cancel" -> Unit
+            else -> service.dispatchTap(x, y, 120)
+        }
+        result.success(true)
     }
 
     private fun startProjectionService() {

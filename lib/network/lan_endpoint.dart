@@ -28,6 +28,19 @@ class LanEndpoint {
 
   bool get isValid => host.isNotEmpty && port > 0 && port < 65536;
 
+  /// 判断两个端点是否指向同一台本机；用于控制/分享会话排除自连。
+  bool isSelfEndpoint(LanEndpoint? other) {
+    if (other == null) return false;
+    if (host.trim() == other.host.trim() &&
+        (host == '127.0.0.1' || host == '::1' || host == 'localhost')) {
+      return true;
+    }
+    final localId = deviceId?.trim();
+    final peerId = other.deviceId?.trim();
+    if (localId != null && localId.isNotEmpty && localId == peerId) return true;
+    return host.trim() == other.host.trim();
+  }
+
   Future<void> connect() async {
     if (!isValid) throw StateError('局域网端点地址不合法');
     _socket = await Socket.connect(host, port);
