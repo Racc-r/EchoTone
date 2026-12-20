@@ -37,6 +37,7 @@ class LanDiscovery with WidgetsBindingObserver {
   /// 被控端启动 TCP 监听并开始 UDP 端点广播。
   Future<LanEndpoint> startHost({
     required String pairingCode,
+    String? nickname,
     int port = defaultServicePort,
   }) async {
     _server = await ServerSocket.bind(InternetAddress.anyIPv4, port);
@@ -47,6 +48,7 @@ class LanDiscovery with WidgetsBindingObserver {
       port: _server!.port,
       pairingCode: pairingCode,
       model: identity.model,
+      nickname: nickname?.trim(),
       deviceId: identity.deviceId,
       androidId: identity.androidId,
       imei: identity.imei,

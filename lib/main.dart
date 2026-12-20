@@ -211,6 +211,14 @@ class RemoteControlApp extends StatelessWidget {
   }
 }
 
+String localAccountNickname() {
+  final user = AccountController.instance.user;
+  final nickname = user?.nickname.trim() ?? '';
+  if (nickname.isNotEmpty) return nickname;
+  final username = user?.username.trim() ?? '';
+  return username.isEmpty ? '本机用户' : username;
+}
+
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
 
@@ -369,7 +377,10 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   Future<void> _startLanHost(String code) async {
     LanEndpoint? endpoint;
     try {
-      endpoint = await _lan.startHost(pairingCode: code);
+      endpoint = await _lan.startHost(
+        pairingCode: code,
+        nickname: localAccountNickname(),
+      );
     } catch (error) {
       if (mounted) {
         setState(() => _status = '局域网监听启动失败：$error');
@@ -387,12 +398,11 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
   Future<bool> _confirmControlIncoming(
       Socket socket, LanEndpoint endpoint) async {
-    final matched = _discovered?.host == endpoint.host ? _discovered : null;
-    final model = matched?.model ?? endpoint.model ?? '未知机型';
+    final peer = _discovered?.host == endpoint.host ? _discovered! : endpoint;
     final result = await showEchoConfirmDialog(
       context,
       title: '连接请求',
-      message: '$model（${endpoint.host}）正在与你发生连接，是否允许？',
+      message: '${peer.displayName}（${endpoint.host}）正在与你发生连接，是否允许？',
       confirmText: '允许',
       cancelText: '拒绝',
     );
@@ -400,11 +410,10 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   }
 
   Future<bool> _confirmOutgoing(LanEndpoint endpoint) async {
-    final model = endpoint.model ?? '未知机型';
     final result = await showEchoConfirmDialog(
       context,
       title: '确认连接',
-      message: '将连接 $model（${endpoint.host}），是否继续？',
+      message: '将连接 ${endpoint.displayName}（${endpoint.host}），是否继续？',
       confirmText: '连接',
       cancelText: '取消',
     );
@@ -939,11 +948,11 @@ class _ShareTabState extends State<ShareTab> {
     });
   }
 
-  Future<bool> _confirmIncoming(String remoteAddress, String? model) async {
+  Future<bool> _confirmIncoming(LanEndpoint peer) async {
     final result = await showEchoConfirmDialog(
       context,
       title: '连接请求',
-      message: '${model ?? '未知机型'}（$remoteAddress）正在与你分享连接，是否允许？',
+      message: '${peer.displayName}（${peer.host}）正在与你分享连接，是否允许？',
       confirmText: '允许',
       cancelText: '拒绝',
     );
@@ -973,7 +982,7 @@ class _ShareTabState extends State<ShareTab> {
     if (!discoveryReady || !mounted) return;
     final notificationReady = await _permissions.ensureNotifications();
     if (!notificationReady || !mounted) return;
-    await _session.startHost();
+    await _session.startHost(nickname: localAccountNickname());
   }
 
   @override
@@ -1118,11 +1127,10 @@ class _PeerPanelState extends State<_PeerPanel> {
   }
 
   Future<bool> _confirmOutgoing(LanEndpoint peer) async {
-    final model = peer.model ?? '未知机型';
     final result = await showEchoConfirmDialog(
       context,
       title: '确认连接',
-      message: '将连接 $model（${peer.host}），是否继续？',
+      message: '将连接 ${peer.displayName}（${peer.host}），是否继续？',
       confirmText: '连接',
       cancelText: '取消',
     );
@@ -1243,16 +1251,12 @@ class _LocalPeerCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 EchoText(
-                  '本机设备',
+                  '${endpoint.displayName}（${endpoint.host}）',
                   fontSize: EchoUiSpec.fontSizeBody,
                   fontWeight: EchoUiSpec.fontWeightTitle,
                   color: colors.onSurfaceVariantSummary,
-                ),
-                const SizedBox(height: EchoUiSpec.spaceXs),
-                EchoText(
-                  '${endpoint.host}:${endpoint.port}',
-                  color: colors.onSurfaceVariantSummary,
-                  fontSize: EchoUiSpec.fontSizeCaption,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ],
             ),
@@ -1279,8 +1283,8 @@ class _PeerCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = MiuixTheme.of(context).colors;
-    final title = peer.model ?? '${peer.host}:${peer.port}';
-    final subtitle = peer.host;
+    final title = '${peer.displayName}（${peer.host}）';
+    const subtitle = '';
 
     return EchoCard(
       margin: EdgeInsets.zero,

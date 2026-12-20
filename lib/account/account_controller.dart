@@ -302,8 +302,8 @@ class AccountController extends ChangeNotifier {
       username: account.username,
       nickname: account.nickname,
       bio: '本地测试账号',
-      phone: '',
-      email: '',
+      phone: account.phone,
+      email: account.email,
       tier: 'none',
       createdAt: now,
     );

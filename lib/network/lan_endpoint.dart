@@ -8,6 +8,7 @@ class LanEndpoint {
   final String? deviceName;
   final String? pairingCode;
   final String? model;
+  final String? nickname;
   final String? deviceId;
   final String? androidId;
   final String? imei;
@@ -20,6 +21,7 @@ class LanEndpoint {
     this.deviceName,
     this.pairingCode,
     this.model,
+    this.nickname,
     this.deviceId,
     this.androidId,
     this.imei,
@@ -27,6 +29,14 @@ class LanEndpoint {
   });
 
   bool get isValid => host.isNotEmpty && port > 0 && port < 65536;
+
+  /// 分享页展示为“昵称-机型”；缺少昵称或机型时回退到可用字段。
+  String get displayName {
+    final name = nickname?.trim() ?? '';
+    final deviceModel = model?.trim() ?? '';
+    if (name.isEmpty) return deviceModel.isEmpty ? '未知设备' : deviceModel;
+    return deviceModel.isEmpty ? name : '$name-$deviceModel';
+  }
 
   /// 判断两个端点是否指向同一台本机；用于控制/分享会话排除自连。
   bool isSelfEndpoint(LanEndpoint? other) {
@@ -59,6 +69,7 @@ class LanEndpoint {
         'deviceName': deviceName,
         'pairingCode': pairingCode,
         'model': model,
+        'nickname': nickname,
         'deviceId': deviceId,
         'androidId': androidId,
         'imei': imei,
@@ -71,6 +82,7 @@ class LanEndpoint {
         deviceName: map['deviceName'] as String?,
         pairingCode: map['pairingCode'] as String?,
         model: map['model'] as String?,
+        nickname: map['nickname'] as String?,
         deviceId: map['deviceId'] as String?,
         androidId: map['androidId'] as String?,
         imei: map['imei'] as String?,

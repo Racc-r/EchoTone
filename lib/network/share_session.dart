@@ -47,7 +47,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   List<InternetAddress>? _cachedBroadcastAddresses;
   LanEndpoint? localEndpoint;
   String status = '尚未开启分享';
-  Future<bool> Function(String remoteAddress, String? model)? confirmIncoming;
+  Future<bool> Function(LanEndpoint endpoint)? confirmIncoming;
   final NativeFrameQueue _nativeQueue = NativeFrameQueue();
   final WifiMulticastController _multicast = WifiMulticastController.instance;
   final NotificationController _notification = NotificationController.instance;
@@ -75,7 +75,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   bool get isHosting => _server != null;
   bool get isActive => isHosting || isConnected;
 
-  Future<void> startHost() async {
+  Future<void> startHost({String? nickname}) async {
     await startDiscovery();
     _server?.close();
     _server = await ServerSocket.bind(InternetAddress.anyIPv4, servicePort);
@@ -86,6 +86,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       host: localIp ?? '0.0.0.0',
       port: _server!.port,
       model: identity.model,
+      nickname: nickname?.trim(),
       deviceId: identity.deviceId,
       androidId: identity.androidId,
       imei: identity.imei,
@@ -371,8 +372,9 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
         break;
       }
     }
-    final allowed =
-        await confirmIncoming?.call(remoteAddress, matched?.model) ?? true;
+    final incoming = matched ??
+        LanEndpoint(host: remoteAddress, port: socket.remotePort);
+    final allowed = await confirmIncoming?.call(incoming) ?? true;
     if (!allowed) {
       unawaited(socket.close());
       return;

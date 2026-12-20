@@ -1351,6 +1351,7 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
                 icon: Icons.manage_accounts_outlined,
                 title: '账号信息',
               ),
+              const SizedBox(height: EchoUiSpec.spaceLg),
               _infoRow(
                 label: '手机号',
                 bound: _profile.phone.isNotEmpty,
