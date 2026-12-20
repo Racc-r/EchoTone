@@ -2065,15 +2065,18 @@ class _HostTabState extends State<HostTab> with WidgetsBindingObserver {
     final enabled =
         await ControlInjectionController.instance.isAccessibilityEnabled();
     if (!mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
     final becameEnabled = enabled && !_accessibilityEnabled;
     setState(() => _accessibilityEnabled = enabled);
-    if (becameEnabled && !_announcedEnabled) {
+    if (becameEnabled && !_announcedEnabled && messenger != null) {
       _announcedEnabled = true;
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         const SnackBar(content: EchoText('无障碍操控服务已开启')),
       );
     }
   }
+
+
 
   @override
   void dispose() {
@@ -2099,7 +2102,7 @@ class _HostTabState extends State<HostTab> with WidgetsBindingObserver {
               ),
               const SizedBox(height: EchoUiSpec.spaceLg),
               _CodeBadge(
-                code: widget.pairingCode != null && !widget.codeExpired
+                code: _accessibilityEnabled && widget.pairingCode != null && !widget.codeExpired
                     ? widget.pairingCode!
                     : '******',
               ),
@@ -2111,7 +2114,7 @@ class _HostTabState extends State<HostTab> with WidgetsBindingObserver {
                   fontSize: EchoUiSpec.fontSizeCaption,
                 ),
               ],
-              if (widget.pairingCode != null) ...[
+              if (_accessibilityEnabled && widget.pairingCode != null) ...[
                 const SizedBox(height: EchoUiSpec.spaceSm),
                 EchoText(
                   '验证码 10 分钟内有效',
@@ -2120,30 +2123,31 @@ class _HostTabState extends State<HostTab> with WidgetsBindingObserver {
                 ),
               ],
               const SizedBox(height: EchoUiSpec.spaceLg),
-              SizedBox(
-                width: double.infinity,
-                child: EchoButton(
-                  onPressed: widget.onStart,
-                  colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      EchoIcon(
-                        icon: Icons.qr_code_2_outlined,
-                        size: EchoUiSpec.iconSizeButton,
-                      ),
-                      SizedBox(width: EchoUiSpec.spaceSm),
-                      EchoText('生成验证码'),
-                    ],
+              if (!_accessibilityEnabled)
+                _AccessibilityGuide(
+                  enabled: _accessibilityEnabled,
+                  onOpenSettings: widget.onOpenAccessibility,
+                  onRefresh: _refreshAccessibility,
+                )
+              else
+                SizedBox(
+                  width: double.infinity,
+                  child: EchoButton(
+                    onPressed: widget.onStart,
+                    colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        EchoIcon(
+                          icon: Icons.qr_code_2_outlined,
+                          size: EchoUiSpec.iconSizeButton,
+                        ),
+                        SizedBox(width: EchoUiSpec.spaceSm),
+                        EchoText('生成验证码'),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: EchoUiSpec.spaceMd),
-              _AccessibilityGuide(
-                enabled: _accessibilityEnabled,
-                onOpenSettings: widget.onOpenAccessibility,
-                onRefresh: _refreshAccessibility,
-              ),
               const SizedBox(height: EchoUiSpec.spaceMd),
               SizedBox(
                 width: double.infinity,
@@ -2201,7 +2205,7 @@ class _AccessibilityGuide extends StatelessWidget {
               size: EchoUiSpec.iconSizeButton,
             ),
             SizedBox(width: EchoUiSpec.spaceSm),
-            EchoText('前往系统无障碍设置开启'),
+            EchoText('前往无障碍设置开启权限'),
           ],
         ),
       ),
@@ -2510,20 +2514,17 @@ class _ProfileTabState extends State<ProfileTab> {
               const SizedBox(height: EchoUiSpec.spaceLg),
               EchoCard(
                 onPressed: _profile == null ? _openLogin : _openProfileDetail,
-                child: Center(
-                  heightFactor: 1,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (_loading)
-                        const Padding(
-                          padding:
-                              EdgeInsets.symmetric(vertical: EchoUiSpec.spaceLg),
-                          child: Center(
-                              child: CircularProgressIndicator(strokeWidth: 2)),
-                        )
-                      else if (_profile case final profile?) ...[
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (_loading)
+                      const Padding(
+                        padding:
+                            EdgeInsets.symmetric(vertical: EchoUiSpec.spaceLg),
+                        child: Center(
+                            child: CircularProgressIndicator(strokeWidth: 2)),
+                      )
+                    else if (_profile case final profile?) ...[
                       Row(
                         children: [
                           Container(
@@ -2573,7 +2574,6 @@ class _ProfileTabState extends State<ProfileTab> {
                         icon: Icons.person_outline,
                         title: '账号登录',
                         subtitle: '点击登录后展示账号名与唯一用户 ID。',
-                        largeTitle: true,
                       ),
                       const SizedBox(height: EchoUiSpec.spaceLg),
                       SizedBox(
@@ -2596,10 +2596,9 @@ class _ProfileTabState extends State<ProfileTab> {
                         ),
                       ),
                     ],
-                      EchoMemberPanel(
-                          tier: _profile?.tier ?? MembershipTier.none),
-                    ],
-                  ),
+                    EchoMemberPanel(
+                        tier: _profile?.tier ?? MembershipTier.none),
+                  ],
                 ),
               ),
               const SizedBox(height: EchoUiSpec.cardGap),

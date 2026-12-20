@@ -147,6 +147,7 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
                     const EchoCardHeader(
                       icon: Icons.account_circle_outlined,
                       title: '登录 EchoTone 账号',
+                      largeTitle: true,
                     ),
                     const SizedBox(height: EchoUiSpec.spaceLg),
                     MiuixTextField(
