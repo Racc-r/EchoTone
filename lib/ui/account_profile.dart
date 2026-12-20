@@ -6,6 +6,7 @@ import 'package:flutter_miuix/miuix.dart';
 import '../account/account_controller.dart';
 import '../account/api_client.dart';
 import '../core/adaptive_layout.dart';
+import '../core/native_fallback.dart';
 import 'agreement_page.dart';
 import 'echo_layout.dart';
 import 'echo_ui.dart';
@@ -300,6 +301,10 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
   @override
   Widget build(BuildContext context) {
     return MiuixScaffold(
+      snackbarHost: MiuixSnackbarHost(
+        state: NativeFallback.snackbarHostState,
+        builder: NativeFallback.snackbarBuilder,
+      ),
       topBar: MiuixSmallTopAppBar(
         title: '账号登录',
         navigationIcon: IconButton(
@@ -326,29 +331,55 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Padding(
-                      padding: EdgeInsets.only(top: EchoUiSpec.spaceSm),
-                      child: EchoCardHeader(
-                        icon: Icons.account_circle_outlined,
-                        title: '登录 EchoTone 账号',
-                        largeTitle: true,
-                      ),
-                    ),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: EchoButton(
-                        onPressed: _toggleMode,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const EchoIcon(
-                              icon: Icons.swap_horiz_outlined,
-                              size: EchoUiSpec.iconSizeButton,
+                    Padding(
+                      padding: const EdgeInsets.only(top: EchoUiSpec.spaceSm),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: EchoUiSpec.leadingBoxSize,
+                            height: EchoUiSpec.leadingBoxSize,
+                            decoration: BoxDecoration(
+                              color: MiuixTheme.of(context)
+                                  .colors
+                                  .surfaceContainerHigh,
+                              borderRadius: BorderRadius.circular(
+                                  EchoUiSpec.chipCornerRadius),
                             ),
-                            const SizedBox(width: EchoUiSpec.spaceSm),
-                            EchoText(_usePassword ? '切换验证码登录' : '切换密码登录'),
-                          ],
-                        ),
+                            child: const EchoIcon(
+                              icon: Icons.account_circle_outlined,
+                              size: EchoUiSpec.iconSizeCard,
+                              selected: true,
+                            ),
+                          ),
+                          const SizedBox(width: EchoUiSpec.spaceMd),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const EchoText(
+                                  '登录 EchoTone 账号',
+                                  fontSize: EchoUiSpec.fontSizeTitle,
+                                  fontWeight: EchoUiSpec.fontWeightTitle,
+                                ),
+                                const SizedBox(height: EchoUiSpec.spaceXs),
+                                GestureDetector(
+                                  onTap: _toggleMode,
+                                  child: EchoText(
+                                    _usePassword
+                                        ? '切换验证码登录'
+                                        : '切换密码登录',
+                                    color: MiuixTheme.of(context)
+                                        .colors
+                                        .onSurfaceVariantSummary,
+                                    fontSize: EchoUiSpec.fontSizeCaption,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     const SizedBox(height: EchoUiSpec.spaceLg),
@@ -378,7 +409,7 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
                         return AnimatedBuilder(
                           animation: exit,
                           builder: (context, _) => Transform.translate(
-                            offset: Offset(0, -80 * (1 - exit.value)),
+                            offset: Offset(0, -52 * (1 - exit.value)),
                             child: FadeTransition(opacity: exit, child: child),
                           ),
                         );
@@ -405,18 +436,20 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
                                   keyboardType: TextInputType.visiblePassword,
                                   label: '密码',
                                   leadingIcon: const Padding(
-                                    padding: EdgeInsets.only(left: 12, right: 10),
+                                    padding:
+                                        EdgeInsets.only(left: 12, right: 10),
                                     child: EchoIcon(icon: Icons.lock_outline),
                                   ),
-                                  trailingIcon: IconButton(
-                                    tooltip: _obscurePassword ? '显示密码' : '隐藏密码',
-                                    onPressed: () => setState(
-                                        () => _obscurePassword = !_obscurePassword),
-                                    icon: EchoIcon(
+                                  trailingIcon: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () => setState(
+                                        () => _obscurePassword =
+                                            !_obscurePassword),
+                                    child: EchoIcon(
                                       icon: _obscurePassword
                                           ? Icons.visibility_outlined
                                           : Icons.visibility_off_outlined,
-                                      size: EchoUiSpec.iconSizeButton,
+                                      size: EchoUiSpec.iconSizeCard,
                                     ),
                                   ),
                                   singleLine: true,
@@ -555,6 +588,7 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
   final TextEditingController _code = TextEditingController();
   final TextEditingController _password = TextEditingController();
   final TextEditingController _confirmPassword = TextEditingController();
+  final FocusNode _confirmFocusNode = FocusNode();
   final TextEditingController _nickname = TextEditingController();
   Timer? _codeTimer;
   Timer? _confirmTimer;
@@ -570,11 +604,11 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _identifier.addListener(_refreshSubmitState);
-    _code.addListener(_refreshSubmitState);
+    _identifier.addListener(_onCredentialChanged);
+    _code.addListener(_onCredentialChanged);
     _password.addListener(_onCredentialChanged);
     _confirmPassword.addListener(_onCredentialChanged);
-    _nickname.addListener(_refreshSubmitState);
+    _nickname.addListener(_onCredentialChanged);
     _loadConsent();
   }
 
@@ -601,7 +635,7 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
 
   void _scheduleConfirmCheck() {
     _confirmTimer?.cancel();
-    _confirmTimer = Timer(const Duration(seconds: 3), () {
+    _confirmTimer = Timer(const Duration(milliseconds: 1500), () {
       if (!mounted) return;
       final confirm = _confirmPassword.text;
       if (confirm.isEmpty) {
@@ -610,6 +644,10 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
       }
       if (confirm != _password.text) {
         setState(() => _error = '确认密码需与密码处填写内容一致');
+        final primaryFocus = FocusManager.instance.primaryFocus;
+        if (primaryFocus == null || primaryFocus == _confirmFocusNode) {
+          _confirmFocusNode.requestFocus();
+        }
       } else if (_error != null && _confirmFieldError) {
         setState(() => _error = null);
       }
@@ -621,11 +659,12 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
     WidgetsBinding.instance.removeObserver(this);
     _codeTimer?.cancel();
     _confirmTimer?.cancel();
-    _identifier.removeListener(_refreshSubmitState);
-    _code.removeListener(_refreshSubmitState);
+    _confirmFocusNode.dispose();
+    _identifier.removeListener(_onCredentialChanged);
+    _code.removeListener(_onCredentialChanged);
     _password.removeListener(_onCredentialChanged);
     _confirmPassword.removeListener(_onCredentialChanged);
-    _nickname.removeListener(_refreshSubmitState);
+    _nickname.removeListener(_onCredentialChanged);
     _identifier.dispose();
     _code.dispose();
     _password.dispose();
@@ -649,7 +688,7 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
       _error != null && _error!.contains('验证码');
 
   bool get _passwordFieldError =>
-      _error != null && _error!.contains('密码需');
+      _error != null && _error!.contains('8–72');
 
   bool get _confirmFieldError => _error != null &&
       (_error!.contains('不一致') || _error!.contains('确认密码需'));
@@ -710,6 +749,7 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
     }
     if (confirmPassword != password) {
       setState(() => _error = '确认密码需与密码处填写内容一致');
+      _confirmFocusNode.requestFocus();
       return;
     }
     if (nickname.length > 24) {
@@ -846,15 +886,15 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
                     padding: EdgeInsets.only(left: 12, right: 10),
                     child: EchoIcon(icon: Icons.lock_outline),
                   ),
-                  trailingIcon: IconButton(
-                    tooltip: _obscurePassword ? '显示密码' : '隐藏密码',
-                    onPressed: () =>
+                  trailingIcon: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () =>
                         setState(() => _obscurePassword = !_obscurePassword),
-                    icon: EchoIcon(
+                    child: EchoIcon(
                       icon: _obscurePassword
                           ? Icons.visibility_outlined
                           : Icons.visibility_off_outlined,
-                      size: EchoUiSpec.iconSizeButton,
+                      size: EchoUiSpec.iconSizeCard,
                     ),
                   ),
                   singleLine: true,
@@ -870,6 +910,7 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
                 const SizedBox(height: EchoUiSpec.spaceLg),
                 MiuixTextField(
                   controller: _confirmPassword,
+                  focusNode: _confirmFocusNode,
                   obscureText: _obscureConfirm,
                   keyboardType: TextInputType.visiblePassword,
                   label: '确认密码',
@@ -877,15 +918,15 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
                     padding: EdgeInsets.only(left: 12, right: 10),
                     child: EchoIcon(icon: Icons.lock_outline),
                   ),
-                  trailingIcon: IconButton(
-                    tooltip: _obscureConfirm ? '显示密码' : '隐藏密码',
-                    onPressed: () =>
+                  trailingIcon: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () =>
                         setState(() => _obscureConfirm = !_obscureConfirm),
-                    icon: EchoIcon(
+                    child: EchoIcon(
                       icon: _obscureConfirm
                           ? Icons.visibility_outlined
                           : Icons.visibility_off_outlined,
-                      size: EchoUiSpec.iconSizeButton,
+                      size: EchoUiSpec.iconSizeCard,
                     ),
                   ),
                   singleLine: true,

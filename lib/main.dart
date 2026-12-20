@@ -139,10 +139,9 @@ TextTheme _noDecorationTextTheme(TextTheme base) {
   );
 }
 
-void _showSnackBar(BuildContext context, SnackBar snackBar) {
-  final messenger =
-      ScaffoldMessenger.maybeOf(context) ?? NativeFallback.messengerKey.currentState;
-  messenger?.showSnackBar(snackBar);
+void _showMessage(BuildContext context, String message) {
+  if (!context.mounted) return;
+  unawaited(NativeFallback.snackbarHostState.showSnackbar(message));
 }
 
 /// 未登录功能拦截：先跳转登录二级页，再提示需登录或注册后使用。
@@ -153,10 +152,7 @@ void _openAccountGate(BuildContext context) {
   );
   WidgetsBinding.instance.addPostFrameCallback((_) {
     if (context.mounted) {
-      _showSnackBar(
-        context,
-        const SnackBar(content: Text('请先登录或注册EchoTone账号后使用')),
-      );
+      _showMessage(context, '请先登录或注册EchoTone账号后使用');
     }
   });
 }
@@ -198,7 +194,6 @@ class RemoteControlApp extends StatelessWidget {
             data: AdaptiveLayout.mediaQuery(context),
             child: MaterialApp(
               navigatorKey: NativeFallback.navigatorKey,
-              scaffoldMessengerKey: NativeFallback.messengerKey,
               title: 'EchoTone',
               debugShowCheckedModeBanner: false,
               theme: _materialTheme(MiuixThemeData.light()),
@@ -232,7 +227,6 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   final BlePairing _ble = BlePairing();
   final ScreenMediaController _screenMedia = ScreenMediaController();
   final TextEditingController _codeController = TextEditingController();
-  final MiuixSnackbarHostState _snackbarHostState = MiuixSnackbarHostState();
   final MiuixLayerBackdrop _navBackdrop = MiuixLayerBackdrop();
   Timer? _uiRefreshTimer;
   bool _pairCodeExpired = false;
@@ -356,7 +350,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     if (!result.ok) {
       if (mounted) {
         unawaited(
-          _snackbarHostState.showSnackbar(
+          NativeFallback.snackbarHostState.showSnackbar(
             '验证码 ${_pair.refreshLockDescription}不可再次生成，请稍后刷新',
           ),
         );
@@ -541,7 +535,6 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     _controlSession.dispose();
     _screenMedia.dispose();
     _codeController.dispose();
-    _snackbarHostState.dispose();
     _navBackdrop.dispose();
     super.dispose();
   }
@@ -698,7 +691,10 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         return MiuixScaffold(
           containerColor: navTheme.colors.surface,
           topBar: const MiuixSmallTopAppBar(title: 'EchoTone'),
-          snackbarHost: MiuixSnackbarHost(state: _snackbarHostState),
+          snackbarHost: MiuixSnackbarHost(
+            state: NativeFallback.snackbarHostState,
+            builder: NativeFallback.snackbarBuilder,
+          ),
           bottomBar: useRail ? null : (legacyUi ? legacyNavigation : null),
           content: (padding) {
             Widget buildBody(BoxConstraints bodyConstraints) {
@@ -750,7 +746,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                               onOpenAccessibility:
                                   ControlInjectionController.instance
                                       .openAccessibilitySettings,
-                              snackbarHostState: _snackbarHostState,
+                              snackbarHostState:
+                                  NativeFallback.snackbarHostState,
                             ),
                           ),
                           ShareTab(mediaController: _screenMedia),
@@ -1521,7 +1518,7 @@ class _MessagePanelState extends State<_MessagePanel> {
     if (reason != null) {
       widget.session.rejectFile(name, length, reason);
       if (mounted) {
-        _showSnackBar(context, SnackBar(content: Text(reason)));
+        _showMessage(context, reason);
       }
       return;
     }
@@ -1746,7 +1743,7 @@ class MasterTab extends StatelessWidget {
               const EchoCardHeader(
                 icon: Icons.security_outlined,
                 title: '验证码配对',
-                subtitle: '定位与蓝牙用于发现同一 Wi-Fi 或近距离配对设备；通知用于后台分享状态提示。',
+                subtitle: '需获取网络及定位权限才可使用：网络与定位均用于发现同一 Wi-Fi 或近距离配对设备。',
               ),
               const SizedBox(height: EchoUiSpec.spaceLg),
               MiuixTextField(
@@ -2141,7 +2138,7 @@ class _HostTabState extends State<HostTab> with WidgetsBindingObserver {
               const EchoCardHeader(
                 icon: Icons.smartphone_outlined,
                 title: '本机作为被控端',
-                subtitle: '开启本机屏幕共享，主控端输入验证码后即可查看并操控这台手机。',
+                subtitle: '开启本机屏幕共享，主控端输入验证码后即可查看并操控这台手机（需启用无障碍权限）。',
               ),
               const SizedBox(height: EchoUiSpec.spaceLg),
               _CodeBadge(

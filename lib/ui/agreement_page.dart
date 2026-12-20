@@ -163,11 +163,28 @@ class _AgreementPageState extends State<AgreementPage> {
           fontSize: EchoUiSpec.fontSizeBody,
           height: EchoUiSpec.lineHeightBody,
         ),
-        const SizedBox(height: EchoUiSpec.spaceLg),
-        EchoText(
-          'EchoTone项目组\n西山区七可星网络工作室',
-          color: colors.onSurfaceVariantSummary,
-          fontSize: EchoUiSpec.fontSizeCaption,
+        const SizedBox(height: EchoUiSpec.spaceXl),
+        Align(
+          alignment: Alignment.centerRight,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              EchoText(
+                'EchoTone项目组',
+                color: colors.onSurfaceVariantSummary,
+                fontSize: EchoUiSpec.fontSizeCaption,
+                fontWeight: EchoUiSpec.fontWeightTitle,
+              ),
+              const SizedBox(height: EchoUiSpec.spaceXs),
+              EchoText(
+                '西山区七可星网络工作室',
+                color: colors.onSurfaceVariantSummary,
+                fontSize: EchoUiSpec.fontSizeCaption,
+                fontWeight: EchoUiSpec.fontWeightTitle,
+              ),
+            ],
+          ),
         ),
       ],
     );

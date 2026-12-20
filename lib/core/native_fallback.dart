@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import '../ui/echo_ui.dart';
+import 'platform_compatibility.dart';
 
 /// 原生通道（MethodChannel / FFI）不可用时的统一 Flutter 弹窗兜底。
 ///
@@ -14,8 +15,9 @@ class NativeFallback {
   static final GlobalKey<NavigatorState> navigatorKey =
       GlobalKey<NavigatorState>();
 
-  static final GlobalKey<ScaffoldMessengerState> messengerKey =
-      GlobalKey<ScaffoldMessengerState>();
+  /// 全局 MIUIX Snackbar 队列；各页面 Scaffold 复用同一 Host。
+  static final MiuixSnackbarHostState snackbarHostState =
+      MiuixSnackbarHostState();
 
   static bool _dialogShowing = false;
 
@@ -32,6 +34,34 @@ class NativeFallback {
       barrierDismissible: true,
       builder: (_) => NativeFallbackDialog(title: title, message: message),
     ).whenComplete(() => _dialogShowing = false);
+  }
+
+  /// Snackbar 外观：MIUIX 界面使用 MiuixSnackbar；降级界面保留原生 Material 样式。
+  static Widget snackbarBuilder(
+      BuildContext context, MiuixSnackbarData data) {
+    if (!PlatformCompatibility.instance.legacyUi) {
+      return MiuixSnackbar(data: data);
+    }
+    final theme = Theme.of(context);
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(EchoUiSpec.spaceMd),
+        child: Material(
+          color: theme.colorScheme.inverseSurface,
+          borderRadius: BorderRadius.circular(4),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: EchoUiSpec.spaceLg,
+              vertical: EchoUiSpec.spaceMd,
+            ),
+            child: EchoText(
+              data.visuals.message,
+              color: theme.colorScheme.onInverseSurface,
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
