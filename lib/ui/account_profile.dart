@@ -155,21 +155,29 @@ class AccountLoginPage extends StatefulWidget {
   State<AccountLoginPage> createState() => _AccountLoginPageState();
 }
 
-class _AccountLoginPageState extends State<AccountLoginPage> {
+class _AccountLoginPageState extends State<AccountLoginPage>
+    with SingleTickerProviderStateMixin {
   final TextEditingController _identifier = TextEditingController();
   final TextEditingController _code = TextEditingController();
   final TextEditingController _password = TextEditingController();
+  late final AnimationController _switchIconController;
   Timer? _codeTimer;
+  Timer? _switchTimer;
   int _countdown = 0;
   bool _busy = false;
   bool _consent = false;
   bool _usePassword = false;
+  bool _switching = false;
   bool _obscurePassword = true;
   String? _error;
 
   @override
   void initState() {
     super.initState();
+    _switchIconController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 250),
+    );
     _identifier.addListener(_refreshSubmitState);
     _code.addListener(_refreshSubmitState);
     _password.addListener(_refreshSubmitState);
@@ -177,9 +185,16 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
   }
 
   void _toggleMode() {
+    if (_switching) return;
     setState(() {
       _usePassword = !_usePassword;
       _error = null;
+      _switching = true;
+    });
+    _switchIconController.forward(from: 0);
+    _switchTimer?.cancel();
+    _switchTimer = Timer(const Duration(milliseconds: 500), () {
+      if (mounted) setState(() => _switching = false);
     });
   }
 
@@ -195,6 +210,8 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
   @override
   void dispose() {
     _codeTimer?.cancel();
+    _switchTimer?.cancel();
+    _switchIconController.dispose();
     _identifier.removeListener(_refreshSubmitState);
     _code.removeListener(_refreshSubmitState);
     _password.removeListener(_refreshSubmitState);
@@ -380,15 +397,18 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
                                   fontWeight: EchoUiSpec.fontWeightTitle,
                                 ),
                                 const SizedBox(height: EchoUiSpec.spaceXs),
-                                GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onTap: _toggleMode,
+                                EchoButton(
+                                  onPressed: _switching ? null : _toggleMode,
+                                  compact: true,
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      const EchoIcon(
-                                        icon: Icons.swap_horiz_outlined,
-                                        size: EchoUiSpec.iconSizeButton,
+                                      RotationTransition(
+                                        turns: _switchIconController,
+                                        child: const EchoIcon(
+                                          icon: Icons.swap_horiz_outlined,
+                                          size: EchoUiSpec.iconSizeButton,
+                                        ),
                                       ),
                                       const SizedBox(
                                           width: EchoUiSpec.spaceSm),

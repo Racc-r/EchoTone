@@ -343,6 +343,7 @@ class EchoButton extends StatelessWidget {
     super.key,
     this.onPressed,
     this.primary = false,
+    this.compact = false,
     this.colors,
     this.hapticFeedback = true,
     required this.child,
@@ -350,6 +351,7 @@ class EchoButton extends StatelessWidget {
 
   final VoidCallback? onPressed;
   final bool primary;
+  final bool compact;
   final MiuixButtonColors? colors;
   final bool hapticFeedback;
   final Widget child;
@@ -360,7 +362,11 @@ class EchoButton extends StatelessWidget {
       onPressed: hapticFeedback ? EchoHaptic.tapGuard(onPressed) : onPressed,
       colors: colors ??
           (primary ? MiuixButtonDefaults.buttonColorsPrimary(context) : null),
-      minHeight: EchoUiSpec.touchTargetMin,
+      minWidth: compact ? 0 : MiuixButtonDefaults.minWidth,
+      minHeight: compact ? 26 : EchoUiSpec.touchTargetMin,
+      insideMargin: compact
+          ? const EdgeInsets.symmetric(horizontal: 10, vertical: 3)
+          : MiuixButtonDefaults.insideMargin,
       child: child,
     );
   }
