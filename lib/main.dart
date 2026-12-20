@@ -389,46 +389,24 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       Socket socket, LanEndpoint endpoint) async {
     final matched = _discovered?.host == endpoint.host ? _discovered : null;
     final model = matched?.model ?? endpoint.model ?? '未知机型';
-    final result = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        title: const Text('连接请求'),
-        content: Text('$model（${endpoint.host}）正在与你发生连接，是否允许？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('拒绝'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('允许'),
-          ),
-        ],
-      ),
+    final result = await showEchoConfirmDialog(
+      context,
+      title: '连接请求',
+      message: '$model（${endpoint.host}）正在与你发生连接，是否允许？',
+      confirmText: '允许',
+      cancelText: '拒绝',
     );
     return result ?? false;
   }
 
   Future<bool> _confirmOutgoing(LanEndpoint endpoint) async {
     final model = endpoint.model ?? '未知机型';
-    final result = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        title: const Text('确认连接'),
-        content: Text('将连接 $model（${endpoint.host}），是否继续？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('连接'),
-          ),
-        ],
-      ),
+    final result = await showEchoConfirmDialog(
+      context,
+      title: '确认连接',
+      message: '将连接 $model（${endpoint.host}），是否继续？',
+      confirmText: '连接',
+      cancelText: '取消',
     );
     return result ?? false;
   }
@@ -967,23 +945,12 @@ class _ShareTabState extends State<ShareTab> {
   }
 
   Future<bool> _confirmIncoming(String remoteAddress, String? model) async {
-    final result = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        title: const Text('连接请求'),
-        content: Text('${model ?? '未知机型'}（$remoteAddress）正在与你分享连接，是否允许？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('拒绝'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('允许'),
-          ),
-        ],
-      ),
+    final result = await showEchoConfirmDialog(
+      context,
+      title: '连接请求',
+      message: '${model ?? '未知机型'}（$remoteAddress）正在与你分享连接，是否允许？',
+      confirmText: '允许',
+      cancelText: '拒绝',
     );
     return result ?? false;
   }
@@ -1157,41 +1124,23 @@ class _PeerPanelState extends State<_PeerPanel> {
 
   Future<bool> _confirmOutgoing(LanEndpoint peer) async {
     final model = peer.model ?? '未知机型';
-    final result = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        title: const Text('确认连接'),
-        content: Text('将连接 $model（${peer.host}），是否继续？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('连接'),
-          ),
-        ],
-      ),
+    final result = await showEchoConfirmDialog(
+      context,
+      title: '确认连接',
+      message: '将连接 $model（${peer.host}），是否继续？',
+      confirmText: '连接',
+      cancelText: '取消',
     );
     return result ?? false;
   }
 
   Future<void> _connect(LanEndpoint peer) async {
     if (widget.session.isSelfPeer(peer)) {
-      await showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('不能连接自己'),
-          content: const Text('本机端点不能作为分享对端；请连接同一局域网内的其他手机。'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('关闭'),
-            ),
-          ],
-        ),
+      await showEchoAlertDialog(
+        context,
+        title: '不能连接自己',
+        message: '本机端点不能作为分享对端；请连接同一局域网内的其他手机。',
+        actionText: '关闭',
       );
       return;
     }
@@ -1204,18 +1153,11 @@ class _PeerPanelState extends State<_PeerPanel> {
     } catch (error) {
       if (!mounted) return;
       setState(() {});
-      await showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('无法连接'),
-          content: Text(error.toString()),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('关闭'),
-            ),
-          ],
-        ),
+      await showEchoAlertDialog(
+        context,
+        title: '无法连接',
+        message: error.toString(),
+        actionText: '关闭',
       );
     }
   }
@@ -2494,20 +2436,11 @@ class _ProfileTabState extends State<ProfileTab> {
     if (!mounted || release == null) return;
     await Future<void>.delayed(const Duration(milliseconds: 350));
     if (!mounted) return;
-    await showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const EchoText('发现新版本'),
-        content: EchoText(
-          '新版本 ${release.versionName}\n${release.notes}',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).maybePop(),
-            child: const EchoText('知道了'),
-          ),
-        ],
-      ),
+    await showEchoAlertDialog(
+      context,
+      title: '发现新版本',
+      message: '新版本 ${release.versionName}\n${release.notes}',
+      actionText: '知道了',
     );
   }
 
@@ -2642,11 +2575,11 @@ class _ProfileTabState extends State<ProfileTab> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               EchoIcon(
-                                icon: Icons.edit_outlined,
+                                icon: Icons.manage_accounts_outlined,
                                 size: EchoUiSpec.iconSizeButton,
                               ),
                               SizedBox(width: EchoUiSpec.spaceSm),
-                              EchoText('编辑个人资料'),
+                              EchoText('个人信息'),
                             ],
                           ),
                         ),

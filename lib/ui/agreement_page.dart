@@ -165,7 +165,7 @@ class _AgreementPageState extends State<AgreementPage> {
         ),
         const SizedBox(height: EchoUiSpec.spaceXl),
         Align(
-          alignment: Alignment.centerRight,
+          alignment: Alignment.centerLeft,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,

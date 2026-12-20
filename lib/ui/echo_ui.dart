@@ -673,20 +673,11 @@ class _FileContent extends StatelessWidget {
             left: -4,
             top: -4,
             child: GestureDetector(
-              onTap: () => showDialog<void>(
-                context: context,
-                builder: (context) => AlertDialog(
-                  title: const EchoText('文件违规'),
-                  content: EchoText(
-                    message.violationReason ?? '该文件违规，无法发送。',
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.of(context).maybePop(),
-                      child: const EchoText('知道了'),
-                    ),
-                  ],
-                ),
+              onTap: () => showEchoAlertDialog(
+                context,
+                title: '文件违规',
+                message: message.violationReason ?? '该文件违规，无法发送。',
+                actionText: '知道了',
               ),
               child: Container(
                 width: 20,
@@ -704,6 +695,174 @@ class _FileContent extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// MIUIX 风格双按钮确认弹窗；返回 `true` 表示确认，`false` / null 表示取消。
+Future<bool?> showEchoConfirmDialog(
+  BuildContext context, {
+  required String title,
+  required String message,
+  String confirmText = '确定',
+  String cancelText = '取消',
+}) {
+  return showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (context) => EchoConfirmDialog(
+      title: title,
+      message: message,
+      confirmText: confirmText,
+      cancelText: cancelText,
+    ),
+  );
+}
+
+/// MIUIX 风格单按钮提示弹窗。
+Future<void> showEchoAlertDialog(
+  BuildContext context, {
+  required String title,
+  required String message,
+  String actionText = '知道了',
+}) {
+  return showDialog<void>(
+    context: context,
+    builder: (context) => EchoAlertDialog(
+      title: title,
+      message: message,
+      actionText: actionText,
+    ),
+  );
+}
+
+class EchoConfirmDialog extends StatelessWidget {
+  const EchoConfirmDialog({
+    super.key,
+    required this.title,
+    required this.message,
+    required this.confirmText,
+    required this.cancelText,
+  });
+
+  final String title;
+  final String message;
+  final String confirmText;
+  final String cancelText;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = MiuixTheme.of(context).colors;
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(
+        horizontal: EchoUiSpec.spaceXl,
+        vertical: EchoUiSpec.spaceXl,
+      ),
+      backgroundColor: colors.background,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(32),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: Padding(
+          padding: const EdgeInsets.all(EchoUiSpec.spaceLg),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              EchoText(
+                title,
+                fontSize: EchoUiSpec.fontSizeTitle,
+                fontWeight: EchoUiSpec.fontWeightTitle,
+              ),
+              const SizedBox(height: EchoUiSpec.spaceMd),
+              EchoText(
+                message,
+                color: colors.onSurfaceVariantSummary,
+              ),
+              const SizedBox(height: EchoUiSpec.spaceLg),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  EchoButton(
+                    onPressed: () => Navigator.of(context).pop(false),
+                    child: EchoText(cancelText),
+                  ),
+                  const SizedBox(width: EchoUiSpec.spaceSm),
+                  EchoButton(
+                    onPressed: () => Navigator.of(context).pop(true),
+                    colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                    child: EchoText(confirmText),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class EchoAlertDialog extends StatelessWidget {
+  const EchoAlertDialog({
+    super.key,
+    required this.title,
+    required this.message,
+    required this.actionText,
+  });
+
+  final String title;
+  final String message;
+  final String actionText;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = MiuixTheme.of(context).colors;
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(
+        horizontal: EchoUiSpec.spaceXl,
+        vertical: EchoUiSpec.spaceXl,
+      ),
+      backgroundColor: colors.background,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(32),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: Padding(
+          padding: const EdgeInsets.all(EchoUiSpec.spaceLg),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              EchoText(
+                title,
+                fontSize: EchoUiSpec.fontSizeTitle,
+                fontWeight: EchoUiSpec.fontWeightTitle,
+              ),
+              const SizedBox(height: EchoUiSpec.spaceMd),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: EchoText(
+                    message,
+                    color: colors.onSurfaceVariantSummary,
+                  ),
+                ),
+              ),
+              const SizedBox(height: EchoUiSpec.spaceLg),
+              Align(
+                alignment: Alignment.centerRight,
+                child: EchoButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                  child: EchoText(actionText),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

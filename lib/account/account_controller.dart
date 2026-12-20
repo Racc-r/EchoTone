@@ -48,6 +48,8 @@ class AccountUser {
     required this.username,
     required this.nickname,
     required this.bio,
+    required this.phone,
+    required this.email,
     required this.tier,
     required this.createdAt,
   });
@@ -56,6 +58,8 @@ class AccountUser {
   final String username;
   final String nickname;
   final String bio;
+  final String phone;
+  final String email;
   final String tier;
   final int createdAt;
 
@@ -64,6 +68,8 @@ class AccountUser {
         username: map['username'] as String? ?? '',
         nickname: map['nickname'] as String? ?? '',
         bio: map['bio'] as String? ?? '',
+        phone: map['phone'] as String? ?? '',
+        email: map['email'] as String? ?? '',
         tier: map['tier'] as String? ?? 'none',
         createdAt: (map['createdAt'] as num? ?? 0).toInt(),
       );
@@ -73,6 +79,8 @@ class AccountUser {
         'username': username,
         'nickname': nickname,
         'bio': bio,
+        'phone': phone,
+        'email': email,
         'tier': tier,
         'createdAt': createdAt,
       };
@@ -318,6 +326,22 @@ class AccountController extends ChangeNotifier {
       '/api/v1/me/password',
       body: {'oldPassword': oldPassword, 'newPassword': newPassword},
       token: current,
+    );
+  }
+
+  /// 验证码重置密码：手机号 / 邮箱 + 验证码 + 新密码。
+  Future<void> resetPassword({
+    required String identifier,
+    required String verificationCode,
+    required String newPassword,
+  }) async {
+    await ApiClient.instance.post(
+      '/api/v1/auth/reset-password',
+      body: {
+        'identifier': identifier,
+        'verificationCode': verificationCode,
+        'newPassword': newPassword,
+      },
     );
   }
 
