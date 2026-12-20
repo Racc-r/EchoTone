@@ -460,33 +460,25 @@ class _AccountLoginPageState extends State<AccountLoginPage>
                         if (entering) {
                           final enter = CurvedAnimation(
                             parent: animation,
-                            curve: const Interval(0.45, 1.0,
-                                curve: Curves.easeOutCubic),
+                            curve: const Interval(0.45, 1.0, curve: Curves.easeOut),
                           );
                           return FadeTransition(
                             opacity: enter,
-                            child: SlideTransition(
-                              position: Tween<Offset>(
-                                begin: const Offset(0, 0.08),
-                                end: Offset.zero,
-                              ).animate(enter),
-                              child: ScaleTransition(
-                                scale: Tween<double>(begin: 1.12, end: 1.0)
-                                    .animate(enter),
-                                child: child,
-                              ),
+                            child: ScaleTransition(
+                              scale: Tween<double>(begin: 1.15, end: 1.0)
+                                  .animate(enter),
+                              child: child,
                             ),
                           );
                         }
                         final exit = CurvedAnimation(
                           parent: animation,
-                          curve: const Interval(0.0, 0.45,
-                              curve: Curves.easeInOutCubic),
+                          curve: Curves.easeIn,
                         );
                         return AnimatedBuilder(
                           animation: exit,
                           builder: (context, _) => Transform.translate(
-                            offset: Offset(0, -72 * (1 - exit.value)),
+                            offset: Offset(0, -84 * (1 - exit.value)),
                             child: FadeTransition(opacity: exit, child: child),
                           ),
                         );
