@@ -2642,11 +2642,11 @@ class _ProfileTabState extends State<ProfileTab> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               EchoIcon(
-                                icon: Icons.badge_outlined,
+                                icon: Icons.edit_outlined,
                                 size: EchoUiSpec.iconSizeButton,
                               ),
                               SizedBox(width: EchoUiSpec.spaceSm),
-                              EchoText('个人资料'),
+                              EchoText('编辑个人资料'),
                             ],
                           ),
                         ),

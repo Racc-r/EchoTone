@@ -47,6 +47,7 @@ class AccountUser {
     required this.id,
     required this.username,
     required this.nickname,
+    required this.bio,
     required this.tier,
     required this.createdAt,
   });
@@ -54,6 +55,7 @@ class AccountUser {
   final String id;
   final String username;
   final String nickname;
+  final String bio;
   final String tier;
   final int createdAt;
 
@@ -61,6 +63,7 @@ class AccountUser {
         id: map['id'] as String? ?? '',
         username: map['username'] as String? ?? '',
         nickname: map['nickname'] as String? ?? '',
+        bio: map['bio'] as String? ?? '',
         tier: map['tier'] as String? ?? 'none',
         createdAt: (map['createdAt'] as num? ?? 0).toInt(),
       );
@@ -69,6 +72,7 @@ class AccountUser {
         'id': id,
         'username': username,
         'nickname': nickname,
+        'bio': bio,
         'tier': tier,
         'createdAt': createdAt,
       };
@@ -209,7 +213,9 @@ class AccountController extends ChangeNotifier {
     required String identifier,
     required String verificationCode,
     required String password,
+    required String username,
     required String nickname,
+    required String bio,
   }) async {
     await _run(() async {
       final payload = await _devicePayload();
@@ -219,7 +225,9 @@ class AccountController extends ChangeNotifier {
           'identifier': identifier,
           'verificationCode': verificationCode,
           'password': password,
+          'username': username,
           'nickname': nickname,
+          'bio': bio,
           'device': payload,
         },
       );
@@ -311,6 +319,39 @@ class AccountController extends ChangeNotifier {
       body: {'oldPassword': oldPassword, 'newPassword': newPassword},
       token: current,
     );
+  }
+
+  /// 从后端账号服务区重新拉取当前账号资料，保存成功后刷新本地状态。
+  Future<void> fetchCurrentUser() async {
+    final current = token;
+    if (current == null) return;
+    final result = await ApiClient.instance.get('/api/v1/me', token: current);
+    final rawUser = result['user'];
+    final map = rawUser is Map<String, dynamic> ? rawUser : result;
+    user = AccountUser.fromMap(map);
+    await _save();
+    _notify();
+  }
+
+  /// 保存昵称、用户名与简介到后端，保存完成后再次拉取当前账号记录。
+  Future<AccountUser?> updateProfile({
+    required String username,
+    required String nickname,
+    required String bio,
+  }) async {
+    final current = token;
+    if (current == null) throw ApiException(401, '请先登录');
+    await ApiClient.instance.post(
+      '/api/v1/me/profile',
+      body: {
+        'username': username,
+        'nickname': nickname,
+        'bio': bio,
+      },
+      token: current,
+    );
+    await fetchCurrentUser();
+    return user;
   }
 
   Future<void> _expireSession() async {

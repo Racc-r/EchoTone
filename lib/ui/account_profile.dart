@@ -35,10 +35,13 @@ class EchoAccountProfile {
 
   factory EchoAccountProfile.fromUser(AccountUser user) => EchoAccountProfile(
         username: user.username,
-        displayName:
-            user.nickname.trim().isNotEmpty ? user.nickname : user.username,
+        displayName: user.nickname.trim().isNotEmpty
+            ? user.nickname
+            : (user.username.trim().isNotEmpty ? user.username : 'EchoTone 用户'),
         userId: user.id,
-        bio: '这个人很懒，还没有填写简介。',
+        bio: user.bio.trim().isNotEmpty
+            ? user.bio
+            : '这个人很懒，还没有填写简介。',
       );
 
   EchoAccountProfile copyWith({
@@ -364,16 +367,28 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
                                   fontWeight: EchoUiSpec.fontWeightTitle,
                                 ),
                                 const SizedBox(height: EchoUiSpec.spaceXs),
-                                GestureDetector(
-                                  onTap: _toggleMode,
-                                  child: EchoText(
-                                    _usePassword
-                                        ? '切换验证码登录'
-                                        : '切换密码登录',
-                                    color: MiuixTheme.of(context)
-                                        .colors
-                                        .onSurfaceVariantSummary,
-                                    fontSize: EchoUiSpec.fontSizeCaption,
+                                EchoButton(
+                                  onPressed: _toggleMode,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const EchoIcon(
+                                        icon: Icons.swap_horiz_outlined,
+                                        size: EchoUiSpec.iconSizeButton,
+                                      ),
+                                      const SizedBox(
+                                          width: EchoUiSpec.spaceSm),
+                                      EchoText(
+                                        _usePassword
+                                            ? '切换验证码登录'
+                                            : '切换密码登录',
+                                        color: MiuixTheme.of(context)
+                                            .colors
+                                            .onSurfaceVariantSummary,
+                                        fontSize:
+                                            EchoUiSpec.fontSizeCaption,
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ],
@@ -440,16 +455,19 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
                                         EdgeInsets.only(left: 12, right: 10),
                                     child: EchoIcon(icon: Icons.lock_outline),
                                   ),
-                                  trailingIcon: GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
-                                    onTap: () => setState(
-                                        () => _obscurePassword =
-                                            !_obscurePassword),
-                                    child: EchoIcon(
-                                      icon: _obscurePassword
-                                          ? Icons.visibility_outlined
-                                          : Icons.visibility_off_outlined,
-                                      size: EchoUiSpec.iconSizeCard,
+                                  trailingIcon: Padding(
+                                    padding: const EdgeInsets.only(right: 12),
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: () => setState(
+                                          () => _obscurePassword =
+                                              !_obscurePassword),
+                                      child: EchoIcon(
+                                        icon: _obscurePassword
+                                            ? Icons.visibility_outlined
+                                            : Icons.visibility_off_outlined,
+                                        size: EchoUiSpec.iconSizeCard,
+                                      ),
                                     ),
                                   ),
                                   singleLine: true,
@@ -589,7 +607,6 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
   final TextEditingController _password = TextEditingController();
   final TextEditingController _confirmPassword = TextEditingController();
   final FocusNode _confirmFocusNode = FocusNode();
-  final TextEditingController _nickname = TextEditingController();
   Timer? _codeTimer;
   Timer? _confirmTimer;
   int _countdown = 0;
@@ -608,7 +625,6 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
     _code.addListener(_onCredentialChanged);
     _password.addListener(_onCredentialChanged);
     _confirmPassword.addListener(_onCredentialChanged);
-    _nickname.addListener(_onCredentialChanged);
     _loadConsent();
   }
 
@@ -664,12 +680,10 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
     _code.removeListener(_onCredentialChanged);
     _password.removeListener(_onCredentialChanged);
     _confirmPassword.removeListener(_onCredentialChanged);
-    _nickname.removeListener(_onCredentialChanged);
     _identifier.dispose();
     _code.dispose();
     _password.dispose();
     _confirmPassword.dispose();
-    _nickname.dispose();
     super.dispose();
   }
 
@@ -692,9 +706,6 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
 
   bool get _confirmFieldError => _error != null &&
       (_error!.contains('不一致') || _error!.contains('确认密码需'));
-
-  bool get _nicknameFieldError =>
-      _error != null && _error!.contains('昵称');
 
   void _startCountdown() {
     _countdown = 60;
@@ -734,7 +745,6 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
     final code = _code.text.trim();
     final password = _password.text;
     final confirmPassword = _confirmPassword.text;
-    final nickname = _nickname.text.trim();
     if (!isValidAccountIdentifier(identifier)) {
       setState(() => _error = '请输入正确的手机号或邮箱');
       return;
@@ -752,10 +762,6 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
       _confirmFocusNode.requestFocus();
       return;
     }
-    if (nickname.length > 24) {
-      setState(() => _error = '昵称不能超过 24 个字符');
-      return;
-    }
     if (!_consent) {
       setState(() => _error = '请先阅读并同意用户注册协议');
       return;
@@ -769,14 +775,21 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
         identifier: identifier,
         verificationCode: code,
         password: password,
-        nickname: nickname,
+        username: '',
+        nickname: '',
+        bio: '',
       );
       final user = AccountController.instance.user;
       if (!mounted || user == null) return;
       await AgreementConsentStore.saveConsent(true);
-      Navigator.of(context).pop<EchoAccountProfile>(
-        EchoAccountProfile.fromUser(user),
+      final edited = await Navigator.of(context).push<EchoAccountProfile>(
+        MaterialPageRoute<EchoAccountProfile>(
+          builder: (context) =>
+              ProfileDetailPage(profile: EchoAccountProfile.fromUser(user)),
+        ),
       );
+      if (!mounted) return;
+      Navigator.of(context).pop(edited);
     } on ApiException catch (error) {
       if (mounted) setState(() => _error = error.message);
     } catch (error) {
@@ -886,15 +899,18 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
                     padding: EdgeInsets.only(left: 12, right: 10),
                     child: EchoIcon(icon: Icons.lock_outline),
                   ),
-                  trailingIcon: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () =>
-                        setState(() => _obscurePassword = !_obscurePassword),
-                    child: EchoIcon(
-                      icon: _obscurePassword
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
-                      size: EchoUiSpec.iconSizeCard,
+                  trailingIcon: Padding(
+                    padding: const EdgeInsets.only(right: 12),
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () =>
+                          setState(() => _obscurePassword = !_obscurePassword),
+                      child: EchoIcon(
+                        icon: _obscurePassword
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                        size: EchoUiSpec.iconSizeCard,
+                      ),
                     ),
                   ),
                   singleLine: true,
@@ -918,39 +934,23 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
                     padding: EdgeInsets.only(left: 12, right: 10),
                     child: EchoIcon(icon: Icons.lock_outline),
                   ),
-                  trailingIcon: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () =>
-                        setState(() => _obscureConfirm = !_obscureConfirm),
-                    child: EchoIcon(
-                      icon: _obscureConfirm
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
-                      size: EchoUiSpec.iconSizeCard,
+                  trailingIcon: Padding(
+                    padding: const EdgeInsets.only(right: 12),
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () =>
+                          setState(() => _obscureConfirm = !_obscureConfirm),
+                      child: EchoIcon(
+                        icon: _obscureConfirm
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                        size: EchoUiSpec.iconSizeCard,
+                      ),
                     ),
                   ),
                   singleLine: true,
                 ),
                 if (_confirmFieldError) ...[
-                  const SizedBox(height: EchoUiSpec.spaceSm),
-                  EchoText(
-                    _error!,
-                    color: Theme.of(context).colorScheme.error,
-                    fontSize: EchoUiSpec.fontSizeCaption,
-                  ),
-                ],
-                const SizedBox(height: EchoUiSpec.spaceLg),
-                MiuixTextField(
-                  controller: _nickname,
-                  keyboardType: TextInputType.name,
-                  label: '昵称（可选）',
-                  leadingIcon: const Padding(
-                    padding: EdgeInsets.only(left: 12, right: 10),
-                    child: EchoIcon(icon: Icons.badge_outlined),
-                  ),
-                  singleLine: true,
-                ),
-                if (_nicknameFieldError) ...[
                   const SizedBox(height: EchoUiSpec.spaceSm),
                   EchoText(
                     _error!,
@@ -1013,7 +1013,7 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
   }
 }
 
-/// 个人资料二级页，复用首页共享骨架与 Echo 卡片组件。
+/// 编辑个人资料二级页，复用首页共享骨架与 Echo 卡片组件。
 class ProfileDetailPage extends StatefulWidget {
   const ProfileDetailPage({
     super.key,
@@ -1027,17 +1027,31 @@ class ProfileDetailPage extends StatefulWidget {
 }
 
 class _ProfileDetailPageState extends State<ProfileDetailPage> {
-  late EchoAccountProfile _profile = widget.profile;
+  late final EchoAccountProfile _profile = widget.profile;
   late final TextEditingController _nickname =
       TextEditingController(text: _profile.displayName);
-  late final TextEditingController _bio =
-      TextEditingController(text: _profile.bio);
+  late final TextEditingController _username =
+      TextEditingController(text: _profile.username);
+  late final TextEditingController _bio = TextEditingController(
+    text: _profile.bio == '这个人很懒，还没有填写简介。' ? '' : _profile.bio,
+  );
   bool _agreed = false;
+  bool _busy = false;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
     _loadConsent();
+    _bio.addListener(() {
+      if (_bio.text.length > 20) {
+        final truncated = _bio.text.substring(0, 20);
+        _bio.value = TextEditingValue(
+          text: truncated,
+          selection: TextSelection.collapsed(offset: truncated.length),
+        );
+      }
+    });
   }
 
   Future<void> _loadConsent() async {
@@ -1048,20 +1062,49 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
   @override
   void dispose() {
     _nickname.dispose();
+    _username.dispose();
     _bio.dispose();
     super.dispose();
   }
 
-  void _saveProfile() {
+  Future<void> _saveProfile() async {
+    final username = _username.text.trim();
+    final nickname = _nickname.text.trim();
+    final bio = _bio.text.trim();
+    if (username.isEmpty) {
+      setState(() => _error = '请输入用户名');
+      return;
+    }
+    if (bio.length > 20) {
+      setState(() => _error = '个人简介不能超过 20 个字');
+      return;
+    }
     setState(() {
-      _profile = _profile.copyWith(
-        displayName: _nickname.text.trim().isEmpty
-            ? _profile.username
-            : _nickname.text.trim(),
-        bio: _bio.text.trim(),
-      );
+      _error = null;
+      _busy = true;
     });
-    Navigator.of(context).pop(_profile);
+    try {
+      final refreshed = await AccountController.instance.updateProfile(
+        username: username,
+        nickname: nickname,
+        bio: bio,
+      );
+      if (!mounted) return;
+      final updated = refreshed != null
+          ? EchoAccountProfile.fromUser(refreshed)
+          : _profile.copyWith(
+              username: username,
+              displayName: nickname.isEmpty ? username : nickname,
+              bio: bio,
+            );
+      Navigator.of(context).pop(updated);
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } catch (error) {
+      if (mounted) setState(() => _error = '$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _revokeConsent() async {
@@ -1075,7 +1118,7 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
   Widget build(BuildContext context) {
     return MiuixScaffold(
       topBar: MiuixSmallTopAppBar(
-        title: '个人资料',
+        title: '编辑个人资料',
         navigationIcon: IconButton(
           tooltip: '返回',
           onPressed: () => Navigator.of(context).maybePop(),
@@ -1117,29 +1160,59 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
                     ),
                     const SizedBox(height: EchoUiSpec.spaceLg),
                     MiuixTextField(
+                      controller: _username,
+                      keyboardType: TextInputType.text,
+                      label: '用户名',
+                      leadingIcon: const Padding(
+                        padding: EdgeInsets.only(left: 12, right: 10),
+                        child: EchoIcon(
+                            icon: Icons.alternate_email_outlined),
+                      ),
+                      singleLine: true,
+                    ),
+                    const SizedBox(height: EchoUiSpec.spaceLg),
+                    MiuixTextField(
                       controller: _bio,
                       label: '个人简介',
                       leadingIcon: const Padding(
                         padding: EdgeInsets.only(left: 12, right: 10),
                         child: EchoIcon(icon: Icons.notes_outlined),
                       ),
+                      minLines: 1,
+                      maxLines: 2,
                     ),
+                    if (_error != null) ...[
+                      const SizedBox(height: EchoUiSpec.spaceSm),
+                      EchoText(
+                        _error!,
+                        color: Theme.of(context).colorScheme.error,
+                        fontSize: EchoUiSpec.fontSizeCaption,
+                      ),
+                    ],
                     const SizedBox(height: EchoUiSpec.spaceLg),
                     SizedBox(
                       width: double.infinity,
                       child: EchoButton(
-                        onPressed: _saveProfile,
+                        onPressed: _busy ? null : _saveProfile,
                         colors:
                             MiuixButtonDefaults.buttonColorsPrimary(context),
-                        child: const Row(
+                        child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            EchoIcon(
+                            if (_busy) ...[
+                              const SizedBox(
+                                width: EchoUiSpec.iconSizeButton,
+                                height: EchoUiSpec.iconSizeButton,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              ),
+                              const SizedBox(width: EchoUiSpec.spaceSm),
+                            ],
+                            const EchoIcon(
                               icon: Icons.check_outlined,
                               size: EchoUiSpec.iconSizeButton,
                             ),
-                            SizedBox(width: EchoUiSpec.spaceSm),
-                            EchoText('保存资料'),
+                            const SizedBox(width: EchoUiSpec.spaceSm),
+                            EchoText(_busy ? '保存中…' : '保存账号'),
                           ],
                         ),
                       ),
