@@ -2510,17 +2510,20 @@ class _ProfileTabState extends State<ProfileTab> {
               const SizedBox(height: EchoUiSpec.spaceLg),
               EchoCard(
                 onPressed: _profile == null ? _openLogin : _openProfileDetail,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (_loading)
-                      const Padding(
-                        padding:
-                            EdgeInsets.symmetric(vertical: EchoUiSpec.spaceLg),
-                        child: Center(
-                            child: CircularProgressIndicator(strokeWidth: 2)),
-                      )
-                    else if (_profile case final profile?) ...[
+                child: Center(
+                  heightFactor: 1,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (_loading)
+                        const Padding(
+                          padding:
+                              EdgeInsets.symmetric(vertical: EchoUiSpec.spaceLg),
+                          child: Center(
+                              child: CircularProgressIndicator(strokeWidth: 2)),
+                        )
+                      else if (_profile case final profile?) ...[
                       Row(
                         children: [
                           Container(
@@ -2570,7 +2573,7 @@ class _ProfileTabState extends State<ProfileTab> {
                         icon: Icons.person_outline,
                         title: '账号登录',
                         subtitle: '点击登录后展示账号名与唯一用户 ID。',
-                        centerTitle: true,
+                        largeTitle: true,
                       ),
                       const SizedBox(height: EchoUiSpec.spaceLg),
                       SizedBox(
@@ -2593,21 +2596,25 @@ class _ProfileTabState extends State<ProfileTab> {
                         ),
                       ),
                     ],
-                    EchoMemberPanel(
-                        tier: _profile?.tier ?? MembershipTier.none),
-                  ],
+                      EchoMemberPanel(
+                          tier: _profile?.tier ?? MembershipTier.none),
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(height: EchoUiSpec.cardGap),
               EchoCard(
                 onPressed: _openFriends,
-                child: const EchoCardHeader(
-                  icon: Icons.group_outlined,
-                  title: '好友',
-                  centerTitle: true,
-                  trailing: EchoIcon(
-                    icon: Icons.chevron_right_outlined,
-                    size: EchoUiSpec.iconSizeSmall,
+                child: const Center(
+                  heightFactor: 1,
+                  child: EchoCardHeader(
+                    icon: Icons.group_outlined,
+                    title: '好友',
+                    largeTitle: true,
+                    trailing: EchoIcon(
+                      icon: Icons.chevron_right_outlined,
+                      size: EchoUiSpec.iconSizeSmall,
+                    ),
                   ),
                 ),
               ),
@@ -2620,7 +2627,6 @@ class _ProfileTabState extends State<ProfileTab> {
                       icon: Icons.bug_report_outlined,
                       title: '问题反馈',
                       subtitle: '遇到卡顿、闪退或异常时，可在这里打开原生反馈弹窗；运行日志会随反馈内容一并带出。',
-                      centerTitle: true,
                     ),
                     const SizedBox(height: EchoUiSpec.spaceLg),
                     SizedBox(
