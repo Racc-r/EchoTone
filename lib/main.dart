@@ -139,6 +139,28 @@ TextTheme _noDecorationTextTheme(TextTheme base) {
   );
 }
 
+void _showSnackBar(BuildContext context, SnackBar snackBar) {
+  final messenger =
+      ScaffoldMessenger.maybeOf(context) ?? NativeFallback.messengerKey.currentState;
+  messenger?.showSnackBar(snackBar);
+}
+
+/// 未登录功能拦截：先跳转登录二级页，再提示需登录或注册后使用。
+void _openAccountGate(BuildContext context) {
+  if (!context.mounted) return;
+  Navigator.of(context).push<void>(
+    MaterialPageRoute<void>(builder: (_) => const AccountLoginPage()),
+  );
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (context.mounted) {
+      _showSnackBar(
+        context,
+        const SnackBar(content: Text('请先登录或注册EchoTone账号后使用')),
+      );
+    }
+  });
+}
+
 class RemoteControlApp extends StatelessWidget {
   const RemoteControlApp({super.key});
 
@@ -176,6 +198,7 @@ class RemoteControlApp extends StatelessWidget {
             data: AdaptiveLayout.mediaQuery(context),
             child: MaterialApp(
               navigatorKey: NativeFallback.navigatorKey,
+              scaffoldMessengerKey: NativeFallback.messengerKey,
               title: 'EchoTone',
               debugShowCheckedModeBanner: false,
               theme: _materialTheme(MiuixThemeData.light()),
@@ -569,19 +592,10 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         .addPostFrameCallback((_) => _evaluateGlassBackdrop());
   }
 
-  /// 功能按钮账号门禁：未注册/登录时允许浏览页面，点击功能按钮直接跳转注册页并提示。
+  /// 功能按钮账号门禁：未登录时允许浏览页面，点击功能按钮先跳转登录页再提示。
   bool _requireAccount() {
     if (AccountController.instance.isLoggedIn) return true;
-    unawaited(
-      _snackbarHostState.showSnackbar('请先注册 EchoTone 账号后使用'),
-    );
-    if (mounted) {
-      Navigator.of(context).push<void>(
-        MaterialPageRoute<void>(
-          builder: (context) => const AccountRegisterPage(),
-        ),
-      );
-    }
+    _openAccountGate(context);
     return false;
   }
 
@@ -993,16 +1007,7 @@ class _ShareTabState extends State<ShareTab> {
 
   Future<void> _startShare() async {
     if (!AccountController.instance.isLoggedIn) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('请先注册 EchoTone 账号后使用')),
-        );
-        Navigator.of(context).push<void>(
-          MaterialPageRoute<void>(
-            builder: (context) => const AccountRegisterPage(),
-          ),
-        );
-      }
+      if (mounted) _openAccountGate(context);
       return;
     }
     final discoveryReady = await _permissions.ensureDiscovery();
@@ -1503,16 +1508,7 @@ class _MessagePanelState extends State<_MessagePanel> {
 
   Future<void> _pickAndSendFile() async {
     if (!AccountController.instance.isLoggedIn) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('请先注册 EchoTone 账号后使用')),
-        );
-        Navigator.of(context).push<void>(
-          MaterialPageRoute<void>(
-            builder: (context) => const AccountRegisterPage(),
-          ),
-        );
-      }
+      if (mounted) _openAccountGate(context);
       return;
     }
     final file = await FilePicker.pickFile();
@@ -1525,9 +1521,7 @@ class _MessagePanelState extends State<_MessagePanel> {
     if (reason != null) {
       widget.session.rejectFile(name, length, reason);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(reason)),
-        );
+        _showSnackBar(context, SnackBar(content: Text(reason)));
       }
       return;
     }

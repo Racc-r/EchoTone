@@ -14,6 +14,9 @@ class NativeFallback {
   static final GlobalKey<NavigatorState> navigatorKey =
       GlobalKey<NavigatorState>();
 
+  static final GlobalKey<ScaffoldMessengerState> messengerKey =
+      GlobalKey<ScaffoldMessengerState>();
+
   static bool _dialogShowing = false;
 
   /// 判断异常是否为原生插件/通道未注册（MissingPluginException）。

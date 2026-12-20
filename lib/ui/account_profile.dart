@@ -147,6 +147,7 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
   bool _busy = false;
   bool _consent = false;
   bool _usePassword = false;
+  bool _obscurePassword = true;
   String? _error;
 
   @override
@@ -400,12 +401,23 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
                                 const SizedBox(height: EchoUiSpec.spaceLg),
                                 MiuixTextField(
                                   controller: _password,
-                                  obscureText: true,
+                                  obscureText: _obscurePassword,
                                   keyboardType: TextInputType.visiblePassword,
                                   label: '密码',
                                   leadingIcon: const Padding(
                                     padding: EdgeInsets.only(left: 12, right: 10),
                                     child: EchoIcon(icon: Icons.lock_outline),
+                                  ),
+                                  trailingIcon: IconButton(
+                                    tooltip: _obscurePassword ? '显示密码' : '隐藏密码',
+                                    onPressed: () => setState(
+                                        () => _obscurePassword = !_obscurePassword),
+                                    icon: EchoIcon(
+                                      icon: _obscurePassword
+                                          ? Icons.visibility_outlined
+                                          : Icons.visibility_off_outlined,
+                                      size: EchoUiSpec.iconSizeButton,
+                                    ),
                                   ),
                                   singleLine: true,
                                 ),
@@ -545,10 +557,13 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
   final TextEditingController _confirmPassword = TextEditingController();
   final TextEditingController _nickname = TextEditingController();
   Timer? _codeTimer;
+  Timer? _confirmTimer;
   int _countdown = 0;
   bool _busy = false;
   bool _consent = false;
   bool _agreementRead = false;
+  bool _obscurePassword = true;
+  bool _obscureConfirm = true;
   String? _error;
 
   @override
@@ -557,8 +572,8 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
     WidgetsBinding.instance.addObserver(this);
     _identifier.addListener(_refreshSubmitState);
     _code.addListener(_refreshSubmitState);
-    _password.addListener(_refreshSubmitState);
-    _confirmPassword.addListener(_refreshSubmitState);
+    _password.addListener(_onCredentialChanged);
+    _confirmPassword.addListener(_onCredentialChanged);
     _nickname.addListener(_refreshSubmitState);
     _loadConsent();
   }
@@ -579,14 +594,37 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
     if (mounted) setState(() => _error = null);
   }
 
+  void _onCredentialChanged() {
+    _refreshSubmitState();
+    _scheduleConfirmCheck();
+  }
+
+  void _scheduleConfirmCheck() {
+    _confirmTimer?.cancel();
+    _confirmTimer = Timer(const Duration(seconds: 3), () {
+      if (!mounted) return;
+      final confirm = _confirmPassword.text;
+      if (confirm.isEmpty) {
+        if (_error != null && _confirmFieldError) setState(() => _error = null);
+        return;
+      }
+      if (confirm != _password.text) {
+        setState(() => _error = '确认密码需与密码处填写内容一致');
+      } else if (_error != null && _confirmFieldError) {
+        setState(() => _error = null);
+      }
+    });
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _codeTimer?.cancel();
+    _confirmTimer?.cancel();
     _identifier.removeListener(_refreshSubmitState);
     _code.removeListener(_refreshSubmitState);
-    _password.removeListener(_refreshSubmitState);
-    _confirmPassword.removeListener(_refreshSubmitState);
+    _password.removeListener(_onCredentialChanged);
+    _confirmPassword.removeListener(_onCredentialChanged);
     _nickname.removeListener(_refreshSubmitState);
     _identifier.dispose();
     _code.dispose();
@@ -603,6 +641,21 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
       _confirmPassword.text == _password.text &&
       _consent &&
       !_busy;
+
+  bool get _identifierFieldError =>
+      _error != null && _error!.contains('手机号');
+
+  bool get _codeFieldError =>
+      _error != null && _error!.contains('验证码');
+
+  bool get _passwordFieldError =>
+      _error != null && _error!.contains('密码需');
+
+  bool get _confirmFieldError => _error != null &&
+      (_error!.contains('不一致') || _error!.contains('确认密码需'));
+
+  bool get _nicknameFieldError =>
+      _error != null && _error!.contains('昵称');
 
   void _startCountdown() {
     _countdown = 60;
@@ -656,7 +709,7 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
       return;
     }
     if (confirmPassword != password) {
-      setState(() => _error = '两次输入的密码不一致');
+      setState(() => _error = '确认密码需与密码处填写内容一致');
       return;
     }
     if (nickname.length > 24) {
@@ -738,19 +791,40 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
                   ),
                   singleLine: true,
                 ),
+                if (_identifierFieldError) ...[
+                  const SizedBox(height: EchoUiSpec.spaceSm),
+                  EchoText(
+                    _error!,
+                    color: Theme.of(context).colorScheme.error,
+                    fontSize: EchoUiSpec.fontSizeCaption,
+                  ),
+                ],
                 const SizedBox(height: EchoUiSpec.spaceLg),
                 Row(
                   children: [
                     Expanded(
-                      child: MiuixTextField(
-                        controller: _code,
-                        keyboardType: TextInputType.number,
-                        label: '验证码',
-                        leadingIcon: const Padding(
-                          padding: EdgeInsets.only(left: 12, right: 10),
-                          child: EchoIcon(icon: Icons.sms_outlined),
-                        ),
-                        singleLine: true,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          MiuixTextField(
+                            controller: _code,
+                            keyboardType: TextInputType.number,
+                            label: '验证码',
+                            leadingIcon: const Padding(
+                              padding: EdgeInsets.only(left: 12, right: 10),
+                              child: EchoIcon(icon: Icons.sms_outlined),
+                            ),
+                            singleLine: true,
+                          ),
+                          if (_codeFieldError) ...[
+                            const SizedBox(height: EchoUiSpec.spaceSm),
+                            EchoText(
+                              _error!,
+                              color: Theme.of(context).colorScheme.error,
+                              fontSize: EchoUiSpec.fontSizeCaption,
+                            ),
+                          ],
+                        ],
                       ),
                     ),
                     const SizedBox(width: EchoUiSpec.spaceSm),
@@ -765,27 +839,65 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
                 const SizedBox(height: EchoUiSpec.spaceLg),
                 MiuixTextField(
                   controller: _password,
-                  obscureText: true,
+                  obscureText: _obscurePassword,
                   keyboardType: TextInputType.visiblePassword,
                   label: '密码',
                   leadingIcon: const Padding(
                     padding: EdgeInsets.only(left: 12, right: 10),
                     child: EchoIcon(icon: Icons.lock_outline),
                   ),
+                  trailingIcon: IconButton(
+                    tooltip: _obscurePassword ? '显示密码' : '隐藏密码',
+                    onPressed: () =>
+                        setState(() => _obscurePassword = !_obscurePassword),
+                    icon: EchoIcon(
+                      icon: _obscurePassword
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                      size: EchoUiSpec.iconSizeButton,
+                    ),
+                  ),
                   singleLine: true,
                 ),
+                if (_passwordFieldError) ...[
+                  const SizedBox(height: EchoUiSpec.spaceSm),
+                  EchoText(
+                    _error!,
+                    color: Theme.of(context).colorScheme.error,
+                    fontSize: EchoUiSpec.fontSizeCaption,
+                  ),
+                ],
                 const SizedBox(height: EchoUiSpec.spaceLg),
                 MiuixTextField(
                   controller: _confirmPassword,
-                  obscureText: true,
+                  obscureText: _obscureConfirm,
                   keyboardType: TextInputType.visiblePassword,
                   label: '确认密码',
                   leadingIcon: const Padding(
                     padding: EdgeInsets.only(left: 12, right: 10),
                     child: EchoIcon(icon: Icons.lock_outline),
                   ),
+                  trailingIcon: IconButton(
+                    tooltip: _obscureConfirm ? '显示密码' : '隐藏密码',
+                    onPressed: () =>
+                        setState(() => _obscureConfirm = !_obscureConfirm),
+                    icon: EchoIcon(
+                      icon: _obscureConfirm
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                      size: EchoUiSpec.iconSizeButton,
+                    ),
+                  ),
                   singleLine: true,
                 ),
+                if (_confirmFieldError) ...[
+                  const SizedBox(height: EchoUiSpec.spaceSm),
+                  EchoText(
+                    _error!,
+                    color: Theme.of(context).colorScheme.error,
+                    fontSize: EchoUiSpec.fontSizeCaption,
+                  ),
+                ],
                 const SizedBox(height: EchoUiSpec.spaceLg),
                 MiuixTextField(
                   controller: _nickname,
@@ -797,6 +909,14 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
                   ),
                   singleLine: true,
                 ),
+                if (_nicknameFieldError) ...[
+                  const SizedBox(height: EchoUiSpec.spaceSm),
+                  EchoText(
+                    _error!,
+                    color: Theme.of(context).colorScheme.error,
+                    fontSize: EchoUiSpec.fontSizeCaption,
+                  ),
+                ],
                 const SizedBox(height: EchoUiSpec.spaceLg),
                 _AgreementConsentRow(
                   consent: _consent,
@@ -808,7 +928,7 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
                     _error = null;
                   }),
                 ),
-                if (_error != null) ...[
+                if (_error != null && _error!.contains('协议')) ...[
                   const SizedBox(height: EchoUiSpec.spaceMd),
                   EchoText(
                     _error!,
