@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import '../core/bug_report.dart';
 import '../core/device_info.dart';
 import 'api_client.dart';
+import 'demo_account.dart';
 
 /// 账号协议同意状态本地持久化。协议正文见 [lib/ui/agreement_page.dart]。
 class AgreementConsentStore {
@@ -143,6 +144,7 @@ class AccountController extends ChangeNotifier {
 
   Timer? _heartbeatTimer;
   DeviceIdentity? _identity;
+  bool _localSession = false;
   bool _disposed = false;
 
   bool get isLoggedIn => token != null && user != null;
@@ -167,13 +169,14 @@ class AccountController extends ChangeNotifier {
         if (rawUser is Map<String, dynamic>) {
           user = AccountUser.fromMap(rawUser);
         }
+        _localSession = map['localSession'] == true;
       }
     } catch (error) {
       BugReportController.instance.log('读取账号状态失败：$error');
     }
     booting = false;
     _notify();
-    if (isLoggedIn) {
+    if (isLoggedIn && !_localSession) {
       unawaited(refreshDevices());
       _startHeartbeat();
     }
@@ -185,6 +188,7 @@ class AccountController extends ChangeNotifier {
       await file.writeAsString(jsonEncode({
         'token': token,
         'user': user?.toMap(),
+        'localSession': _localSession,
       }));
     } catch (error) {
       BugReportController.instance.log('保存账号状态失败：$error');
@@ -249,6 +253,15 @@ class AccountController extends ChangeNotifier {
     String? password,
   }) async {
     await _run(() async {
+      final demo = _matchDemoAccount(
+        identifier: identifier,
+        password: password,
+        verificationCode: verificationCode,
+      );
+      if (demo != null) {
+        await _applyLocalDemo(demo);
+        return;
+      }
       final payload = await _devicePayload();
       final result = await ApiClient.instance.post(
         '/api/v1/auth/login',
@@ -263,8 +276,47 @@ class AccountController extends ChangeNotifier {
     });
   }
 
+  DemoAccount? _matchDemoAccount({
+    required String identifier,
+    String? password,
+    required String verificationCode,
+  }) {
+    final name = identifier.trim().toLowerCase();
+    final secret = (password != null && password.isNotEmpty)
+        ? password
+        : verificationCode;
+    if (name.isEmpty || secret.isEmpty) return null;
+    for (final account in DemoAccount.accounts) {
+      if (account.username == name && account.password == secret) {
+        return account;
+      }
+    }
+    return null;
+  }
+
+  Future<void> _applyLocalDemo(DemoAccount account) async {
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    token = 'local-demo-${account.username}';
+    user = AccountUser(
+      id: account.id,
+      username: account.username,
+      nickname: account.nickname,
+      bio: '本地测试账号',
+      phone: '',
+      email: '',
+      tier: 'none',
+      createdAt: now,
+    );
+    devices = const [];
+    _localSession = true;
+    lastError = null;
+    await _save();
+    _notify();
+  }
+
   Future<void> _applyAuth(Map<String, dynamic> result) async {
     token = result['token'] as String?;
+    _localSession = false;
     final rawUser = result['user'];
     if (rawUser is Map<String, dynamic>) {
       user = AccountUser.fromMap(rawUser);
@@ -277,14 +329,16 @@ class AccountController extends ChangeNotifier {
 
   Future<void> logout() async {
     final current = token;
+    final wasLocal = _localSession;
     token = null;
     user = null;
     devices = const [];
+    _localSession = false;
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
     _notify();
     await _save();
-    if (current != null) {
+    if (current != null && !wasLocal) {
       try {
         await ApiClient.instance.post('/api/v1/auth/logout', token: current);
       } catch (_) {
@@ -296,6 +350,11 @@ class AccountController extends ChangeNotifier {
   Future<void> refreshDevices() async {
     final current = token;
     if (current == null) return;
+    if (_localSession) {
+      devices = const [];
+      _notify();
+      return;
+    }
     try {
       final result =
           await ApiClient.instance.get('/api/v1/devices', token: current);
@@ -348,7 +407,7 @@ class AccountController extends ChangeNotifier {
   /// 从后端账号服务区重新拉取当前账号资料，保存成功后刷新本地状态。
   Future<void> fetchCurrentUser() async {
     final current = token;
-    if (current == null) return;
+    if (current == null || _localSession) return;
     final result = await ApiClient.instance.get('/api/v1/me', token: current);
     final rawUser = result['user'];
     final map = rawUser is Map<String, dynamic> ? rawUser : result;
@@ -365,6 +424,22 @@ class AccountController extends ChangeNotifier {
   }) async {
     final current = token;
     if (current == null) throw ApiException(401, '请先登录');
+    final currentUser = user;
+    if (_localSession && currentUser != null) {
+      user = AccountUser(
+        id: currentUser.id,
+        username: username,
+        nickname: nickname,
+        bio: bio,
+        phone: currentUser.phone,
+        email: currentUser.email,
+        tier: currentUser.tier,
+        createdAt: currentUser.createdAt,
+      );
+      await _save();
+      _notify();
+      return user;
+    }
     await ApiClient.instance.post(
       '/api/v1/me/profile',
       body: {
@@ -415,7 +490,7 @@ class AccountController extends ChangeNotifier {
 
   Future<void> heartbeat() async {
     final current = token;
-    if (current == null) return;
+    if (current == null || _localSession) return;
     try {
       final payload = await _devicePayload();
       await ApiClient.instance.post(
