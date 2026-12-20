@@ -380,8 +380,9 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
                                   fontWeight: EchoUiSpec.fontWeightTitle,
                                 ),
                                 const SizedBox(height: EchoUiSpec.spaceXs),
-                                EchoButton(
-                                  onPressed: _toggleMode,
+                                GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: _toggleMode,
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
