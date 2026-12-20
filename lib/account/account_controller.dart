@@ -189,8 +189,25 @@ class AccountController extends ChangeNotifier {
     };
   }
 
+  /// 发送手机号 / 邮箱验证码；后端接口预留，字段为 [identifier] 与 [purpose]。
+  Future<void> sendVerificationCode({
+    required String identifier,
+    String purpose = 'register',
+  }) async {
+    await _run(() async {
+      await ApiClient.instance.post(
+        '/api/v1/auth/verification-code',
+        body: {
+          'identifier': identifier,
+          'purpose': purpose,
+        },
+      );
+    });
+  }
+
   Future<void> register({
-    required String username,
+    required String identifier,
+    required String verificationCode,
     required String password,
     required String nickname,
   }) async {
@@ -199,7 +216,8 @@ class AccountController extends ChangeNotifier {
       final result = await ApiClient.instance.post(
         '/api/v1/auth/register',
         body: {
-          'username': username,
+          'identifier': identifier,
+          'verificationCode': verificationCode,
           'password': password,
           'nickname': nickname,
           'device': payload,
@@ -210,16 +228,18 @@ class AccountController extends ChangeNotifier {
   }
 
   Future<void> login({
-    required String username,
-    required String password,
+    required String identifier,
+    required String verificationCode,
+    String? password,
   }) async {
     await _run(() async {
       final payload = await _devicePayload();
       final result = await ApiClient.instance.post(
         '/api/v1/auth/login',
         body: {
-          'username': username,
-          'password': password,
+          'identifier': identifier,
+          'verificationCode': verificationCode,
+          if (password != null && password.isNotEmpty) 'password': password,
           'device': payload,
         },
       );

@@ -153,9 +153,9 @@ class ApiClient {
     } on HandshakeException {
       throw ApiException(0, '服务器证书校验失败，请确认服务端证书未被替换');
     } on SocketException {
-      throw ApiException(0, '无法连接账号服务器，请检查网络');
+      throw ApiException(0, '网络异常，请稍后再试');
     } on TimeoutException {
-      throw ApiException(0, '连接账号服务器超时');
+      throw ApiException(0, '网络异常，请稍后再试');
     } finally {
       client.close(force: true);
     }

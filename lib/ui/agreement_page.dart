@@ -8,10 +8,12 @@ import 'echo_ui.dart';
 /// EchoTone 用户注册协议独立页面。
 ///
 /// 协议正文由项目组提供，条款文字原样展示，不在页面内做改写。
-/// 本页面仅用于阅读与查看协议；不强制滚动到底部、不做倒计时锁定，
-/// 同意与否由登录 / 注册表单上的勾选框承载。
-class AgreementPage extends StatelessWidget {
-  const AgreementPage({super.key});
+/// [requireConsent] 为 true 时（注册流程进入），需滚动到底部后才能点击
+/// 底部“我已完整阅读并同意”按钮；为 false 时仅作纯文档阅读展示。
+class AgreementPage extends StatefulWidget {
+  const AgreementPage({super.key, this.requireConsent = false});
+
+  final bool requireConsent;
 
   static const List<_AgreementSection> _sections = [
     _AgreementSection(
@@ -68,13 +70,122 @@ class AgreementPage extends StatelessWidget {
   ];
 
   @override
+  State<AgreementPage> createState() => _AgreementPageState();
+}
+
+class _AgreementPageState extends State<AgreementPage> {
+  final ScrollController _controller = ScrollController();
+  bool _reachedBottom = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_onScroll);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkBottom());
+  }
+
+  void _onScroll() => _checkBottom();
+
+  void _checkBottom() {
+    if (!_controller.hasClients) return;
+    final position = _controller.position;
+    if (position.pixels >= position.maxScrollExtent - 24 && !_reachedBottom) {
+      setState(() => _reachedBottom = true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Widget _document(BuildContext context) {
+    final colors = MiuixTheme.of(context).colors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const EchoText(
+          'EchoTone用户注册协议',
+          fontSize: EchoUiSpec.fontSizeTitle,
+          fontWeight: EchoUiSpec.fontWeightTitle,
+        ),
+        const SizedBox(height: EchoUiSpec.spaceSm),
+        EchoText(
+          '协议更新日期：2026年12月23日',
+          color: colors.onSurfaceVariantSummary,
+          fontSize: EchoUiSpec.fontSizeCaption,
+        ),
+        const SizedBox(height: EchoUiSpec.spaceXs),
+        EchoText(
+          '协议生效日期：2026年12月23日',
+          color: colors.onSurfaceVariantSummary,
+          fontSize: EchoUiSpec.fontSizeCaption,
+        ),
+        const SizedBox(height: EchoUiSpec.spaceLg),
+        const EchoText(
+          '在注册账号前，请务必仔细阅读《EchoTone用户注册协议》（下述简称“协议”）中的相关规定。',
+          height: EchoUiSpec.lineHeightBody,
+        ),
+        const SizedBox(height: EchoUiSpec.spaceLg),
+        for (final section in AgreementPage._sections) ...[
+          EchoText(
+            section.title,
+            fontSize: EchoUiSpec.fontSizeBody,
+            fontWeight: EchoUiSpec.fontWeightTitle,
+          ),
+          const SizedBox(height: EchoUiSpec.spaceMd),
+          for (final item in section.items) ...[
+            EchoText(
+              item,
+              fontSize: EchoUiSpec.fontSizeBody,
+              height: EchoUiSpec.lineHeightBody,
+            ),
+            const SizedBox(height: EchoUiSpec.spaceSm),
+          ],
+          const SizedBox(height: EchoUiSpec.spaceMd),
+        ],
+        const SizedBox(height: EchoUiSpec.spaceMd),
+        const EchoText(
+          '联系我们',
+          fontSize: EchoUiSpec.fontSizeBody,
+          fontWeight: EchoUiSpec.fontWeightTitle,
+        ),
+        const SizedBox(height: EchoUiSpec.spaceMd),
+        const EchoText(
+          '官方微博：https://weibo.com/u/7812836295',
+          fontSize: EchoUiSpec.fontSizeBody,
+          height: EchoUiSpec.lineHeightBody,
+        ),
+        const SizedBox(height: EchoUiSpec.spaceSm),
+        const EchoText(
+          '官方QQ群：1139346388',
+          fontSize: EchoUiSpec.fontSizeBody,
+          height: EchoUiSpec.lineHeightBody,
+        ),
+        const SizedBox(height: EchoUiSpec.spaceLg),
+        EchoText(
+          'EchoTone项目组\n西山区七可星网络工作室',
+          color: colors.onSurfaceVariantSummary,
+          fontSize: EchoUiSpec.fontSizeCaption,
+        ),
+      ],
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     final viewConstraints = BoxConstraints.tight(MediaQuery.sizeOf(context));
     final scrollPadding = AdaptiveLayout.floatingNavScrollPadding(
       context,
       viewConstraints,
     );
-    final colors = MiuixTheme.of(context).colors;
+    final scrollView = SingleChildScrollView(
+      controller: _controller,
+      padding: scrollPadding,
+      physics: const EchoFitContentScrollPhysics(),
+      child: _document(context),
+    );
 
     return MiuixScaffold(
       topBar: MiuixSmallTopAppBar(
@@ -91,97 +202,40 @@ class AgreementPage extends StatelessWidget {
       content: (padding) => EchoResponsiveBody(
         scaffoldPadding: padding,
         constraints: viewConstraints,
-        child: SingleChildScrollView(
-          padding: scrollPadding,
-          physics: const EchoFitContentScrollPhysics(),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              EchoCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const EchoCardHeader(
-                      icon: Icons.description_outlined,
-                      title: 'EchoTone用户注册协议',
-                      largeTitle: true,
-                    ),
-                    const SizedBox(height: EchoUiSpec.spaceSm),
-                    EchoText(
-                      '协议更新日期：2026年12月23日',
-                      color: colors.onSurfaceVariantSummary,
-                      fontSize: EchoUiSpec.fontSizeCaption,
-                    ),
-                    const SizedBox(height: EchoUiSpec.spaceXs),
-                    EchoText(
-                      '协议生效日期：2026年12月23日',
-                      color: colors.onSurfaceVariantSummary,
-                      fontSize: EchoUiSpec.fontSizeCaption,
-                    ),
-                    const SizedBox(height: EchoUiSpec.spaceLg),
-                    const EchoText(
-                      '在注册账号前，请务必仔细阅读《EchoTone用户注册协议》（下述简称“协议”）中的相关规定。',
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: EchoUiSpec.cardGap),
-              for (final section in _sections) ...[
-                EchoCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      EchoText(
-                        section.title,
-                        fontSize: EchoUiSpec.fontSizeBody,
-                        fontWeight: EchoUiSpec.fontWeightTitle,
-                      ),
-                      const SizedBox(height: EchoUiSpec.spaceMd),
-                      for (final item in section.items) ...[
-                        EchoText(
-                          item,
-                          fontSize: EchoUiSpec.fontSizeBody,
-                          height: EchoUiSpec.lineHeightBody,
+        child: widget.requireConsent
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(child: scrollView),
+                  SafeArea(
+                    top: false,
+                    child: Padding(
+                      padding: const EdgeInsets.all(EchoUiSpec.spaceMd),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: EchoButton(
+                          onPressed: _reachedBottom
+                              ? () => Navigator.of(context).pop(true)
+                              : null,
+                          colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              EchoIcon(
+                                icon: Icons.check_outlined,
+                                size: EchoUiSpec.iconSizeButton,
+                              ),
+                              SizedBox(width: EchoUiSpec.spaceSm),
+                              EchoText('我已完整阅读并同意'),
+                            ],
+                          ),
                         ),
-                        const SizedBox(height: EchoUiSpec.spaceSm),
-                      ],
-                    ],
+                      ),
+                    ),
                   ),
-                ),
-                const SizedBox(height: EchoUiSpec.cardGap),
-              ],
-              EchoCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const EchoCardHeader(
-                      icon: Icons.contact_support_outlined,
-                      title: '联系我们',
-                    ),
-                    const SizedBox(height: EchoUiSpec.spaceMd),
-                    const EchoText(
-                      '官方微博：https://weibo.com/u/7812836295',
-                      fontSize: EchoUiSpec.fontSizeBody,
-                      height: EchoUiSpec.lineHeightBody,
-                    ),
-                    const SizedBox(height: EchoUiSpec.spaceSm),
-                    const EchoText(
-                      '官方QQ群：1139346388',
-                      fontSize: EchoUiSpec.fontSizeBody,
-                      height: EchoUiSpec.lineHeightBody,
-                    ),
-                    const SizedBox(height: EchoUiSpec.spaceLg),
-                    EchoText(
-                      'EchoTone项目组\n西山区七可星网络工作室',
-                      color: colors.onSurfaceVariantSummary,
-                      fontSize: EchoUiSpec.fontSizeCaption,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
+                ],
+              )
+            : scrollView,
       ),
     );
   }

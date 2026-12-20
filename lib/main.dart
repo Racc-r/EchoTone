@@ -323,6 +323,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   }
 
   Future<void> _startHost() async {
+    if (!_requireAccount()) return;
     await _ensureDiscovery();
     if (!_discoveryReady) return;
     await _ensureNotifications();
@@ -416,6 +417,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   }
 
   Future<void> _connectRemote() async {
+    if (!_requireAccount()) return;
     await _ensureDiscovery();
     if (!_discoveryReady) return;
 
@@ -553,12 +555,6 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
   void _selectTab(int index) {
     if (index == _bottomIndex) return;
-    // 未登录前只允许停留在“我的”页；控制、分享、远程等功能先拦截到登录流程。
-    if (index != 2 && !AccountController.instance.isLoggedIn) {
-      _snackbarHostState.showSnackbar('请先登录 EchoTone 账号后再使用');
-      setState(() => _bottomIndex = 2);
-      return;
-    }
     final forward = index > _bottomIndex;
     setState(() {
       _bottomIndex = index;
@@ -571,6 +567,22 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     }
     WidgetsBinding.instance
         .addPostFrameCallback((_) => _evaluateGlassBackdrop());
+  }
+
+  /// 功能按钮账号门禁：未注册/登录时允许浏览页面，点击功能按钮直接跳转注册页并提示。
+  bool _requireAccount() {
+    if (AccountController.instance.isLoggedIn) return true;
+    unawaited(
+      _snackbarHostState.showSnackbar('请先注册 EchoTone 账号后使用'),
+    );
+    if (mounted) {
+      Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (context) => const AccountRegisterPage(),
+        ),
+      );
+    }
+    return false;
   }
 
   @override
@@ -980,6 +992,19 @@ class _ShareTabState extends State<ShareTab> {
   }
 
   Future<void> _startShare() async {
+    if (!AccountController.instance.isLoggedIn) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('请先注册 EchoTone 账号后使用')),
+        );
+        Navigator.of(context).push<void>(
+          MaterialPageRoute<void>(
+            builder: (context) => const AccountRegisterPage(),
+          ),
+        );
+      }
+      return;
+    }
     final discoveryReady = await _permissions.ensureDiscovery();
     if (!discoveryReady || !mounted) return;
     final notificationReady = await _permissions.ensureNotifications();
@@ -1477,6 +1502,19 @@ class _MessagePanelState extends State<_MessagePanel> {
   }
 
   Future<void> _pickAndSendFile() async {
+    if (!AccountController.instance.isLoggedIn) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('请先注册 EchoTone 账号后使用')),
+        );
+        Navigator.of(context).push<void>(
+          MaterialPageRoute<void>(
+            builder: (context) => const AccountRegisterPage(),
+          ),
+        );
+      }
+      return;
+    }
     final file = await FilePicker.pickFile();
     final path = file?.path;
     if (path == null) return;
@@ -2602,6 +2640,26 @@ class _ProfileTabState extends State<ProfileTab> {
                           ),
                         ],
                       ),
+                      const SizedBox(height: EchoUiSpec.spaceLg),
+                      SizedBox(
+                        width: double.infinity,
+                        child: EchoButton(
+                          onPressed: _openProfileDetail,
+                          colors:
+                              MiuixButtonDefaults.buttonColorsPrimary(context),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              EchoIcon(
+                                icon: Icons.badge_outlined,
+                                size: EchoUiSpec.iconSizeButton,
+                              ),
+                              SizedBox(width: EchoUiSpec.spaceSm),
+                              EchoText('个人资料'),
+                            ],
+                          ),
+                        ),
+                      ),
                     ] else ...[
                       const EchoCardHeader(
                         icon: Icons.person_outline,
@@ -2630,26 +2688,6 @@ class _ProfileTabState extends State<ProfileTab> {
                       ),
                     ],
                   ],
-                ),
-              ),
-              const SizedBox(height: EchoUiSpec.cardGap),
-              EchoCard(
-                onPressed: _profile == null ? null : _openProfileDetail,
-                child: Align(
-                  alignment: Alignment.center,
-                  heightFactor: 1,
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: EchoUiSpec.spaceSm),
-                    child: EchoCardHeader(
-                      icon: Icons.badge_outlined,
-                      title: '个人资料',
-                      largeTitle: true,
-                      trailing: EchoIcon(
-                        icon: Icons.chevron_right_outlined,
-                        size: EchoUiSpec.iconSizeSmall,
-                      ),
-                    ),
-                  ),
                 ),
               ),
               const SizedBox(height: EchoUiSpec.cardGap),

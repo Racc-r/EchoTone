@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
@@ -7,6 +9,13 @@ import '../core/adaptive_layout.dart';
 import 'agreement_page.dart';
 import 'echo_layout.dart';
 import 'echo_ui.dart';
+
+/// 手机号或邮箱格式校验；后端账号标识以该格式预留。
+bool isValidAccountIdentifier(String value) {
+  final email = RegExp(r'^[\w.+-]+@[\w-]+(?:\.[\w.-]+)+$');
+  final phone = RegExp(r'^1[3-9]\d{9}$');
+  return email.hasMatch(value) || phone.hasMatch(value);
+}
 
 /// 前端账号展示模型。账号、唯一 ID、资料与好友关系的持久化由后端仓库承载；
 /// 这里只保留页面渲染所需的本地状态结构。
@@ -48,18 +57,42 @@ class EchoAccountProfile {
 
 /// 协议同意勾选行：勾选框 + 可点击的协议正文入口。
 ///
-/// 协议页面本身不做强制阅读；是否同意只由本勾选框决定，状态本地持久化。
+/// [requireConsent] 为 true 时（注册流程），首次勾选需进入协议页，在底部点击
+/// “我已完整阅读并同意”后自动勾选；[readOnce] 表示本次会话内已完整读过协议，
+/// 取消勾选后可直接再次勾选，无需重新进入协议页。
 class _AgreementConsentRow extends StatefulWidget {
-  const _AgreementConsentRow({required this.consent, required this.onChanged});
+  const _AgreementConsentRow({
+    required this.consent,
+    required this.onChanged,
+    this.onAgreed,
+    this.requireConsent = false,
+    this.readOnce = false,
+  });
 
   final bool consent;
   final ValueChanged<bool> onChanged;
+  final VoidCallback? onAgreed;
+  final bool requireConsent;
+  final bool readOnce;
 
   @override
   State<_AgreementConsentRow> createState() => _AgreementConsentRowState();
 }
 
 class _AgreementConsentRowState extends State<_AgreementConsentRow> {
+  Future<void> _openAgreement() async {
+    final agreed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (context) =>
+            AgreementPage(requireConsent: widget.requireConsent),
+      ),
+    );
+    if (agreed == true && mounted) {
+      widget.onAgreed?.call();
+      widget.onChanged(true);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = MiuixTheme.of(context).colors;
@@ -68,7 +101,13 @@ class _AgreementConsentRowState extends State<_AgreementConsentRow> {
       children: [
         MiuixCheckbox(
           value: widget.consent,
-          onChanged: (value) => widget.onChanged(value == true),
+          onChanged: (value) {
+            if (!widget.requireConsent || widget.readOnce) {
+              widget.onChanged(value == true);
+            } else {
+              _openAgreement();
+            }
+          },
         ),
         const SizedBox(width: EchoUiSpec.spaceSm),
         Expanded(
@@ -77,11 +116,7 @@ class _AgreementConsentRowState extends State<_AgreementConsentRow> {
             children: [
               const EchoText('我已阅读并同意'),
               GestureDetector(
-                onTap: () => Navigator.of(context).push<void>(
-                  MaterialPageRoute<void>(
-                    builder: (context) => const AgreementPage(),
-                  ),
-                ),
+                onTap: _openAgreement,
                 child: EchoText(
                   '《EchoTone用户注册协议》',
                   color: colors.primary,
@@ -104,8 +139,10 @@ class AccountLoginPage extends StatefulWidget {
 }
 
 class _AccountLoginPageState extends State<AccountLoginPage> {
-  final TextEditingController _username = TextEditingController();
-  final TextEditingController _password = TextEditingController();
+  final TextEditingController _identifier = TextEditingController();
+  final TextEditingController _code = TextEditingController();
+  Timer? _codeTimer;
+  int _countdown = 0;
   bool _busy = false;
   bool _consent = false;
   String? _error;
@@ -113,8 +150,8 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
   @override
   void initState() {
     super.initState();
-    _username.addListener(_refreshSubmitState);
-    _password.addListener(_refreshSubmitState);
+    _identifier.addListener(_refreshSubmitState);
+    _code.addListener(_refreshSubmitState);
     _loadConsent();
   }
 
@@ -129,24 +166,62 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
 
   @override
   void dispose() {
-    _username.removeListener(_refreshSubmitState);
-    _password.removeListener(_refreshSubmitState);
-    _username.dispose();
-    _password.dispose();
+    _codeTimer?.cancel();
+    _identifier.removeListener(_refreshSubmitState);
+    _code.removeListener(_refreshSubmitState);
+    _identifier.dispose();
+    _code.dispose();
     super.dispose();
   }
 
   bool get _canSubmit =>
-      _username.text.trim().isNotEmpty &&
-      _password.text.isNotEmpty &&
+      isValidAccountIdentifier(_identifier.text.trim()) &&
+      _code.text.trim().isNotEmpty &&
       _consent &&
       !_busy;
 
+  void _startCountdown() {
+    _countdown = 60;
+    _codeTimer?.cancel();
+    _codeTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      setState(() => _countdown--);
+      if (_countdown <= 0) timer.cancel();
+    });
+  }
+
+  Future<void> _sendCode() async {
+    final identifier = _identifier.text.trim();
+    if (!isValidAccountIdentifier(identifier)) {
+      setState(() => _error = '请输入正确的手机号或邮箱');
+      return;
+    }
+    setState(() => _error = null);
+    try {
+      await AccountController.instance.sendVerificationCode(
+        identifier: identifier,
+        purpose: 'login',
+      );
+      _startCountdown();
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } catch (error) {
+      if (mounted) setState(() => _error = '$error');
+    }
+  }
+
   Future<void> _login() async {
-    final username = _username.text.trim();
-    final password = _password.text;
-    if (username.isEmpty || password.isEmpty) {
-      setState(() => _error = '请输入用户名和密码');
+    final identifier = _identifier.text.trim();
+    final code = _code.text.trim();
+    if (!isValidAccountIdentifier(identifier)) {
+      setState(() => _error = '请输入正确的手机号或邮箱');
+      return;
+    }
+    if (code.isEmpty) {
+      setState(() => _error = '请输入收到的验证码');
       return;
     }
     if (!_consent) {
@@ -159,8 +234,8 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
     });
     try {
       await AccountController.instance.login(
-        username: username,
-        password: password,
+        identifier: identifier,
+        verificationCode: code,
       );
       final user = AccountController.instance.user;
       if (!mounted || user == null) return;
@@ -226,26 +301,38 @@ class _AccountLoginPageState extends State<AccountLoginPage> {
                     ),
                     const SizedBox(height: EchoUiSpec.spaceLg),
                     MiuixTextField(
-                      controller: _username,
-                      keyboardType: TextInputType.name,
-                      label: '用户名',
+                      controller: _identifier,
+                      keyboardType: TextInputType.emailAddress,
+                      label: '手机号 / 邮箱',
                       leadingIcon: const Padding(
                         padding: EdgeInsets.only(left: 12, right: 10),
-                        child: EchoIcon(icon: Icons.person_outline),
+                        child: EchoIcon(icon: Icons.alternate_email_outlined),
                       ),
                       singleLine: true,
                     ),
                     const SizedBox(height: EchoUiSpec.spaceLg),
-                    MiuixTextField(
-                      controller: _password,
-                      obscureText: true,
-                      keyboardType: TextInputType.visiblePassword,
-                      label: '密码',
-                      leadingIcon: const Padding(
-                        padding: EdgeInsets.only(left: 12, right: 10),
-                        child: EchoIcon(icon: Icons.lock_outline),
-                      ),
-                      singleLine: true,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: MiuixTextField(
+                            controller: _code,
+                            keyboardType: TextInputType.number,
+                            label: '验证码',
+                            leadingIcon: const Padding(
+                              padding: EdgeInsets.only(left: 12, right: 10),
+                              child: EchoIcon(icon: Icons.sms_outlined),
+                            ),
+                            singleLine: true,
+                          ),
+                        ),
+                        const SizedBox(width: EchoUiSpec.spaceSm),
+                        EchoButton(
+                          onPressed: _countdown > 0 ? null : _sendCode,
+                          child: EchoText(
+                            _countdown > 0 ? '${_countdown}s 后重发' : '获取验证码',
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: EchoUiSpec.spaceLg),
                     _AgreementConsentRow(
@@ -328,21 +415,37 @@ class AccountRegisterPage extends StatefulWidget {
   State<AccountRegisterPage> createState() => _AccountRegisterPageState();
 }
 
-class _AccountRegisterPageState extends State<AccountRegisterPage> {
-  final TextEditingController _username = TextEditingController();
-  final TextEditingController _nickname = TextEditingController();
+class _AccountRegisterPageState extends State<AccountRegisterPage>
+    with WidgetsBindingObserver {
+  final TextEditingController _identifier = TextEditingController();
+  final TextEditingController _code = TextEditingController();
   final TextEditingController _password = TextEditingController();
+  final TextEditingController _confirmPassword = TextEditingController();
+  final TextEditingController _nickname = TextEditingController();
+  Timer? _codeTimer;
+  int _countdown = 0;
   bool _busy = false;
   bool _consent = false;
+  bool _agreementRead = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
-    _username.addListener(_refreshSubmitState);
-    _nickname.addListener(_refreshSubmitState);
+    WidgetsBinding.instance.addObserver(this);
+    _identifier.addListener(_refreshSubmitState);
+    _code.addListener(_refreshSubmitState);
     _password.addListener(_refreshSubmitState);
+    _confirmPassword.addListener(_refreshSubmitState);
+    _nickname.addListener(_refreshSubmitState);
     _loadConsent();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (mounted && state != AppLifecycleState.resumed) {
+      setState(() => _agreementRead = false);
+    }
   }
 
   Future<void> _loadConsent() async {
@@ -356,31 +459,82 @@ class _AccountRegisterPageState extends State<AccountRegisterPage> {
 
   @override
   void dispose() {
-    _username.removeListener(_refreshSubmitState);
-    _nickname.removeListener(_refreshSubmitState);
+    WidgetsBinding.instance.removeObserver(this);
+    _codeTimer?.cancel();
+    _identifier.removeListener(_refreshSubmitState);
+    _code.removeListener(_refreshSubmitState);
     _password.removeListener(_refreshSubmitState);
-    _username.dispose();
-    _nickname.dispose();
+    _confirmPassword.removeListener(_refreshSubmitState);
+    _nickname.removeListener(_refreshSubmitState);
+    _identifier.dispose();
+    _code.dispose();
     _password.dispose();
+    _confirmPassword.dispose();
+    _nickname.dispose();
     super.dispose();
   }
 
   bool get _canSubmit =>
-      _username.text.trim().isNotEmpty &&
+      isValidAccountIdentifier(_identifier.text.trim()) &&
+      _code.text.trim().isNotEmpty &&
       _password.text.isNotEmpty &&
+      _confirmPassword.text == _password.text &&
       _consent &&
       !_busy;
 
+  void _startCountdown() {
+    _countdown = 60;
+    _codeTimer?.cancel();
+    _codeTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      setState(() => _countdown--);
+      if (_countdown <= 0) timer.cancel();
+    });
+  }
+
+  Future<void> _sendCode() async {
+    final identifier = _identifier.text.trim();
+    if (!isValidAccountIdentifier(identifier)) {
+      setState(() => _error = '请输入正确的手机号或邮箱');
+      return;
+    }
+    setState(() => _error = null);
+    try {
+      await AccountController.instance.sendVerificationCode(
+        identifier: identifier,
+        purpose: 'register',
+      );
+      _startCountdown();
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } catch (error) {
+      if (mounted) setState(() => _error = '$error');
+    }
+  }
+
   Future<void> _register() async {
-    final username = _username.text.trim();
-    final nickname = _nickname.text.trim();
+    final identifier = _identifier.text.trim();
+    final code = _code.text.trim();
     final password = _password.text;
-    if (username.length < 3 || username.length > 24) {
-      setState(() => _error = '用户名需为 3–24 个字符（字母、数字、下划线或短横线）');
+    final confirmPassword = _confirmPassword.text;
+    final nickname = _nickname.text.trim();
+    if (!isValidAccountIdentifier(identifier)) {
+      setState(() => _error = '请输入正确的手机号或邮箱');
+      return;
+    }
+    if (code.isEmpty) {
+      setState(() => _error = '请输入收到的验证码');
       return;
     }
     if (password.length < 8 || password.length > 72) {
       setState(() => _error = '密码需为 8–72 位');
+      return;
+    }
+    if (confirmPassword != password) {
+      setState(() => _error = '两次输入的密码不一致');
       return;
     }
     if (nickname.length > 24) {
@@ -397,7 +551,8 @@ class _AccountRegisterPageState extends State<AccountRegisterPage> {
     });
     try {
       await AccountController.instance.register(
-        username: username,
+        identifier: identifier,
+        verificationCode: code,
         password: password,
         nickname: nickname,
       );
@@ -452,12 +607,60 @@ class _AccountRegisterPageState extends State<AccountRegisterPage> {
                 ),
                 const SizedBox(height: EchoUiSpec.spaceLg),
                 MiuixTextField(
-                  controller: _username,
-                  keyboardType: TextInputType.name,
-                  label: '用户名',
+                  controller: _identifier,
+                  keyboardType: TextInputType.emailAddress,
+                  label: '手机号 / 邮箱',
                   leadingIcon: const Padding(
                     padding: EdgeInsets.only(left: 12, right: 10),
-                    child: EchoIcon(icon: Icons.person_outline),
+                    child: EchoIcon(icon: Icons.alternate_email_outlined),
+                  ),
+                  singleLine: true,
+                ),
+                const SizedBox(height: EchoUiSpec.spaceLg),
+                Row(
+                  children: [
+                    Expanded(
+                      child: MiuixTextField(
+                        controller: _code,
+                        keyboardType: TextInputType.number,
+                        label: '验证码',
+                        leadingIcon: const Padding(
+                          padding: EdgeInsets.only(left: 12, right: 10),
+                          child: EchoIcon(icon: Icons.sms_outlined),
+                        ),
+                        singleLine: true,
+                      ),
+                    ),
+                    const SizedBox(width: EchoUiSpec.spaceSm),
+                    EchoButton(
+                      onPressed: _countdown > 0 ? null : _sendCode,
+                      child: EchoText(
+                        _countdown > 0 ? '${_countdown}s 后重发' : '获取验证码',
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: EchoUiSpec.spaceLg),
+                MiuixTextField(
+                  controller: _password,
+                  obscureText: true,
+                  keyboardType: TextInputType.visiblePassword,
+                  label: '密码',
+                  leadingIcon: const Padding(
+                    padding: EdgeInsets.only(left: 12, right: 10),
+                    child: EchoIcon(icon: Icons.lock_outline),
+                  ),
+                  singleLine: true,
+                ),
+                const SizedBox(height: EchoUiSpec.spaceLg),
+                MiuixTextField(
+                  controller: _confirmPassword,
+                  obscureText: true,
+                  keyboardType: TextInputType.visiblePassword,
+                  label: '确认密码',
+                  leadingIcon: const Padding(
+                    padding: EdgeInsets.only(left: 12, right: 10),
+                    child: EchoIcon(icon: Icons.lock_outline),
                   ),
                   singleLine: true,
                 ),
@@ -473,20 +676,11 @@ class _AccountRegisterPageState extends State<AccountRegisterPage> {
                   singleLine: true,
                 ),
                 const SizedBox(height: EchoUiSpec.spaceLg),
-                MiuixTextField(
-                  controller: _password,
-                  obscureText: true,
-                  keyboardType: TextInputType.visiblePassword,
-                  label: '密码',
-                  leadingIcon: const Padding(
-                    padding: EdgeInsets.only(left: 12, right: 10),
-                    child: EchoIcon(icon: Icons.lock_outline),
-                  ),
-                  singleLine: true,
-                ),
-                const SizedBox(height: EchoUiSpec.spaceLg),
                 _AgreementConsentRow(
                   consent: _consent,
+                  requireConsent: true,
+                  readOnce: _agreementRead,
+                  onAgreed: () => setState(() => _agreementRead = true),
                   onChanged: (value) => setState(() {
                     _consent = value;
                     _error = null;
