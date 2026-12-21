@@ -145,12 +145,6 @@ class _AgreementConsentRowState extends State<_AgreementConsentRow> {
                   ),
                 ],
               ),
-              const SizedBox(height: EchoUiSpec.spaceXs),
-              EchoText(
-                echoBindImmutableNotice,
-                color: colors.onSurfaceVariantSummary,
-                fontSize: EchoUiSpec.fontSizeFootnote,
-              ),
             ],
           ),
         ),
@@ -414,7 +408,8 @@ class _AccountLoginPageState extends State<AccountLoginPage>
                                   fontSize: EchoUiSpec.fontSizeTitle,
                                   fontWeight: EchoUiSpec.fontWeightTitle,
                                 ),
-                                const SizedBox(height: EchoUiSpec.spaceXs),
+                                const SizedBox(
+                                    height: EchoUiSpec.spaceXs),
                                 EchoButton(
                                   onPressed: _switching ? null : _toggleMode,
                                   compact: true,
@@ -810,6 +805,46 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
     }
   }
 
+  /// 注册前的单按钮确认框：仅一个确认按钮，返回 `true` 表示继续提交；
+  /// 未点按钮关闭则返回 `null`，调用方不得继续注册。
+  Future<bool?> _confirmBindingImmutable() {
+    final colors = MiuixTheme.of(context).colors;
+    return showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => Dialog(
+        backgroundColor: colors.background,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(EchoDialogSpec.cornerRadius),
+        ),
+        child: Padding(
+          padding: EchoDialogSpec.insideMargin,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const EchoText(
+                '确认绑定无误',
+                fontSize: EchoUiSpec.fontSizeTitle,
+                fontWeight: EchoUiSpec.fontWeightTitle,
+              ),
+              const SizedBox(height: EchoDialogSpec.titleMessageGap),
+              EchoText(
+                echoBindImmutableNotice,
+                color: colors.onSurfaceVariantSummary,
+              ),
+              const SizedBox(height: EchoDialogSpec.messageActionsGap),
+              EchoButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const EchoText('确认手机号/邮箱绑定无误'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _submit() async {
     final identifier = _identifier.text.trim();
     final code = _code.text.trim();
@@ -835,6 +870,12 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
     if (!_isChangePassword && !_consent) {
       setState(() => _error = '请先阅读并同意用户注册协议');
       return;
+    }
+    if (!_isChangePassword) {
+      // 注册提交前的单按钮确认：仅确认绑定信息无误后才继续原注册流程；
+      // 弹窗关闭（未点按钮）即取消，不提交。
+      final confirmed = await _confirmBindingImmutable();
+      if (confirmed != true || !mounted) return;
     }
     setState(() {
       _error = null;
@@ -1214,14 +1255,40 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
     final confirmed = await showEchoConfirmDialog(
       context,
       title: '撤销同意注册协议',
-      message: '请确认是否撤销同意注册协议，撤销后功能将无法使用',
+      message: '请确认是否撤销同意注册协议，撤销后功能将无法使用。撤销后将自动注销账号。',
       confirmText: '是',
       cancelText: '否',
     );
     if (confirmed != true || !mounted) return;
 
+    // 保留既有逻辑：先保存“未同意”状态（协议同意文件本身保留），再退出本机登录。
     await AgreementConsentStore.saveConsent(false);
     await AccountController.instance.logout();
+    if (!mounted) return;
+    // 退出登录后再走账号注销流程；服务端端点缺失时如实提示，不弹“注销成功”。
+    try {
+      final result = await AccountController.instance.deleteAccount();
+      if (!mounted) return;
+      if (result.serverDeleted) {
+        unawaited(NativeFallback.showMessage('账号已注销，本机账号数据已清除'));
+      } else {
+        unawaited(NativeFallback.showMessage(
+          '本机账号数据已清除；服务端账号删除需后端接口支持，当前未完成服务端注销',
+        ));
+      }
+    } on ApiException catch (error) {
+      if (mounted) {
+        unawaited(NativeFallback.showMessage(
+          '本机账号数据已清除；服务端账号删除需后端接口支持，当前未完成服务端注销：${error.message}',
+        ));
+      }
+    } catch (error) {
+      if (mounted) {
+        unawaited(NativeFallback.showMessage(
+          '本机账号数据已清除；服务端账号删除需后端接口支持，当前未完成服务端注销：$error',
+        ));
+      }
+    }
     if (!mounted) return;
     Navigator.of(context).pop();
   }
@@ -1456,8 +1523,8 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
             children: [
               const EchoCardHeader(
                 icon: Icons.gavel_outlined,
-                title: '账号安全',
-                subtitle: '撤销同意注册协议后，需再次同意才能继续使用账号功能。',
+                title: '注销账号',
+                subtitle: '注销后将退出登录；服务端注销接口待后端提供，本机演示数据会被清除。',
               ),
               const SizedBox(height: EchoUiSpec.spaceLg),
               SizedBox(
@@ -1472,7 +1539,7 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
                         size: EchoUiSpec.iconSizeButton,
                       ),
                       SizedBox(width: EchoUiSpec.spaceSm),
-                      EchoText('撤销同意注册协议'),
+                      EchoText('注销账号'),
                     ],
                   ),
                 ),

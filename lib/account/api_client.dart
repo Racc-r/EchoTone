@@ -170,4 +170,7 @@ class ApiClient {
     String? token,
   }) =>
       request('POST', path, body: body, token: token);
+
+  Future<Map<String, dynamic>> delete(String path, {String? token}) =>
+      request('DELETE', path, token: token);
 }

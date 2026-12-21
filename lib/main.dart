@@ -931,21 +931,89 @@ class ShareTab extends StatefulWidget {
   State<ShareTab> createState() => _ShareTabState();
 }
 
-class _ShareTabState extends State<ShareTab> {
+class _ShareTabState extends State<ShareTab>
+    with SingleTickerProviderStateMixin {
   final ShareSession _session = ShareSession();
   final PermissionGuard _permissions = PermissionGuard();
+
+  /// 开启分享后的序列动画：前半段备注淡出，后半段按钮自上而下舒展出现。
+  late final AnimationController _sharePanelController;
+  late final Animation<double> _hintFade;
+  late final Animation<double> _buttonFade;
+  late final Animation<double> _buttonGrow;
+
+  /// 记录上一次是否处于已开启状态，供监听回调识别开关沿。
+  bool _wasActive = false;
+  bool _sequencing = false;
 
   @override
   void initState() {
     super.initState();
     _session.confirmIncoming = _confirmIncoming;
     _session.attachMediaController(widget.mediaController);
+    _sharePanelController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 320),
+    );
+    // 备注：0 → 0.45 舒缓淡出；按钮：0.55 → 1.0 淡入 + 纵向舒展。
+    _hintFade = Tween<double>(begin: 1, end: 0).animate(
+      CurvedAnimation(
+        parent: _sharePanelController,
+        curve: const Interval(0, 0.45, curve: Curves.easeOutCubic),
+      ),
+    );
+    _buttonFade = Tween<double>(begin: 0, end: 1).animate(
+      CurvedAnimation(
+        parent: _sharePanelController,
+        curve: const Interval(0.55, 1, curve: Curves.easeOutCubic),
+      ),
+    );
+    _buttonGrow = Tween<double>(begin: 0, end: 1).animate(
+      CurvedAnimation(
+        parent: _sharePanelController,
+        curve: const Interval(0.55, 1, curve: EchoMotion.spatialCurve),
+      ),
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final ready = await _permissions.ensureDiscovery();
       if (ready && mounted) {
         await _session.startDiscovery();
       }
     });
+    _session.addListener(_onSessionChanged);
+  }
+
+  @override
+  void dispose() {
+    _session.removeListener(_onSessionChanged);
+    _sharePanelController.dispose();
+    _session.dispose();
+    super.dispose();
+  }
+
+  void _onSessionChanged() {
+    if (!mounted) return;
+    final active = _session.isActive;
+    if (active != _wasActive) {
+      _wasActive = active;
+      if (active) {
+        _playOpenSequence();
+      } else {
+        _sharePanelController.reverse(from: 1);
+      }
+    }
+  }
+
+  /// 开启沿：先播备注淡出段，结束后再播按钮舒展段；动画期间忽略重复触发。
+  Future<void> _playOpenSequence() async {
+    if (_sequencing) return;
+    _sequencing = true;
+    try {
+      await _sharePanelController.forward(from: 0);
+    } finally {
+      _sequencing = false;
+      if (mounted) setState(() {});
+    }
   }
 
   Future<bool> _confirmIncoming(LanEndpoint peer) async {
@@ -965,12 +1033,6 @@ class _ShareTabState extends State<ShareTab> {
         builder: (context) => _ShareWorkspacePage(session: _session),
       ),
     );
-  }
-
-  @override
-  void dispose() {
-    _session.dispose();
-    super.dispose();
   }
 
   Future<void> _startShare() async {
@@ -994,13 +1056,16 @@ class _ShareTabState extends State<ShareTab> {
       context,
       viewConstraints,
     );
-    return ListenableBuilder(
-      listenable: _session,
+    return AnimatedBuilder(
+      animation: _sharePanelController,
       builder: (context, _) {
-        return SingleChildScrollView(
-          padding: scrollPadding,
-          physics: const EchoFitContentScrollPhysics(),
-          child: Column(
+        return ListenableBuilder(
+          listenable: _session,
+          builder: (context, _) {
+            return SingleChildScrollView(
+              padding: scrollPadding,
+              physics: const EchoFitContentScrollPhysics(),
+              child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -1062,38 +1127,51 @@ class _ShareTabState extends State<ShareTab> {
               ),
               const SizedBox(height: EchoUiSpec.spaceMd),
               if (_session.isActive)
-                SizedBox(
-                  width: double.infinity,
-                  child: EchoButton(
-                    onPressed: _openWorkspace,
-                    colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        EchoIcon(
-                          icon: Icons.swap_horiz_outlined,
-                          size: EchoUiSpec.iconSizeButton,
+                FadeTransition(
+                  opacity: _buttonFade,
+                  child: Transform.scale(
+                    scaleY: _buttonGrow.value,
+                    scaleX: 1,
+                    alignment: Alignment.topCenter,
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: EchoButton(
+                        onPressed: _openWorkspace,
+                        colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            EchoIcon(
+                              icon: Icons.swap_horiz_outlined,
+                              size: EchoUiSpec.iconSizeButton,
+                            ),
+                            SizedBox(width: EchoUiSpec.spaceSm),
+                            EchoText('进入设备与消息'),
+                          ],
                         ),
-                        SizedBox(width: EchoUiSpec.spaceSm),
-                        EchoText('进入设备与消息'),
-                      ],
+                      ),
                     ),
                   ),
                 )
               else
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: EchoUiSpec.spaceXs,
-                      vertical: EchoUiSpec.spaceXs),
-                  child: EchoText(
-                    '开启本机分享后，可连接同一Wi-Fi下的设备并收发消息、分享文件，或远程连接好友设备收发消息。',
-                    color: colors.onSurfaceVariantSummary,
-                    fontSize: EchoUiSpec.fontSizeFootnote,
-                    textAlign: TextAlign.start,
+                FadeTransition(
+                  opacity: _hintFade,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: EchoUiSpec.spaceXs,
+                        vertical: EchoUiSpec.spaceXs),
+                    child: EchoText(
+                      '开启本机分享后，可连接同一Wi-Fi下的设备并收发消息、分享文件，或远程连接好友设备收发消息。',
+                      color: colors.onSurfaceVariantSummary,
+                      fontSize: EchoUiSpec.fontSizeFootnote,
+                      textAlign: TextAlign.start,
+                    ),
                   ),
                 ),
             ],
           ),
+        );
+          },
         );
       },
     );
@@ -2624,7 +2702,7 @@ class _ProfileTabState extends State<ProfileTab> {
                   heightFactor: 1,
                   child: Padding(
                     padding: const EdgeInsets.only(top: EchoUiSpec.spaceSm),
-                    child: EchoCardHeader(
+                    child: const EchoCardHeader(
                       icon: Icons.group_outlined,
                       title: '好友',
                       largeTitle: true,

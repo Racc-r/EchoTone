@@ -9,17 +9,17 @@ class RemoteSharePanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return EchoCard(
+    return const EchoCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const EchoCardHeader(
+          EchoCardHeader(
             icon: Icons.cloud_outlined,
             title: '好友远程连接',
             subtitle: '远程连接仅允许已添加的好友；中继转发与连接验证由后端服务处理。',
           ),
-          const SizedBox(height: EchoUiSpec.spaceLg),
-          const EchoEmptyState(
+          SizedBox(height: EchoUiSpec.spaceLg),
+          EchoEmptyState(
             icon: Icons.group_outlined,
             title: '暂无远程设备',
             subtitle: '添加好友并通过后端验证后，可在这里发起远程分享。',

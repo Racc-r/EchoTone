@@ -142,6 +142,24 @@ class AccountDevice {
       );
 }
 
+/// 注销结果：明确区分服务端账号是否已删除、本机会话资料是否已清除。
+class AccountDeletionResult {
+  const AccountDeletionResult({
+    required this.serverDeleted,
+    required this.localCleared,
+    this.note,
+  });
+
+  /// 服务端账号记录是否已被删除。后端尚未提供注销端点时恒为 `false`。
+  final bool serverDeleted;
+
+  /// 本机保存的会话令牌、用户资料与设备列表是否已清除。
+  final bool localCleared;
+
+  /// 面向调用方的补充说明（本地演示账号 / 端点缺失等）。
+  final String? note;
+}
+
 /// 账号状态：登录令牌、用户资料、同账号设备列表与心跳。
 class AccountController extends ChangeNotifier {
   AccountController._();
@@ -164,6 +182,9 @@ class AccountController extends ChangeNotifier {
   bool _disposed = false;
 
   bool get isLoggedIn => token != null && user != null;
+
+  /// 当前是否为仅保存在本机的演示账号会话。
+  bool get localSession => _localSession;
 
   Future<DeviceIdentity> identity() async {
     return _identity ??= await DeviceInfoController.instance.getIdentity();
@@ -222,6 +243,20 @@ class AccountController extends ChangeNotifier {
       }));
     } catch (error) {
       BugReportController.instance.log('保存账号状态失败：$error');
+    }
+  }
+
+  /// 删除本机账号状态文件（仅 token / user / localSession 三项；
+  /// 密码、登录方式等本就不持久化到磁盘，无需额外清理）。
+  /// 协议同意记录由 [AgreementConsentStore] 单独管理，不在此处删除。
+  Future<void> _deleteStateFile() async {
+    try {
+      final file = await _statePath();
+      if (await file.exists()) {
+        await file.delete();
+      }
+    } catch (error) {
+      BugReportController.instance.log('清除本机账号状态文件失败：$error');
     }
   }
 
@@ -386,14 +421,7 @@ class AccountController extends ChangeNotifier {
   Future<void> logout() async {
     final current = token;
     final wasLocal = _localSession;
-    token = null;
-    user = null;
-    devices = const [];
-    _localSession = false;
-    _heartbeatTimer?.cancel();
-    _heartbeatTimer = null;
-    _notify();
-    await _save();
+    await _clearLocalSession();
     if (current != null && !wasLocal) {
       try {
         await ApiClient.instance.post('/api/v1/auth/logout', token: current);
@@ -401,6 +429,63 @@ class AccountController extends ChangeNotifier {
         // 本地已经退出，网络失败不阻塞。
       }
     }
+  }
+
+  /// 清除本机保存的会话令牌、用户资料、设备列表并停止心跳；
+  /// 同时删除账号状态文件，不保留空 token / 密码 / 记住登录等残留字段。
+  Future<void> _clearLocalSession() async {
+    token = null;
+    user = null;
+    devices = const [];
+    _localSession = false;
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
+    _notify();
+    await _deleteStateFile();
+  }
+
+  /// 注销当前账号。
+  ///
+  /// 本地演示账号不写入服务端：仅清除本机会话资料，返回
+  /// [AccountDeletionResult.serverDeleted] 为 `false`、[AccountDeletionResult.localCleared]
+  /// 为 `true`。远程账号调用 `DELETE /api/v1/me/account`；后端当前未提供该端点
+  /// （404）或鉴权失败时抛出 [ApiException]，绝不返回“已注销”。本机会话的退出
+  /// 由调用方的 `logout()` 先行完成，本方法只负责服务端注销请求与结果判定。
+  Future<AccountDeletionResult> deleteAccount() async {
+    final current = token;
+    if (current == null) {
+      return const AccountDeletionResult(
+        serverDeleted: false,
+        localCleared: true,
+        note: '当前未登录，无本机会话资料',
+      );
+    }
+    if (_localSession) {
+      await _clearLocalSession();
+      return const AccountDeletionResult(
+        serverDeleted: false,
+        localCleared: true,
+        note: '本地演示账号仅保存在本机，会话资料已清除',
+      );
+    }
+    try {
+      await ApiClient.instance.request(
+        'DELETE',
+        '/api/v1/me/account',
+        token: current,
+      );
+    } on ApiException catch (error) {
+      // 后端尚未提供注销端点时明确抛出 404 语义；其他错误原样上抛，不伪装成功。
+      if (error.statusCode == 404) {
+        throw ApiException(404, '服务端注销接口未提供（404），账号尚未在服务端删除');
+      }
+      rethrow;
+    }
+    await _clearLocalSession();
+    return const AccountDeletionResult(
+      serverDeleted: true,
+      localCleared: true,
+    );
   }
 
   Future<void> refreshDevices() async {

@@ -5,10 +5,10 @@ import 'package:flutter_miuix/miuix.dart';
 import '../core/platform_compatibility.dart';
 import '../network/share_message.dart';
 
-/// 绑定 / 换绑不可更改提示文案；确认弹窗正文与注册协议勾选行追加文本共用本句，
+/// 绑定 / 换绑不可更改提示文案；确认弹窗正文与注册确认框共用本句，
 /// 避免两处文案漂移。
 const String echoBindImmutableNotice =
-    '手机号/邮箱绑定后暂不支持换绑，请注意绑定手机号/邮箱是否正确';
+    '手机号/邮箱绑定后暂不支持换绑，请注意绑定手机号/邮箱是否正确。';
 
 /// EchoTone 共享设计系统：设计 token、动效/触感入口与统一外观组件。
 ///
