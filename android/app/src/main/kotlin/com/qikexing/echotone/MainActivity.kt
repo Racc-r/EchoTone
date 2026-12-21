@@ -251,7 +251,7 @@ class MainActivity : FlutterActivity() {
                         // 避免系统因仍以 mediaProjection 类型运行而回收进程。
                         runCatching {
                             val keepAliveIntent =
-                                Intent(this, RemoteControlService::class.java).apply {
+                                Intent(this@MainActivity, RemoteControlService::class.java).apply {
                                     action = RemoteControlService.ACTION_START
                                 }
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
