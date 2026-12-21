@@ -1021,35 +1021,48 @@ class ShareTab extends StatefulWidget {
   State<ShareTab> createState() => _ShareTabState();
 }
 
-class _ShareTabState extends State<ShareTab>
-    with SingleTickerProviderStateMixin {
+class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
   final ShareSession _session = ShareSession();
   final PermissionGuard _permissions = PermissionGuard();
 
-  /// 开启分享后的序列动画：备注先舒缓淡出，随后顶部中央圆点横向、纵向展开成按钮。
+  /// 开启分享后的序列动画：备注快速淡出，随后顶部中央圆点横向、纵向展开成按钮。
   late final AnimationController _sharePanelController;
+
+  /// 提示文字与按钮共用同一条 820ms 时间线：开启时先收起，关闭时在按钮缩到 0 后立即渐显。
   late final Animation<double> _hintFade;
+  late final Animation<double> _hintSize;
   late final Animation<double> _buttonFade;
   late final Animation<double> _buttonExpand;
 
   /// 记录上一次是否处于已开启状态，供监听回调识别开关沿。
-  bool _wasActive = false;
-  bool _sequencing = false;
+  late bool _wasActive = _session.isActive;
+  late bool _entryButtonVisible = _session.isActive;
+  bool _opening = true;
+  bool _entryAnimating = false;
+  bool _shareActionBusy = false;
 
   @override
   void initState() {
     super.initState();
     _session.confirmIncoming = _confirmIncoming;
     _session.attachMediaController(widget.mediaController);
+    _opening = _session.isActive;
     _sharePanelController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 720),
+      duration: const Duration(milliseconds: 820),
+      value: _session.isActive ? 1 : 0,
     );
-    // 备注先舒缓淡出；顶部中央小圆点短暂停留后再展开，文字随卡片裁切同步露出。
+    // 开启时备注在前段快速淡出；关闭反向播放到同一区间时立即渐显，按钮收缩与文字出现之间不留停顿。
     _hintFade = Tween<double>(begin: 1, end: 0).animate(
       CurvedAnimation(
         parent: _sharePanelController,
-        curve: const Interval(0, 0.30, curve: Curves.easeOutCubic),
+        curve: const Interval(0.0, 0.30, curve: Curves.easeOutCubic),
+      ),
+    );
+    _hintSize = Tween<double>(begin: 1, end: 0).animate(
+      CurvedAnimation(
+        parent: _sharePanelController,
+        curve: const Interval(0.0, 0.30, curve: Curves.easeOutCubic),
       ),
     );
     _buttonFade = Tween<double>(begin: 0, end: 1).animate(
@@ -1064,6 +1077,20 @@ class _ShareTabState extends State<ShareTab>
         curve: const Interval(0.30, 0.90, curve: Curves.easeOutCubic),
       ),
     );
+    _sharePanelController.addStatusListener((status) {
+      if (!mounted) return;
+      if (status == AnimationStatus.completed && _opening) {
+        setState(() {
+          _entryButtonVisible = true;
+          _entryAnimating = false;
+        });
+      } else if (status == AnimationStatus.dismissed && !_opening) {
+        setState(() {
+          _entryButtonVisible = false;
+          _entryAnimating = false;
+        });
+      }
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final ready = await _permissions.ensureDiscovery();
       if (ready && mounted) {
@@ -1084,25 +1111,33 @@ class _ShareTabState extends State<ShareTab>
   void _onSessionChanged() {
     if (!mounted) return;
     final active = _session.isActive;
-    if (active != _wasActive) {
-      _wasActive = active;
-      if (active) {
-        _playOpenSequence();
-      } else {
-        _sharePanelController.reverse(from: 1);
-      }
+    if (active == _wasActive) return;
+    _wasActive = active;
+    _startEntryMotion(active);
+  }
+
+  void _startEntryMotion(bool active) {
+    if (!mounted) return;
+    setState(() {
+      _opening = active;
+      _entryAnimating = true;
+      _entryButtonVisible = true;
+    });
+    // 提示与按钮共用时间线，反向播放时按钮先缩小到 0，随后文字无间隔渐显。
+    if (active) {
+      _sharePanelController.forward(from: _sharePanelController.value);
+    } else {
+      _sharePanelController.reverse(from: _sharePanelController.value);
     }
   }
 
-  /// 开启沿：先播备注淡出段，结束后再播按钮舒展段；动画期间忽略重复触发。
-  Future<void> _playOpenSequence() async {
-    if (_sequencing) return;
-    _sequencing = true;
+  Future<void> _stopShare() async {
+    if (_shareActionBusy || _entryAnimating) return;
+    setState(() => _shareActionBusy = true);
     try {
-      await _sharePanelController.forward(from: 0);
+      await _session.stopHost();
     } finally {
-      _sequencing = false;
-      if (mounted) setState(() {});
+      if (mounted) setState(() => _shareActionBusy = false);
     }
   }
 
@@ -1126,6 +1161,7 @@ class _ShareTabState extends State<ShareTab>
   }
 
   Future<void> _startShare() async {
+    if (_shareActionBusy || _entryAnimating) return;
     if (!AccountController.instance.isLoggedIn) {
       if (mounted) _openAccountGate(context);
       return;
@@ -1134,7 +1170,13 @@ class _ShareTabState extends State<ShareTab>
     if (!discoveryReady || !mounted) return;
     final notificationReady = await _permissions.ensureNotifications();
     if (!notificationReady || !mounted) return;
-    await _session.startHost(nickname: localAccountNickname());
+    if (!mounted) return;
+    setState(() => _shareActionBusy = true);
+    try {
+      await _session.startHost(nickname: localAccountNickname());
+    } finally {
+      if (mounted) setState(() => _shareActionBusy = false);
+    }
   }
 
   @override
@@ -1178,7 +1220,9 @@ class _ShareTabState extends State<ShareTab>
                           SizedBox(
                             width: double.infinity,
                             child: EchoButton(
-                              onPressed: _session.stopHost,
+                              onPressed: (_entryAnimating || _shareActionBusy)
+                                  ? null
+                                  : _stopShare,
                               child: const Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
@@ -1196,7 +1240,9 @@ class _ShareTabState extends State<ShareTab>
                           SizedBox(
                             width: double.infinity,
                             child: EchoButton(
-                              onPressed: _startShare,
+                              onPressed: (_entryAnimating || _shareActionBusy)
+                                  ? null
+                                  : _startShare,
                               colors: MiuixButtonDefaults.buttonColorsPrimary(
                                   context),
                               child: const Row(
@@ -1216,7 +1262,7 @@ class _ShareTabState extends State<ShareTab>
                     ),
                   ),
                   const SizedBox(height: EchoUiSpec.spaceMd),
-                  if (_session.isActive)
+                  if (_entryButtonVisible)
                     FadeTransition(
                       opacity: _buttonFade,
                       child: LayoutBuilder(
@@ -1235,14 +1281,19 @@ class _ShareTabState extends State<ShareTab>
                               final t = Curves.easeOutCubic.transform(
                                 _buttonExpand.value,
                               );
-                              final width = dotSize + (maxWidth - dotSize) * t;
+                              final isClosing = _sharePanelController.status ==
+                                  AnimationStatus.reverse;
+                              // 关闭时收缩到 0 而不是保留起始圆点，避免结束前多出一个圆点。
+                              final minSize = isClosing ? 0.0 : dotSize;
+                              final width = minSize + (maxWidth - minSize) * t;
                               final height =
-                                  dotSize + (finalHeight - dotSize) * t;
-                              // 文字在展开前段同步淡入，并由卡片形状裁切；
-                              // 不再等展开结束后单独延迟淡入。
-                              final contentOpacity =
-                                  (t / 0.50).clamp(0.0, 1.0).toDouble();
-                              final leadingOpacity = 1 - contentOpacity;
+                                  minSize + (finalHeight - minSize) * t;
+                              // 开启时文字在展开前段同步淡入；关闭时随收缩快速淡出。
+                              final contentOpacity = isClosing
+                                  ? (t / 0.35).clamp(0.0, 1.0).toDouble()
+                                  : (t / 0.50).clamp(0.0, 1.0).toDouble();
+                              final leadingOpacity =
+                                  isClosing ? 0.0 : 1 - contentOpacity;
                               return Align(
                                 alignment: Alignment.topCenter,
                                 child: Material(
@@ -1313,22 +1364,28 @@ class _ShareTabState extends State<ShareTab>
                           );
                         },
                       ),
-                    )
-                  else
-                    FadeTransition(
+                    ),
+                  SizeTransition(
+                    sizeFactor: _hintSize,
+                    alignment: Alignment.topCenter,
+                    child: FadeTransition(
                       opacity: _hintFade,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: EchoUiSpec.spaceXs,
-                            vertical: EchoUiSpec.spaceXs),
-                        child: EchoText(
-                          '开启本机分享后，可连接同一Wi-Fi下的设备并收发消息、分享文件，或远程连接好友设备收发消息。',
-                          color: colors.onSurfaceVariantSummary,
-                          fontSize: EchoUiSpec.fontSizeFootnote,
-                          textAlign: TextAlign.start,
+                      child: IgnorePointer(
+                        ignoring: _hintSize.value < 0.01,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: EchoUiSpec.spaceXs,
+                              vertical: EchoUiSpec.spaceXs),
+                          child: EchoText(
+                            '开启本机分享后，可连接同一Wi-Fi下的设备并收发消息、分享文件，或远程连接好友设备收发消息。',
+                            color: colors.onSurfaceVariantSummary,
+                            fontSize: EchoUiSpec.fontSizeFootnote,
+                            textAlign: TextAlign.start,
+                          ),
                         ),
                       ),
                     ),
+                  ),
                 ],
               ),
             );
