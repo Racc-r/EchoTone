@@ -1325,7 +1325,7 @@ class _PeerCard extends StatelessWidget {
                   EchoText(
                     subtitle,
                     color: colors.onSurfaceVariantSummary,
-                    fontSize: EchoUiSpec.fontSizeCaption,
+                    fontSize: EchoUiSpec.fontSizeFootnote,
                   ),
                 ],
               ],
@@ -2559,7 +2559,7 @@ class _ProfileTabState extends State<ProfileTab> {
                                 EchoText(
                                   profile.userId,
                                   color: colors.onSurfaceVariantSummary,
-                                  fontSize: EchoUiSpec.fontSizeCaption,
+                                  fontSize: EchoUiSpec.fontSizeFootnote,
                                 ),
                               ],
                             ),

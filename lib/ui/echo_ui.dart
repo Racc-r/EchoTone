@@ -411,13 +411,8 @@ class EchoCardHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = MiuixTheme.of(context).colors;
-    // 图标盒固定高度；带副标题时整行在盒高内底部对齐，保证副标题最后一行
-    // 的文字底部与图标盒底部齐平（多行副标题以最后一行为准）；
-    // 无副标题卡片保持顶部对齐，不改变既有视觉。
-    final hasSubtitle = subtitle != null && subtitle!.isNotEmpty;
     return Row(
-      crossAxisAlignment:
-          hasSubtitle ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Container(
           width: EchoUiSpec.leadingBoxSize,
@@ -445,12 +440,12 @@ class EchoCardHeader extends StatelessWidget {
                     : EchoUiSpec.fontSizeBody,
                 fontWeight: EchoUiSpec.fontWeightTitle,
               ),
-              if (hasSubtitle) ...[
+              if (subtitle != null && subtitle!.isNotEmpty) ...[
                 const SizedBox(height: EchoUiSpec.spaceXs),
                 EchoText(
                   subtitle!,
                   color: colors.onSurfaceVariantSummary,
-                  fontSize: EchoUiSpec.fontSizeCaption,
+                  fontSize: EchoUiSpec.fontSizeFootnote,
                 ),
               ],
             ],

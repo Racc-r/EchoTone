@@ -6,7 +6,7 @@
 
 | 类型 | 文件 | versionCode | versionName | 大小（字节） | SHA-256 |
 | --- | --- | --- | --- | --- | --- |
-| Debug | `apks/EchoTone-BETA-0.1.0.0-59.0.1-debug.apk` | 59 | `BETA-0.1.0.0-59.0.1` | 189,732,123 | `c4958df622286ccf23945b39c042c8b738f188fdebcc7504082347ecc91784c2` |
+| Debug | `apks/EchoTone-BETA-0.1.0.0-59.0.1-debug.apk` | 59 | `BETA-0.1.0.0-59.0.1` | 189,732,123 | `efccfffadc790d97cf810f527fafe9da42bfd98e360cdeb806aa30d747140eca` |
 | Debug | `apks/EchoTone-BETA-0.1.0.0-58.0.1-debug.apk` | 58 | `BETA-0.1.0.0-58.0.1` | 189,725,991 | `ea70c42263e4fe01c41223ab4b5711aca364a1b36f749e99f5710286ffc6c98e` |
 | Debug | `apks/EchoTone-BETA-0.1.0.0-57.0.1-debug.apk` | 57 | `BETA-0.1.0.0-57.0.1` | 216,289,386 | `8ae9075149dddbe0525273132e8f0290f1d88c596f0c5d4fbfad22870b6afbb2` |
 | Debug | `apks/EchoTone-BETA-0.1.0.0-56.0.1-debug.apk` | 56 | `BETA-0.1.0.0-56.0.1` | 189,720,031 | `6519e2545ea851e181d63138a0ce92aa36a56d426945de7cdabdb070414c71a0` |
