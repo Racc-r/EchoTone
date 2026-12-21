@@ -82,61 +82,63 @@ class NativeFallbackDialog extends StatelessWidget {
         vertical: EchoUiSpec.spaceXl,
       ),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(EchoUiSpec.cardCornerRadius),
+        borderRadius: BorderRadius.circular(EchoDialogSpec.cornerRadius),
       ),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: 420,
-          maxHeight: size.height * 0.72,
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(EchoUiSpec.spaceLg),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  const EchoIcon(
-                    icon: Icons.warning_amber_outlined,
-                    size: EchoUiSpec.iconSizeCard,
-                    selected: true,
-                  ),
-                  const SizedBox(width: EchoUiSpec.spaceMd),
-                  Expanded(
+      child: EchoDialogTransition(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: EchoDialogSpec.maxWidth,
+            maxHeight: size.height * EchoDialogSpec.maxHeightRatio,
+          ),
+          child: Padding(
+            padding: EchoDialogSpec.insideMargin,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const EchoIcon(
+                      icon: Icons.warning_amber_outlined,
+                      size: EchoUiSpec.iconSizeCard,
+                      selected: true,
+                    ),
+                    const SizedBox(width: EchoUiSpec.spaceMd),
+                    Expanded(
+                      child: EchoText(
+                        title,
+                        fontSize: EchoUiSpec.fontSizeTitle,
+                        fontWeight: EchoUiSpec.fontWeightTitle,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: EchoDialogSpec.titleMessageGap),
+                Flexible(
+                  child: SingleChildScrollView(
                     child: EchoText(
-                      title,
-                      fontSize: EchoUiSpec.fontSizeTitle,
-                      fontWeight: EchoUiSpec.fontWeightTitle,
+                      message,
+                      color: colors.onSurfaceVariantSummary,
                     ),
                   ),
-                ],
-              ),
-              const SizedBox(height: EchoUiSpec.spaceMd),
-              Flexible(
-                child: SingleChildScrollView(
-                  child: EchoText(
-                    message,
-                    color: colors.onSurfaceVariantSummary,
+                ),
+                const SizedBox(height: EchoDialogSpec.messageActionsGap),
+                SizedBox(
+                  width: double.infinity,
+                  child: EchoButton(
+                    hapticFeedback: false,
+                    onPressed: () => Navigator.of(context).pop(),
+                    colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        EchoText('我知道了'),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: EchoUiSpec.spaceLg),
-              SizedBox(
-                width: double.infinity,
-                child: EchoButton(
-                  hapticFeedback: false,
-                  onPressed: () => Navigator.of(context).pop(),
-                  colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      EchoText('我知道了'),
-                    ],
-                  ),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

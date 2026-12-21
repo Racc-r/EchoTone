@@ -129,16 +129,27 @@ class _AgreementConsentRowState extends State<_AgreementConsentRow> {
         ),
         const SizedBox(width: EchoUiSpec.spaceSm),
         Expanded(
-          child: Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const EchoText('我已阅读并同意'),
-              GestureDetector(
-                onTap: _openAgreement,
-                child: EchoText(
-                  '《EchoTone用户注册协议》',
-                  color: colors.primary,
-                ),
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  const EchoText('我已阅读并同意'),
+                  GestureDetector(
+                    onTap: _openAgreement,
+                    child: EchoText(
+                      '《EchoTone用户注册协议》',
+                      color: colors.primary,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: EchoUiSpec.spaceXs),
+              EchoText(
+                echoBindImmutableNotice,
+                color: colors.onSurfaceVariantSummary,
+                fontSize: EchoUiSpec.fontSizeFootnote,
               ),
             ],
           ),
@@ -1238,7 +1249,16 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
     Navigator.of(context).pop();
   }
 
-  void _openBindGuide(String label) {
+  Future<void> _openBindGuide(String label) async {
+    // 真正执行绑定动作前先做不可换绑确认；保留取消路径，取消后不进入绑定流程。
+    final confirmed = await showEchoConfirmDialog(
+      context,
+      title: '注意',
+      message: echoBindImmutableNotice,
+      confirmText: '确定',
+      cancelText: '取消',
+    );
+    if (confirmed != true || !mounted) return;
     unawaited(NativeFallback.showMessage('$label绑定功能将在后续版本开放'));
   }
 

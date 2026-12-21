@@ -2,7 +2,7 @@
 
 ## 版本
 - Release：versionName `ALPHA-0.0.2.3-261203.0.1`，versionCode `23`
-- Debug：versionName `BETA-0.1.0.0-58.0.1`，versionCode `58`
+- Debug：versionName `BETA-0.1.0.0-59.0.1`，versionCode `59`
 - UI：按 `flutter_miuix` / Miuix Skill 的 HyperOS 风格组件组织；本地 Skill 指南位于 `.claude/skills/flutter-miuix/`。
 
 ## 技术栈
@@ -31,7 +31,7 @@
 - Flutter 3.50.1 stable、Dart 3.14.0、Rust 1.100.1 已在本环境安装验证；Rust Android cdylib 已随 APK 打包到 arm64-v8a 与 armeabi-v7a。
 - 0.0.1.7 起使用 release 构建；APK 使用独立 `android/app/release.jks` 签名。
 - Release 构建配置：applicationId `com.qikexing.echotone`；versionCode `23`；versionName `ALPHA-0.0.2.3-261203.0.1`；minSdk 24；targetSdk 37；ABI `arm64-v8a`、`armeabi-v7a`。
-- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `58`；versionName `BETA-0.1.0.0-58.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
+- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `59`；versionName `BETA-0.1.0.0-59.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
 - 前端源码留在 `main`，后端源码分别留在三个后端分支；各分支保持独立，不执行分支合并；后端能力仍未在界面正式接线。
 
 ## 小米澎湃OS 适配（对照开放平台官方标准实现）
@@ -70,6 +70,7 @@
 - 运行时权限由 `lib/core/permission_guard.dart` 按具体业务动作申请；厂商 ROM 的特殊行为待真机核对。
 
 ## 本版已完成
+- BETA 59.0.1（versionCode 59）：绑定手机号/邮箱前增加不可换绑确认弹窗，注册协议勾选内容后追加同一提示；选择类弹窗与公告弹窗的卡片比例、间距与弹出动画统一并优化；分享说明补充“分享文件/远程连接好友设备收发消息”；卡片副标题末行与左侧图标底部对齐规范统一。
 - BETA 58.0.1（versionCode 58）：账号信息页原“协议同意”卡片标题调整为“账号安全”；用户名输入框改为只读，手机号、邮箱统一使用输入框样式，未绑定时在输入框内显示“去绑定”按钮卡片。
 - BETA 57.0.1（versionCode 57）：放大启动器图标主体并清理外圈留白；修复旧本地测试会话启动时未同步最新手机号、邮箱的问题，资料页即时读取本地账号资料；撤销同意注册协议前增加与退出登录一致的二次确认。
 - BETA 56.0.1（versionCode 56）：接入新应用启动器图标；局域网分享条目与连接确认弹窗展示为“账号昵称-机型（IP 地址）”；测试账号继续仅在前端本地校验和保存，不写入后端数据库，也不接入服务器账号管理流程。

@@ -5,6 +5,11 @@ import 'package:flutter_miuix/miuix.dart';
 import '../core/platform_compatibility.dart';
 import '../network/share_message.dart';
 
+/// 绑定 / 换绑不可更改提示文案；确认弹窗正文与注册协议勾选行追加文本共用本句，
+/// 避免两处文案漂移。
+const String echoBindImmutableNotice =
+    '手机号/邮箱绑定后暂不支持换绑，请注意绑定手机号/邮箱是否正确';
+
 /// EchoTone 共享设计系统：设计 token、动效/触感入口与统一外观组件。
 ///
 /// 颜色一律取自 [MiuixTheme.of(context).colors] 的语义角色，不写死 RGB；
@@ -121,11 +126,23 @@ class EchoMotion {
   static const Duration standard = Duration(milliseconds: 180);
   static const Duration spatialDuration = Duration(milliseconds: 240);
 
+  /// 弹窗进入时长：与 Miuix `dialogEnter` 弹簧节奏对齐的固定时长。
+  static const Duration dialogEnterDuration = Duration(milliseconds: 240);
+
+  /// 弹窗退出时长：略短于进入，退出不拖尾。
+  static const Duration dialogExitDuration = Duration(milliseconds: 180);
+
   /// 透明度、颜色、遮罩等效果类动画。
   static const Curve effects = Curves.easeOutCubic;
 
   /// 尺寸、位置、缩放等空间类动画。
   static const Curve spatialCurve = Curves.easeInOutCubic;
+
+  /// 弹窗进场缓出曲线（Miuix `standardDecelerate` 同源的柔和回弹节奏）。
+  static const Curve dialogEnterCurve = Curves.easeOutCubic;
+
+  /// 弹窗退场缓入曲线。
+  static const Curve dialogExitCurve = Curves.easeInCubic;
 }
 
 /// Compose `HapticFeedbackType` 在 Flutter 中的对应触感入口。
@@ -394,8 +411,13 @@ class EchoCardHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = MiuixTheme.of(context).colors;
+    // 图标盒固定高度；带副标题时整行在盒高内底部对齐，保证副标题最后一行
+    // 的文字底部与图标盒底部齐平（多行副标题以最后一行为准）；
+    // 无副标题卡片保持顶部对齐，不改变既有视觉。
+    final hasSubtitle = subtitle != null && subtitle!.isNotEmpty;
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment:
+          hasSubtitle ? CrossAxisAlignment.end : CrossAxisAlignment.start,
       children: [
         Container(
           width: EchoUiSpec.leadingBoxSize,
@@ -423,7 +445,7 @@ class EchoCardHeader extends StatelessWidget {
                     : EchoUiSpec.fontSizeBody,
                 fontWeight: EchoUiSpec.fontWeightTitle,
               ),
-              if (subtitle != null && subtitle!.isNotEmpty) ...[
+              if (hasSubtitle) ...[
                 const SizedBox(height: EchoUiSpec.spaceXs),
                 EchoText(
                   subtitle!,
@@ -742,6 +764,101 @@ Future<void> showEchoAlertDialog(
   );
 }
 
+/// 弹窗共享视觉规范：圆角、内边距、间距、最大尺寸与按钮排布统一取自本类，
+/// 选择类确认弹窗、单按钮提示弹窗与更新公告弹窗共用同一套比例。
+///
+/// 数值对齐 `MiuixDialogDefaults`（maxWidth 420、cornerRadius 32、insideMargin 24）
+/// 与项目卡片 token；长文本通过 [Flexible] + [SingleChildScrollView] 获得最大高度限制。
+class EchoDialogSpec {
+  EchoDialogSpec._();
+
+  /// 卡片最大宽度（Miuix `MiuixDialogDefaults.maxWidth = 420`）。
+  static const double maxWidth = 420;
+
+  /// 卡片圆角（Miuix `MiuixDialogDefaults.cornerRadius = 32`）。
+  static const double cornerRadius = 32;
+
+  /// 卡片内边距（Miuix `MiuixDialogDefaults.insideMargin = Size(24, 24)`）。
+  static const EdgeInsets insideMargin = EdgeInsets.all(24);
+
+  /// 内容较短时允许的最大高度占视口比例，超出后正文滚动。
+  static const double maxHeightRatio = 0.72;
+
+  /// 标题与正文之间的间距。
+  static const double titleMessageGap = 12;
+
+  /// 正文与按钮行之间的间距。
+  static const double messageActionsGap = 20;
+
+  /// 按钮之间的横向间距。
+  static const double actionGap = 8;
+
+  /// 双按钮行在卡片内的对齐方式（右对齐，与 Miuix 确认弹窗一致）。
+  static const MainAxisAlignment actionsAlignment = MainAxisAlignment.end;
+}
+
+/// 弹窗过渡动画：透明度 + 轻微缩放 + 纵向位移协调进场/退场；
+/// 曲线与时长统一走 [EchoMotion]，不破坏既有防重复点击的按钮禁用态。
+class EchoDialogTransition extends StatefulWidget {
+  const EchoDialogTransition({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<EchoDialogTransition> createState() => _EchoDialogTransitionState();
+}
+
+class _EchoDialogTransitionState extends State<EchoDialogTransition>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final CurvedAnimation _progress;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: EchoMotion.dialogEnterDuration,
+      reverseDuration: EchoMotion.dialogExitDuration,
+    );
+    _progress = CurvedAnimation(
+      parent: _controller,
+      curve: EchoMotion.dialogEnterCurve,
+      reverseCurve: EchoMotion.dialogExitCurve,
+    );
+    _controller.forward();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final progress = _progress;
+    return AnimatedBuilder(
+      animation: progress,
+      builder: (context, child) {
+        final t = progress.value;
+        // 进场：0.96 → 1.0 轻微回弹缩放；退场：1.0 → 0.96 收拢。
+        final scale = 0.96 + 0.04 * t;
+        // 位移：进场自下方 12dp 抬入；退场向下方收拢。
+        final offset = 12 * (1 - t);
+        return Opacity(
+          opacity: t.clamp(0.0, 1.0),
+          child: Transform.translate(
+            offset: Offset(0, offset),
+            child: Transform.scale(scale: scale, child: child),
+          ),
+        );
+      },
+      child: widget.child,
+    );
+  }
+}
+
 class EchoConfirmDialog extends StatelessWidget {
   const EchoConfirmDialog({
     super.key,
@@ -759,6 +876,7 @@ class EchoConfirmDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = MiuixTheme.of(context).colors;
+    final size = MediaQuery.sizeOf(context);
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(
         horizontal: EchoUiSpec.spaceXl,
@@ -766,43 +884,52 @@ class EchoConfirmDialog extends StatelessWidget {
       ),
       backgroundColor: colors.background,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(32),
+        borderRadius: BorderRadius.circular(EchoDialogSpec.cornerRadius),
       ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: Padding(
-          padding: const EdgeInsets.all(EchoUiSpec.spaceLg),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              EchoText(
-                title,
-                fontSize: EchoUiSpec.fontSizeTitle,
-                fontWeight: EchoUiSpec.fontWeightTitle,
-              ),
-              const SizedBox(height: EchoUiSpec.spaceMd),
-              EchoText(
-                message,
-                color: colors.onSurfaceVariantSummary,
-              ),
-              const SizedBox(height: EchoUiSpec.spaceLg),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  EchoButton(
-                    onPressed: () => Navigator.of(context).pop(false),
-                    child: EchoText(cancelText),
+      child: EchoDialogTransition(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: EchoDialogSpec.maxWidth,
+            maxHeight: size.height * EchoDialogSpec.maxHeightRatio,
+          ),
+          child: Padding(
+            padding: EchoDialogSpec.insideMargin,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                EchoText(
+                  title,
+                  fontSize: EchoUiSpec.fontSizeTitle,
+                  fontWeight: EchoUiSpec.fontWeightTitle,
+                ),
+                const SizedBox(height: EchoDialogSpec.titleMessageGap),
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: EchoText(
+                      message,
+                      color: colors.onSurfaceVariantSummary,
+                    ),
                   ),
-                  const SizedBox(width: EchoUiSpec.spaceSm),
-                  EchoButton(
-                    onPressed: () => Navigator.of(context).pop(true),
-                    colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                    child: EchoText(confirmText),
-                  ),
-                ],
-              ),
-            ],
+                ),
+                const SizedBox(height: EchoDialogSpec.messageActionsGap),
+                Row(
+                  mainAxisAlignment: EchoDialogSpec.actionsAlignment,
+                  children: [
+                    EchoButton(
+                      onPressed: () => Navigator.of(context).pop(false),
+                      child: EchoText(cancelText),
+                    ),
+                    const SizedBox(width: EchoDialogSpec.actionGap),
+                    EchoButton(
+                      onPressed: () => Navigator.of(context).pop(true),
+                      colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                      child: EchoText(confirmText),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -825,6 +952,7 @@ class EchoAlertDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = MiuixTheme.of(context).colors;
+    final size = MediaQuery.sizeOf(context);
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(
         horizontal: EchoUiSpec.spaceXl,
@@ -832,40 +960,45 @@ class EchoAlertDialog extends StatelessWidget {
       ),
       backgroundColor: colors.background,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(32),
+        borderRadius: BorderRadius.circular(EchoDialogSpec.cornerRadius),
       ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: Padding(
-          padding: const EdgeInsets.all(EchoUiSpec.spaceLg),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              EchoText(
-                title,
-                fontSize: EchoUiSpec.fontSizeTitle,
-                fontWeight: EchoUiSpec.fontWeightTitle,
-              ),
-              const SizedBox(height: EchoUiSpec.spaceMd),
-              Flexible(
-                child: SingleChildScrollView(
-                  child: EchoText(
-                    message,
-                    color: colors.onSurfaceVariantSummary,
+      child: EchoDialogTransition(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: EchoDialogSpec.maxWidth,
+            maxHeight: size.height * EchoDialogSpec.maxHeightRatio,
+          ),
+          child: Padding(
+            padding: EchoDialogSpec.insideMargin,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                EchoText(
+                  title,
+                  fontSize: EchoUiSpec.fontSizeTitle,
+                  fontWeight: EchoUiSpec.fontWeightTitle,
+                ),
+                const SizedBox(height: EchoDialogSpec.titleMessageGap),
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: EchoText(
+                      message,
+                      color: colors.onSurfaceVariantSummary,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: EchoUiSpec.spaceLg),
-              Align(
-                alignment: Alignment.centerRight,
-                child: EchoButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                  child: EchoText(actionText),
+                const SizedBox(height: EchoDialogSpec.messageActionsGap),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: EchoButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                    child: EchoText(actionText),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

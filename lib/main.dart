@@ -1086,7 +1086,7 @@ class _ShareTabState extends State<ShareTab> {
                       horizontal: EchoUiSpec.spaceXs,
                       vertical: EchoUiSpec.spaceXs),
                   child: EchoText(
-                    '开启本机分享后，可连接同一 Wi-Fi 下的设备并收发消息。',
+                    '开启本机分享后，可连接同一Wi-Fi下的设备并收发消息、分享文件，或远程连接好友设备收发消息。',
                     color: colors.onSurfaceVariantSummary,
                     fontSize: EchoUiSpec.fontSizeFootnote,
                     textAlign: TextAlign.start,
@@ -2290,14 +2290,15 @@ class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
           vertical: EchoUiSpec.spaceXl,
         ),
         shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(EchoUiSpec.cardCornerRadius)),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: 420,
-            maxHeight: size.height * 0.72,
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(EchoUiSpec.spaceLg),
+          borderRadius: BorderRadius.circular(EchoDialogSpec.cornerRadius)),
+        child: EchoDialogTransition(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: EchoDialogSpec.maxWidth,
+              maxHeight: size.height * EchoDialogSpec.maxHeightRatio,
+            ),
+            child: Padding(
+              padding: EchoDialogSpec.insideMargin,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2319,7 +2320,7 @@ class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
                     ),
                   ],
                 ),
-                const SizedBox(height: EchoUiSpec.spaceMd),
+                const SizedBox(height: EchoDialogSpec.titleMessageGap),
                 Flexible(
                   child: Scrollbar(
                     controller: _scrollController,
@@ -2333,7 +2334,7 @@ class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
                     ),
                   ),
                 ),
-                const SizedBox(height: EchoUiSpec.spaceLg),
+                const SizedBox(height: EchoDialogSpec.messageActionsGap),
                 Builder(
                   builder: (context) {
                     final canSkip =
@@ -2365,6 +2366,7 @@ class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
               ],
             ),
           ),
+        ),
         ),
       ),
     );
