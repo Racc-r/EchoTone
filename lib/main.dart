@@ -2401,6 +2401,9 @@ class _ProfileTabState extends State<ProfileTab> {
   void initState() {
     super.initState();
     AccountController.instance.addListener(_onAccountChanged);
+    _profile = AccountController.instance.user == null
+        ? null
+        : EchoAccountProfile.fromUser(AccountController.instance.user!);
     unawaited(_checkForUpdate());
   }
 

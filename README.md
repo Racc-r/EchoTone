@@ -2,7 +2,7 @@
 
 ## 版本
 - Release：versionName `ALPHA-0.0.2.3-261203.0.1`，versionCode `23`
-- Debug：versionName `BETA-0.1.0.0-56.0.1`，versionCode `56`
+- Debug：versionName `BETA-0.1.0.0-57.0.1`，versionCode `57`
 - UI：按 `flutter_miuix` / Miuix Skill 的 HyperOS 风格组件组织；本地 Skill 指南位于 `.claude/skills/flutter-miuix/`。
 
 ## 技术栈
@@ -31,7 +31,7 @@
 - Flutter 3.50.1 stable、Dart 3.14.0、Rust 1.100.1 已在本环境安装验证；Rust Android cdylib 已随 APK 打包到 arm64-v8a 与 armeabi-v7a。
 - 0.0.1.7 起使用 release 构建；APK 使用独立 `android/app/release.jks` 签名。
 - Release 构建配置：applicationId `com.qikexing.echotone`；versionCode `23`；versionName `ALPHA-0.0.2.3-261203.0.1`；minSdk 24；targetSdk 37；ABI `arm64-v8a`、`armeabi-v7a`。
-- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `56`；versionName `BETA-0.1.0.0-56.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
+- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `57`；versionName `BETA-0.1.0.0-57.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
 - 前端源码留在 `main`，后端源码分别留在三个后端分支；各分支保持独立，不执行分支合并；后端能力仍未在界面正式接线。
 
 ## 小米澎湃OS 适配（对照开放平台官方标准实现）
@@ -70,6 +70,7 @@
 - 运行时权限由 `lib/core/permission_guard.dart` 按具体业务动作申请；厂商 ROM 的特殊行为待真机核对。
 
 ## 本版已完成
+- BETA 57.0.1（versionCode 57）：放大启动器图标主体并清理外圈留白；修复旧本地测试会话启动时未同步最新手机号、邮箱的问题，资料页即时读取本地账号资料；撤销同意注册协议前增加与退出登录一致的二次确认。
 - BETA 56.0.1（versionCode 56）：接入新应用启动器图标；局域网分享条目与连接确认弹窗展示为“账号昵称-机型（IP 地址）”；测试账号继续仅在前端本地校验和保存，不写入后端数据库，也不接入服务器账号管理流程。
 - BETA 55.0.1（versionCode 55）：登录切换图标改为 180° 立方缓动旋转，切到验证码模式反向旋转；页面旧版上移淡出与新面板缩放淡入过渡保持不变；三个测试账号仅在前端本地定义、校验和保存，手机号为 12312312312、邮箱为 echotone@ceshi.com，不写入后端数据库，也不连接服务器账号管理流程；全局提示统一收口为 MIUIX Snackbar 毛玻璃卡片；账号信息页手机号、邮箱行整体下移；图标旋转 250ms、页面切换 500ms 时长保持不变。
 - BETA 54.0.1（versionCode 54）：登录方式切换图标改为 180° 旋转；切到验证码模式反向旋转，切回密码模式保持原方向，旋转时长沿用 250ms；保留紧凑切换卡片、点按触感与动画结束前重复点击锁定；测试账号由后端服务初始化，前端不保存本地账号兜底；全局提示统一使用 MIUIX Snackbar Toast 样式。

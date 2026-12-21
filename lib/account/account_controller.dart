@@ -75,6 +75,22 @@ class AccountUser {
         createdAt: (map['createdAt'] as num? ?? 0).toInt(),
       );
 
+  AccountUser copyWith({
+    String? phone,
+    String? email,
+  }) {
+    return AccountUser(
+      id: id,
+      username: username,
+      nickname: nickname,
+      bio: bio,
+      phone: phone ?? this.phone,
+      email: email ?? this.email,
+      tier: tier,
+      createdAt: createdAt,
+    );
+  }
+
   Map<String, dynamic> toMap() => {
         'id': id,
         'username': username,
@@ -169,11 +185,25 @@ class AccountController extends ChangeNotifier {
         if (rawUser is Map<String, dynamic>) {
           user = AccountUser.fromMap(rawUser);
         }
-        _localSession = map['localSession'] == true;
+        final storedLocalSession = map['localSession'] == true;
+        _localSession = storedLocalSession ||
+            (token ?? '').startsWith('local-demo-');
       }
     } catch (error) {
       BugReportController.instance.log('读取账号状态失败：$error');
     }
+
+    final migratedDemoUser = migrateLocalDemoContact(
+      user: user,
+      localSession: _localSession,
+      token: token,
+    );
+    if (migratedDemoUser != null) {
+      user = migratedDemoUser;
+      _localSession = true;
+      await _save();
+    }
+
     booting = false;
     _notify();
     if (isLoggedIn && !_localSession) {
@@ -292,6 +322,32 @@ class AccountController extends ChangeNotifier {
       }
     }
     return null;
+  }
+
+  /// 旧版本可能已把测试账号资料写入本地会话。启动时按当前本地账号定义迁移
+  /// 手机号和邮箱，避免用户退出重登前仍看到旧值。
+  @visibleForTesting
+  static AccountUser? migrateLocalDemoContact({
+    required AccountUser? user,
+    required bool localSession,
+    String? token,
+  }) {
+    if (user == null) return null;
+    final isLocalDemo = localSession ||
+        (token ?? '').startsWith('local-demo-');
+    if (!isLocalDemo) return null;
+
+    final username = user.username.trim().toLowerCase();
+    DemoAccount? demo;
+    for (final candidate in DemoAccount.accounts) {
+      if (candidate.username == username) {
+        demo = candidate;
+        break;
+      }
+    }
+    if (demo == null) return null;
+    if (user.phone == demo.phone && user.email == demo.email) return null;
+    return user.copyWith(phone: demo.phone, email: demo.email);
   }
 
   Future<void> _applyLocalDemo(DemoAccount account) async {

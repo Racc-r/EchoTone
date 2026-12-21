@@ -1194,6 +1194,15 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
   }
 
   Future<void> _revokeConsent() async {
+    final confirmed = await showEchoConfirmDialog(
+      context,
+      title: '撤销同意注册协议',
+      message: '请确认是否撤销同意注册协议，撤销后功能将无法使用',
+      confirmText: '是',
+      cancelText: '否',
+    );
+    if (confirmed != true || !mounted) return;
+
     await AgreementConsentStore.saveConsent(false);
     await AccountController.instance.logout();
     if (!mounted) return;
