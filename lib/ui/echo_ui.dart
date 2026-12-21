@@ -720,11 +720,13 @@ Future<bool?> showEchoConfirmDialog(
   required String message,
   String confirmText = '确定',
   String cancelText = '取消',
+  IconData icon = Icons.info_outline,
 }) {
   return showDialog<bool>(
     context: context,
     barrierDismissible: false,
     builder: (context) => EchoConfirmDialog(
+      icon: icon,
       title: title,
       message: message,
       confirmText: confirmText,
@@ -734,15 +736,19 @@ Future<bool?> showEchoConfirmDialog(
 }
 
 /// MIUIX 风格单按钮提示弹窗。
-Future<void> showEchoAlertDialog(
+Future<T?> showEchoAlertDialog<T>(
   BuildContext context, {
   required String title,
   required String message,
   String actionText = '知道了',
+  IconData icon = Icons.info_outline,
+  bool barrierDismissible = true,
 }) {
-  return showDialog<void>(
+  return showDialog<T>(
     context: context,
+    barrierDismissible: barrierDismissible,
     builder: (context) => EchoAlertDialog(
+      icon: icon,
       title: title,
       message: message,
       actionText: actionText,
@@ -794,19 +800,66 @@ class EchoDialogTransition extends StatelessWidget {
   Widget build(BuildContext context) => child;
 }
 
-class EchoConfirmDialog extends StatelessWidget {
-  const EchoConfirmDialog({
+/// 弹窗正文：长文本可滚动，颜色与更新公告正文一致。
+class EchoDialogMessage extends StatelessWidget {
+  const EchoDialogMessage(
+    this.message, {
+    super.key,
+    this.color,
+  });
+
+  final String message;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = MiuixTheme.of(context).colors;
+    return SingleChildScrollView(
+      child: EchoText(
+        message,
+        color: color ?? colors.onSurfaceVariantSummary,
+      ),
+    );
+  }
+}
+
+/// 所有业务弹窗共用的公告式骨架：图标标题行、可滚动正文、底部操作区。
+class EchoDialogScaffold extends StatelessWidget {
+  const EchoDialogScaffold({
     super.key,
     required this.title,
-    required this.message,
-    required this.confirmText,
-    required this.cancelText,
+    required this.content,
+    this.icon = Icons.info_outline,
+    this.actions,
   });
 
   final String title;
-  final String message;
-  final String confirmText;
-  final String cancelText;
+  final Widget content;
+  final IconData? icon;
+  final Widget? actions;
+
+  /// 公告同款通栏主按钮。
+  static Widget fullWidthAction(
+    BuildContext context, {
+    required String label,
+    required VoidCallback? onPressed,
+    bool primary = true,
+    bool hapticFeedback = true,
+  }) {
+    return SizedBox(
+      width: double.infinity,
+      child: EchoButton(
+        onPressed: onPressed,
+        hapticFeedback: hapticFeedback,
+        colors:
+            primary ? MiuixButtonDefaults.buttonColorsPrimary(context) : null,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [EchoText(label)],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -833,40 +886,81 @@ class EchoConfirmDialog extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                EchoText(
-                  title,
-                  fontSize: EchoUiSpec.fontSizeTitle,
-                  fontWeight: EchoUiSpec.fontWeightTitle,
-                ),
-                const SizedBox(height: EchoDialogSpec.titleMessageGap),
-                Flexible(
-                  child: SingleChildScrollView(
-                    child: EchoText(
-                      message,
-                      color: colors.onSurfaceVariantSummary,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: EchoDialogSpec.messageActionsGap),
                 Row(
-                  mainAxisAlignment: EchoDialogSpec.actionsAlignment,
                   children: [
-                    EchoButton(
-                      onPressed: () => Navigator.of(context).pop(false),
-                      child: EchoText(cancelText),
-                    ),
-                    const SizedBox(width: EchoDialogSpec.actionGap),
-                    EchoButton(
-                      onPressed: () => Navigator.of(context).pop(true),
-                      colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                      child: EchoText(confirmText),
+                    if (icon != null) ...[
+                      EchoIcon(
+                        icon: icon!,
+                        size: EchoUiSpec.iconSizeCard,
+                        selected: true,
+                      ),
+                      const SizedBox(width: EchoUiSpec.spaceMd),
+                    ],
+                    Expanded(
+                      child: EchoText(
+                        title,
+                        fontSize: EchoUiSpec.fontSizeTitle,
+                        fontWeight: EchoUiSpec.fontWeightTitle,
+                      ),
                     ),
                   ],
                 ),
+                const SizedBox(height: EchoDialogSpec.titleMessageGap),
+                Flexible(child: content),
+                if (actions != null) ...[
+                  const SizedBox(height: EchoDialogSpec.messageActionsGap),
+                  actions!,
+                ],
               ],
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class EchoConfirmDialog extends StatelessWidget {
+  const EchoConfirmDialog({
+    super.key,
+    required this.title,
+    required this.message,
+    required this.confirmText,
+    required this.cancelText,
+    this.icon = Icons.info_outline,
+  });
+
+  final IconData icon;
+  final String title;
+  final String message;
+  final String confirmText;
+  final String cancelText;
+
+  @override
+  Widget build(BuildContext context) {
+    return EchoDialogScaffold(
+      icon: icon,
+      title: title,
+      content: EchoDialogMessage(message),
+      actions: Row(
+        children: [
+          Expanded(
+            child: EchoDialogScaffold.fullWidthAction(
+              context,
+              label: cancelText,
+              primary: false,
+              onPressed: () => Navigator.of(context).pop(false),
+            ),
+          ),
+          const SizedBox(width: EchoDialogSpec.actionGap),
+          Expanded(
+            child: EchoDialogScaffold.fullWidthAction(
+              context,
+              label: confirmText,
+              onPressed: () => Navigator.of(context).pop(true),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -878,64 +972,24 @@ class EchoAlertDialog extends StatelessWidget {
     required this.title,
     required this.message,
     required this.actionText,
+    this.icon = Icons.info_outline,
   });
 
+  final IconData icon;
   final String title;
   final String message;
   final String actionText;
 
   @override
   Widget build(BuildContext context) {
-    final colors = MiuixTheme.of(context).colors;
-    final size = MediaQuery.sizeOf(context);
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(
-        horizontal: EchoUiSpec.spaceXl,
-        vertical: EchoUiSpec.spaceXl,
-      ),
-      backgroundColor: colors.background,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(EchoDialogSpec.cornerRadius),
-      ),
-      child: EchoDialogTransition(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: EchoDialogSpec.maxWidth,
-            maxHeight: size.height * EchoDialogSpec.maxHeightRatio,
-          ),
-          child: Padding(
-            padding: EchoDialogSpec.insideMargin,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                EchoText(
-                  title,
-                  fontSize: EchoUiSpec.fontSizeTitle,
-                  fontWeight: EchoUiSpec.fontWeightTitle,
-                ),
-                const SizedBox(height: EchoDialogSpec.titleMessageGap),
-                Flexible(
-                  child: SingleChildScrollView(
-                    child: EchoText(
-                      message,
-                      color: colors.onSurfaceVariantSummary,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: EchoDialogSpec.messageActionsGap),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: EchoButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                    child: EchoText(actionText),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+    return EchoDialogScaffold(
+      icon: icon,
+      title: title,
+      content: EchoDialogMessage(message),
+      actions: EchoDialogScaffold.fullWidthAction(
+        context,
+        label: actionText,
+        onPressed: () => Navigator.of(context).pop(),
       ),
     );
   }

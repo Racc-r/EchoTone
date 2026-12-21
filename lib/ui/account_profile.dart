@@ -806,40 +806,13 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
   /// 注册前的单按钮确认框：仅一个确认按钮，返回 `true` 表示继续提交；
   /// 未点按钮关闭则返回 `null`，调用方不得继续注册。
   Future<bool?> _confirmBindingImmutable() {
-    final colors = MiuixTheme.of(context).colors;
-    return showDialog<bool>(
-      context: context,
+    return showEchoAlertDialog<bool>(
+      context,
+      title: '确认绑定无误',
+      message: echoBindImmutableNotice,
+      actionText: '确认手机号/邮箱绑定无误',
+      icon: Icons.link_outlined,
       barrierDismissible: false,
-      builder: (context) => Dialog(
-        backgroundColor: colors.background,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(EchoDialogSpec.cornerRadius),
-        ),
-        child: Padding(
-          padding: EchoDialogSpec.insideMargin,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const EchoText(
-                '确认绑定无误',
-                fontSize: EchoUiSpec.fontSizeTitle,
-                fontWeight: EchoUiSpec.fontWeightTitle,
-              ),
-              const SizedBox(height: EchoDialogSpec.titleMessageGap),
-              EchoText(
-                echoBindImmutableNotice,
-                color: colors.onSurfaceVariantSummary,
-              ),
-              const SizedBox(height: EchoDialogSpec.messageActionsGap),
-              EchoButton(
-                onPressed: () => Navigator.of(context).pop(true),
-                child: const EchoText('确认手机号/邮箱绑定无误'),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 

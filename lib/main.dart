@@ -248,7 +248,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   LanEndpoint? _discovered;
   int _bottomIndex = 0;
   int _roleIndex = 0;
-  bool _glassBackdropActive = false;
+  // 玻璃导航默认开启；是否真正采样由切页动画和旧系统降级决定。
+  bool _glassBackdropActive = true;
   bool _tabTransitioning = false;
   final GlobalKey _bodyKey = GlobalKey();
   int _pageSlide = 1;
@@ -257,7 +258,9 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   /// 切页变换期间暂停底部玻璃的整树像素快照；导航继续使用上一帧模糊结果，
   /// 避免每帧 toImageSync 与页面透明度/位移同时抢占 GPU。
   bool get _backdropCaptureEnabled =>
-      _glassBackdropActive && !_tabTransitioning;
+      _glassBackdropActive &&
+      !_tabTransitioning &&
+      !PlatformCompatibility.instance.legacyUi;
 
   @override
   void initState() {
@@ -578,33 +581,15 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   }
 
   void _updateGlassBackdrop(ScrollNotification notification) {
-    final metrics = notification.metrics;
-    final active = metrics.maxScrollExtent > 0;
-    if (active != _glassBackdropActive) {
-      setState(() => _glassBackdropActive = active);
+    // 玻璃效果默认常驻；滚动位置只影响内容采样，不再把导航切回实色。
+    if (!_glassBackdropActive) {
+      setState(() => _glassBackdropActive = true);
     }
   }
 
   void _evaluateGlassBackdrop() {
-    if (!mounted) return;
-    var active = false;
-    void visit(Element element) {
-      if (element.widget is Scrollable) {
-        final state = (element as StatefulElement).state;
-        if (state is ScrollableState) {
-          final metrics = state.position;
-          if (metrics.maxScrollExtent > 0) {
-            active = true;
-          }
-        }
-      }
-      element.visitChildren(visit);
-    }
-
-    _bodyKey.currentContext?.visitChildElements(visit);
-    if (active != _glassBackdropActive) {
-      setState(() => _glassBackdropActive = active);
-    }
+    if (!mounted || _glassBackdropActive) return;
+    setState(() => _glassBackdropActive = true);
   }
 
   void _selectTab(int index) {
@@ -641,9 +626,15 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         final navDark = navTheme.colors.background.computeLuminance() < .5;
         final navFill =
             navDark ? const Color(0xFF2C2C2C) : const Color(0xFFFFFFFF);
-        final navMaterial = MiuixGlassMaterials.puredThinGlass(
-          navDark,
-        ).copyWith(blurRadius: 12);
+        // 底栏保留玻璃结构与轻微模糊，但用近不透明的同色遮罩压住背景，
+        // 让开启玻璃后的底色仍接近关闭时的实色导航栏。
+        final navMaterial = MiuixGlassMaterial(
+          blurRadius: 10,
+          first: MiuixGlassColorLayer(
+            navDark ? const Color(0xF52C2C2C) : const Color(0xF5FFFFFF),
+            MiuixGlassColorBlendMode.srcOver,
+          ),
+        );
 
         final Widget legacyNavigation = NavigationBar(
           selectedIndex: _bottomIndex,
@@ -1021,7 +1012,6 @@ class _ShareTabState extends State<ShareTab>
   late final Animation<double> _hintFade;
   late final Animation<double> _buttonFade;
   late final Animation<double> _buttonExpand;
-  late final Animation<double> _buttonContentFade;
 
   /// 记录上一次是否处于已开启状态，供监听回调识别开关沿。
   bool _wasActive = false;
@@ -1034,31 +1024,25 @@ class _ShareTabState extends State<ShareTab>
     _session.attachMediaController(widget.mediaController);
     _sharePanelController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 640),
+      duration: const Duration(milliseconds: 820),
     );
-    // 备注先淡出；顶部中央圆点短暂停留后向两侧和下方展开，按钮文字最后淡入。
+    // 备注先舒缓淡出；顶部中央小圆点短暂停留后再展开，文字随卡片裁切同步露出。
     _hintFade = Tween<double>(begin: 1, end: 0).animate(
       CurvedAnimation(
         parent: _sharePanelController,
-        curve: const Interval(0, 0.32, curve: Curves.easeOutCubic),
+        curve: const Interval(0, 0.30, curve: Curves.easeOutCubic),
       ),
     );
     _buttonFade = Tween<double>(begin: 0, end: 1).animate(
       CurvedAnimation(
         parent: _sharePanelController,
-        curve: const Interval(0.24, 0.44, curve: Curves.easeOutCubic),
+        curve: const Interval(0.22, 0.40, curve: Curves.easeOutCubic),
       ),
     );
     _buttonExpand = Tween<double>(begin: 0, end: 1).animate(
       CurvedAnimation(
         parent: _sharePanelController,
-        curve: const Interval(0.30, 0.86, curve: Curves.easeOutCubic),
-      ),
-    );
-    _buttonContentFade = Tween<double>(begin: 0, end: 1).animate(
-      CurvedAnimation(
-        parent: _sharePanelController,
-        curve: const Interval(0.66, 1, curve: Curves.easeOutCubic),
+        curve: const Interval(0.30, 0.90, curve: Curves.easeOutCubic),
       ),
     );
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -1218,7 +1202,10 @@ class _ShareTabState extends State<ShareTab>
                       opacity: _buttonFade,
                       child: LayoutBuilder(
                         builder: (context, constraints) {
-                          const dotSize = 20.0;
+                          const finalRadius = MiuixButtonDefaults.cornerRadius;
+                          // 圆角值全程固定为最终值；小尺寸下由系统自动收敛为正圆，
+                          // 不再对圆角做插值，避免展开末段重新切角。
+                          const dotSize = 14.0;
                           const finalHeight = EchoUiSpec.touchTargetMin;
                           final maxWidth = constraints.maxWidth;
                           final buttonColors =
@@ -1232,17 +1219,22 @@ class _ShareTabState extends State<ShareTab>
                               final width = dotSize + (maxWidth - dotSize) * t;
                               final height =
                                   dotSize + (finalHeight - dotSize) * t;
-                              final radius = 10 +
-                                  (MiuixButtonDefaults.cornerRadius - 10) * t;
-                              final contentOpacity = _buttonContentFade.value;
+                              // 文字在展开前段同步淡入，并由卡片形状裁切；
+                              // 不再等展开结束后单独延迟淡入。
+                              final contentOpacity =
+                                  (t / 0.50).clamp(0.0, 1.0).toDouble();
+                              final leadingOpacity = 1 - contentOpacity;
                               return Align(
                                 alignment: Alignment.topCenter,
                                 child: Material(
                                   color: buttonColors.color,
-                                  borderRadius: BorderRadius.circular(radius),
+                                  borderRadius:
+                                      BorderRadius.circular(finalRadius),
+                                  clipBehavior: Clip.antiAlias,
                                   child: InkWell(
                                     onTap: EchoHaptic.tapGuard(_openWorkspace),
-                                    borderRadius: BorderRadius.circular(radius),
+                                    borderRadius:
+                                        BorderRadius.circular(finalRadius),
                                     child: SizedBox(
                                       width: width,
                                       height: height,
@@ -1274,9 +1266,9 @@ class _ShareTabState extends State<ShareTab>
                                               ),
                                             ),
                                             Opacity(
-                                              opacity: 1 - contentOpacity,
+                                              opacity: leadingOpacity,
                                               child: Transform.scale(
-                                                scale: 0.72 + 0.28 * t,
+                                                scale: 0.55 + 0.45 * t,
                                                 child: Icon(
                                                   Icons.swap_horiz_outlined,
                                                   size:
@@ -2441,65 +2433,15 @@ class UpdateAnnouncementDialog extends StatefulWidget {
 }
 
 class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
-  static const Duration _readDuration = Duration(seconds: 5);
   final ScrollController _scrollController = ScrollController();
-  Timer? _readTimer;
-  bool _reachedBottom = false;
-  bool _contentScrollable = true;
-  int _remainingSeconds = _readDuration.inSeconds;
-
-  @override
-  void initState() {
-    super.initState();
-    _scrollController.addListener(_onScroll);
-    if (widget.enforceReading) {
-      _readTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (!mounted) return;
-        final remaining =
-            (_remainingSeconds - 1).clamp(0, _readDuration.inSeconds);
-        setState(() => _remainingSeconds = remaining);
-        if (remaining == 0) _readTimer?.cancel();
-      });
-    }
-    WidgetsBinding.instance.addPostFrameCallback((_) => _evaluateScrollable());
-  }
 
   @override
   void dispose() {
-    _readTimer?.cancel();
-    _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     super.dispose();
   }
 
-  void _evaluateScrollable() {
-    if (!_scrollController.hasClients) return;
-    final scrollable = _scrollController.position.maxScrollExtent > 0;
-    if (!scrollable) {
-      _reachedBottom = true;
-      _readTimer?.cancel();
-    }
-    if (scrollable != _contentScrollable && mounted) {
-      setState(() => _contentScrollable = scrollable);
-    }
-  }
-
-  void _onScroll() {
-    _evaluateScrollable();
-    if (!_scrollController.hasClients) return;
-    final position = _scrollController.position;
-    if (position.pixels >= position.maxScrollExtent - 24) {
-      if (!_reachedBottom) setState(() => _reachedBottom = true);
-    }
-  }
-
-  bool get _canConfirm {
-    if (!widget.enforceReading || !_contentScrollable) return true;
-    return _reachedBottom && _remainingSeconds == 0;
-  }
-
   Future<void> _confirm() async {
-    if (!_canConfirm) return;
     if (widget.enforceReading) await AnnouncementStore.markShown();
     if (mounted) Navigator.of(context).pop();
   }
@@ -2507,90 +2449,27 @@ class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
   @override
   Widget build(BuildContext context) {
     final colors = MiuixTheme.of(context).colors;
-    final size = MediaQuery.sizeOf(context);
     return PopScope(
-      canPop: !widget.enforceReading || !_contentScrollable,
-      child: Dialog(
-        insetPadding: const EdgeInsets.symmetric(
-          horizontal: EchoUiSpec.spaceXl,
-          vertical: EchoUiSpec.spaceXl,
-        ),
-        shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(EchoUiSpec.cardCornerRadius)),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: 420,
-            maxHeight: size.height * 0.72,
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(EchoUiSpec.spaceLg),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Row(
-                  children: [
-                    EchoIcon(
-                      icon: Icons.campaign_outlined,
-                      size: EchoUiSpec.iconSizeCard,
-                      selected: true,
-                    ),
-                    SizedBox(width: EchoUiSpec.spaceMd),
-                    Expanded(
-                      child: EchoText(
-                        '更新公告',
-                        fontSize: EchoUiSpec.fontSizeTitle,
-                        fontWeight: EchoUiSpec.fontWeightTitle,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: EchoUiSpec.spaceMd),
-                Flexible(
-                  child: Scrollbar(
-                    controller: _scrollController,
-                    thumbVisibility: true,
-                    child: SingleChildScrollView(
-                      controller: _scrollController,
-                      child: EchoText(
-                        UpdateAnnouncementDialog.announcementBody,
-                        color: colors.onSurfaceVariantSummary,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: EchoUiSpec.spaceLg),
-                Builder(
-                  builder: (context) {
-                    final canSkip =
-                        !widget.enforceReading || !_contentScrollable;
-                    final buttonLabel = canSkip
-                        ? '我知道了'
-                        : _remainingSeconds > 0
-                            ? '请阅读 $_remainingSeconds 秒'
-                            : _reachedBottom
-                                ? '我知道了'
-                                : '请继续阅读至底部';
-                    return SizedBox(
-                      width: double.infinity,
-                      child: EchoButton(
-                        hapticFeedback: false,
-                        onPressed: _canConfirm ? _confirm : null,
-                        colors:
-                            MiuixButtonDefaults.buttonColorsPrimary(context),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            EchoText(buttonLabel),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ],
+      canPop: false,
+      child: EchoDialogScaffold(
+        icon: Icons.campaign_outlined,
+        title: '更新公告',
+        content: Scrollbar(
+          controller: _scrollController,
+          thumbVisibility: true,
+          child: SingleChildScrollView(
+            controller: _scrollController,
+            child: EchoText(
+              UpdateAnnouncementDialog.announcementBody,
+              color: colors.onSurfaceVariantSummary,
             ),
           ),
+        ),
+        actions: EchoDialogScaffold.fullWidthAction(
+          context,
+          label: '我知道了',
+          hapticFeedback: false,
+          onPressed: _confirm,
         ),
       ),
     );

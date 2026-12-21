@@ -16,7 +16,7 @@ if (keystorePropertiesFile.exists()) {
 }
 
 val debugVersionName = project.findProperty("debugVersionName") as String?
-val debugVersionCode = (project.findProperty("debugVersionCode") as String?)?.toInt() ?: 60
+val debugVersionCode = (project.findProperty("debugVersionCode") as String?)?.toInt() ?: 62
 val buildingDebug = gradle.startParameter.taskRequests.any { request ->
     request.args.any { it.contains("Debug", ignoreCase = true) }
 }
@@ -46,7 +46,7 @@ android {
         targetSdk = 37
         // versionCode 必须为纯整数；25 对应用户口头的 025。
         versionCode = if (buildingDebug) debugVersionCode else 23
-        versionName = if (buildingDebug) debugVersionName ?: "BETA-0.1.0.0-61.0.1" else "ALPHA-0.0.2.3-261203.0.1"
+        versionName = if (buildingDebug) debugVersionName ?: "BETA-0.1.0.0-62.0.1" else "ALPHA-0.0.2.3-261203.0.1"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }

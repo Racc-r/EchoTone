@@ -43,105 +43,21 @@ class NativeFallback {
     final context = navigatorKey.currentContext;
     if (context == null || _dialogShowing) return;
     _dialogShowing = true;
-    showDialog<void>(
-      context: context,
-      barrierDismissible: true,
-      builder: (_) => NativeFallbackDialog(title: title, message: message),
+    showEchoAlertDialog(
+      context,
+      title: title,
+      message: message,
+      actionText: '我知道了',
+      icon: Icons.warning_amber_outlined,
     ).whenComplete(() => _dialogShowing = false);
   }
 
   /// 全局 Toast 反馈统一使用 MIUIX Snackbar 毛玻璃卡片样式。
-  static Widget snackbarBuilder(
-      BuildContext context, MiuixSnackbarData data) {
+  static Widget snackbarBuilder(BuildContext context, MiuixSnackbarData data) {
     return MiuixSnackbar(
       data: data,
       blurSigma: 30,
       blurBackgroundAlpha: 0.55,
-    );
-  }
-}
-
-/// 与更新公告同款的 Flutter 提示弹窗，非强制阅读。
-class NativeFallbackDialog extends StatelessWidget {
-  const NativeFallbackDialog({
-    super.key,
-    required this.title,
-    required this.message,
-  });
-
-  final String title;
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = MiuixTheme.of(context).colors;
-    final size = MediaQuery.sizeOf(context);
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(
-        horizontal: EchoUiSpec.spaceXl,
-        vertical: EchoUiSpec.spaceXl,
-      ),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(EchoDialogSpec.cornerRadius),
-      ),
-      child: EchoDialogTransition(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: EchoDialogSpec.maxWidth,
-            maxHeight: size.height * EchoDialogSpec.maxHeightRatio,
-          ),
-          child: Padding(
-            padding: EchoDialogSpec.insideMargin,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    const EchoIcon(
-                      icon: Icons.warning_amber_outlined,
-                      size: EchoUiSpec.iconSizeCard,
-                      selected: true,
-                    ),
-                    const SizedBox(width: EchoUiSpec.spaceMd),
-                    Expanded(
-                      child: EchoText(
-                        title,
-                        fontSize: EchoUiSpec.fontSizeTitle,
-                        fontWeight: EchoUiSpec.fontWeightTitle,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: EchoDialogSpec.titleMessageGap),
-                Flexible(
-                  child: SingleChildScrollView(
-                    child: EchoText(
-                      message,
-                      color: colors.onSurfaceVariantSummary,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: EchoDialogSpec.messageActionsGap),
-                SizedBox(
-                  width: double.infinity,
-                  child: EchoButton(
-                    hapticFeedback: false,
-                    onPressed: () => Navigator.of(context).pop(),
-                    colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        EchoText('我知道了'),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
