@@ -1425,7 +1425,7 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
             children: [
               const EchoCardHeader(
                 icon: Icons.gavel_outlined,
-                title: '协议同意',
+                title: '账号安全',
                 subtitle: '撤销同意注册协议后，需再次同意才能继续使用账号功能。',
               ),
               const SizedBox(height: EchoUiSpec.spaceLg),
