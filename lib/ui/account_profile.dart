@@ -1116,6 +1116,10 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
       TextEditingController(text: _profile.displayName);
   late final TextEditingController _username =
       TextEditingController(text: _profile.username);
+  late final TextEditingController _phone =
+      TextEditingController(text: _maskMobilePhone(_profile.phone));
+  late final TextEditingController _email =
+      TextEditingController(text: _profile.email);
   late final TextEditingController _bio = TextEditingController(
     text: _profile.bio == '这个人很懒，还没有填写简介。' ? '' : _profile.bio,
   );
@@ -1148,6 +1152,8 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
   void dispose() {
     _nickname.dispose();
     _username.dispose();
+    _phone.dispose();
+    _email.dispose();
     _bio.dispose();
     super.dispose();
   }
@@ -1236,32 +1242,34 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
     unawaited(NativeFallback.showMessage('$label绑定功能将在后续版本开放'));
   }
 
-  Widget _infoRow({
+  Widget _buildContactField({
     required String label,
+    required IconData icon,
+    required TextEditingController controller,
     required bool bound,
-    required String value,
-    VoidCallback? onBind,
+    required VoidCallback onBind,
   }) {
-    final colors = MiuixTheme.of(context).colors;
-    return Row(
-      children: [
-        Expanded(
-          child: EchoText(
-            label,
-            color: colors.onSurfaceVariantSummary,
-          ),
-        ),
-        if (!bound) ...[
-          EchoText('未绑定', color: colors.onSurfaceVariantSummary),
-          const SizedBox(width: EchoUiSpec.spaceSm),
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onBind,
-            child: EchoText('去绑定', color: colors.primary),
-          ),
-        ] else
-          EchoText(value),
-      ],
+    return MiuixTextField(
+      controller: bound ? controller : null,
+      readOnly: true,
+      label: label,
+      useLabelAsPlaceholder: !bound,
+      leadingIcon: Padding(
+        padding: const EdgeInsets.only(left: 12, right: 10),
+        child: EchoIcon(icon: icon),
+      ),
+      trailingIcon: bound
+          ? null
+          : Padding(
+              padding: const EdgeInsets.only(right: EchoUiSpec.spaceSm),
+              child: EchoButton(
+                compact: true,
+                onPressed: onBind,
+                colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                child: const EchoText('去绑定'),
+              ),
+            ),
+      singleLine: true,
     );
   }
 
@@ -1288,6 +1296,7 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
           const SizedBox(height: EchoUiSpec.spaceLg),
           MiuixTextField(
             controller: _username,
+            readOnly: true,
             keyboardType: TextInputType.text,
             label: '用户名',
             leadingIcon: const Padding(
@@ -1361,17 +1370,19 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
                 title: '账号信息',
               ),
               const SizedBox(height: EchoUiSpec.spaceLg),
-              _infoRow(
+              _buildContactField(
                 label: '手机号',
+                icon: Icons.phone_outlined,
+                controller: _phone,
                 bound: _profile.phone.isNotEmpty,
-                value: _maskMobilePhone(_profile.phone),
                 onBind: () => _openBindGuide('手机号'),
               ),
-              const SizedBox(height: EchoUiSpec.spaceMd),
-              _infoRow(
+              const SizedBox(height: EchoUiSpec.spaceLg),
+              _buildContactField(
                 label: '邮箱',
+                icon: Icons.alternate_email_outlined,
+                controller: _email,
                 bound: _profile.email.isNotEmpty,
-                value: _profile.email,
                 onBind: () => _openBindGuide('邮箱'),
               ),
               const SizedBox(height: EchoUiSpec.spaceLg),
