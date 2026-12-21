@@ -725,6 +725,7 @@ Future<bool?> showEchoConfirmDialog(
   return showDialog<bool>(
     context: context,
     barrierDismissible: false,
+    animationStyle: AnimationStyle.noAnimation,
     builder: (context) => EchoConfirmDialog(
       icon: icon,
       title: title,
@@ -747,6 +748,7 @@ Future<T?> showEchoAlertDialog<T>(
   return showDialog<T>(
     context: context,
     barrierDismissible: barrierDismissible,
+    animationStyle: AnimationStyle.noAnimation,
     builder: (context) => EchoAlertDialog(
       icon: icon,
       title: title,
@@ -789,15 +791,57 @@ class EchoDialogSpec {
   static const MainAxisAlignment actionsAlignment = MainAxisAlignment.end;
 }
 
-/// 新弹窗保留与原更新公告一致的系统弹窗进场节奏；
-/// 不再在 Dialog 内部额外叠加缩放/位移，避免卡片背景与内容动画不同步。
-class EchoDialogTransition extends StatelessWidget {
+/// 弹窗进场动画：整张卡片与标题、正文、按钮同步淡入并轻微放大，
+/// 避免只动卡片背景或让文字单独滞后出现。
+class EchoDialogTransition extends StatefulWidget {
   const EchoDialogTransition({super.key, required this.child});
 
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => child;
+  State<EchoDialogTransition> createState() => _EchoDialogTransitionState();
+}
+
+class _EchoDialogTransitionState extends State<EchoDialogTransition>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _opacity;
+  late final Animation<double> _scale;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 240),
+    );
+    _opacity = CurvedAnimation(
+      parent: _controller,
+      curve: Curves.easeOutCubic,
+    );
+    _scale = Tween<double>(begin: 0.96, end: 1).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
+    );
+    _controller.forward();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FadeTransition(
+      opacity: _opacity,
+      child: ScaleTransition(
+        scale: _scale,
+        alignment: Alignment.center,
+        child: widget.child,
+      ),
+    );
+  }
 }
 
 /// 弹窗正文：长文本可滚动，颜色与更新公告正文一致。

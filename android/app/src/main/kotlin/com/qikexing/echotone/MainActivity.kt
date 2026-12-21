@@ -245,10 +245,23 @@ class MainActivity : FlutterActivity() {
                     "startCapture" -> startCapture(call, result)
                     "stopCapture" -> try {
                         screenMediaCodec.stopEncoder()
-                        pendingProjection?.stop()
+                        runCatching { pendingProjection?.stop() }
                         pendingProjection = null
+                        // MediaProjection 停止后，把前台服务从采集类型切回普通后台保活类型，
+                        // 避免系统因仍以 mediaProjection 类型运行而回收进程。
+                        runCatching {
+                            val keepAliveIntent =
+                                Intent(this, RemoteControlService::class.java).apply {
+                                    action = RemoteControlService.ACTION_START
+                                }
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                startForegroundService(keepAliveIntent)
+                            } else {
+                                startService(keepAliveIntent)
+                            }
+                        }
                         result.success(true)
-                    } catch (error: Exception) {
+                    } catch (error: Throwable) {
                         result.error("SCREEN_CAPTURE_STOP_FAILED", error.message, null)
                     }
                     "createDecoderTexture" -> try {
@@ -278,7 +291,7 @@ class MainActivity : FlutterActivity() {
                     "releaseDecoder" -> try {
                         screenMediaCodec.releaseDecoder()
                         result.success(true)
-                    } catch (error: Exception) {
+                    } catch (error: Throwable) {
                         result.error("DECODER_RELEASE_FAILED", error.message, null)
                     }
                     else -> result.notImplemented()

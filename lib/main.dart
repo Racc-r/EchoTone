@@ -146,6 +146,11 @@ void _showMessage(BuildContext context, String message) {
   unawaited(NativeFallback.showMessage(message));
 }
 
+/// 二级页转场期间暂停首页底栏玻璃采样；二级页覆盖在首页上时，
+/// 继续对底层整树做像素快照只会和新页面转场争抢 GPU。
+final RouteObserver<ModalRoute<void>> appRouteObserver =
+    RouteObserver<ModalRoute<void>>();
+
 /// 未登录功能拦截：先跳转登录二级页，再提示需登录或注册后使用。
 void _openAccountGate(BuildContext context) {
   if (!context.mounted) return;
@@ -196,6 +201,7 @@ class RemoteControlApp extends StatelessWidget {
             data: AdaptiveLayout.mediaQuery(context),
             child: MaterialApp(
               navigatorKey: NativeFallback.navigatorKey,
+              navigatorObservers: [appRouteObserver],
               title: 'EchoTone',
               debugShowCheckedModeBanner: false,
               theme: _materialTheme(MiuixThemeData.light()),
@@ -228,7 +234,8 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
+class _HomePageState extends State<HomePage>
+    with TickerProviderStateMixin, RouteAware {
   final PairController _pair = PairController();
   final ConnectionSession _session = ConnectionSession();
   final ControlSession _controlSession = ControlSession();
@@ -251,6 +258,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   // 玻璃导航默认开启；是否真正采样由切页动画和旧系统降级决定。
   bool _glassBackdropActive = true;
   bool _tabTransitioning = false;
+  bool _secondaryRouteActive = false;
   final GlobalKey _bodyKey = GlobalKey();
   int _pageSlide = 1;
   late final AnimationController _pageTransition;
@@ -260,6 +268,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   bool get _backdropCaptureEnabled =>
       _glassBackdropActive &&
       !_tabTransitioning &&
+      !_secondaryRouteActive &&
       !PlatformCompatibility.instance.legacyUi;
 
   @override
@@ -568,7 +577,27 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route is ModalRoute<void>) {
+      appRouteObserver.subscribe(this, route);
+    }
+  }
+
+  @override
+  void didPushNext() {
+    if (mounted) setState(() => _secondaryRouteActive = true);
+  }
+
+  @override
+  void didPopNext() {
+    if (mounted) setState(() => _secondaryRouteActive = false);
+  }
+
+  @override
   void dispose() {
+    appRouteObserver.unsubscribe(this);
     _pageTransition.dispose();
     _uiRefreshTimer?.cancel();
     _ble.dispose();
@@ -2412,7 +2441,7 @@ class _AccessibilityGuide extends StatelessWidget {
 
 class UpdateAnnouncementDialog extends StatefulWidget {
   static const String announcementBody = '''
-【更新公告】BETA-0.1.0.0-34.0.1版本现已发布，感谢大家的耐心等待，同时欢迎大家安装体验新版本内容。
+【更新公告】BETA-0.1.0.0-62.0.1版本现已发布，感谢大家的耐心等待，同时欢迎大家安装体验新版本内容。
 
 更新日志：
 • 新增 白色剪影通知小图标
@@ -2433,15 +2462,65 @@ class UpdateAnnouncementDialog extends StatefulWidget {
 }
 
 class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
+  static const Duration _readDuration = Duration(seconds: 5);
   final ScrollController _scrollController = ScrollController();
+  Timer? _readTimer;
+  bool _reachedBottom = false;
+  bool _contentScrollable = true;
+  int _remainingSeconds = _readDuration.inSeconds;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScroll);
+    if (widget.enforceReading) {
+      _readTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!mounted) return;
+        final remaining =
+            (_remainingSeconds - 1).clamp(0, _readDuration.inSeconds);
+        setState(() => _remainingSeconds = remaining);
+        if (remaining == 0) _readTimer?.cancel();
+      });
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _evaluateScrollable());
+  }
 
   @override
   void dispose() {
+    _readTimer?.cancel();
+    _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     super.dispose();
   }
 
+  void _evaluateScrollable() {
+    if (!_scrollController.hasClients) return;
+    final scrollable = _scrollController.position.maxScrollExtent > 0;
+    if (!scrollable) {
+      _reachedBottom = true;
+      _readTimer?.cancel();
+    }
+    if (scrollable != _contentScrollable && mounted) {
+      setState(() => _contentScrollable = scrollable);
+    }
+  }
+
+  void _onScroll() {
+    _evaluateScrollable();
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    if (position.pixels >= position.maxScrollExtent - 24) {
+      if (!_reachedBottom) setState(() => _reachedBottom = true);
+    }
+  }
+
+  bool get _canConfirm {
+    if (!widget.enforceReading || !_contentScrollable) return true;
+    return _reachedBottom && _remainingSeconds == 0;
+  }
+
   Future<void> _confirm() async {
+    if (!_canConfirm) return;
     if (widget.enforceReading) await AnnouncementStore.markShown();
     if (mounted) Navigator.of(context).pop();
   }
@@ -2450,7 +2529,7 @@ class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
   Widget build(BuildContext context) {
     final colors = MiuixTheme.of(context).colors;
     return PopScope(
-      canPop: false,
+      canPop: !widget.enforceReading || !_contentScrollable,
       child: EchoDialogScaffold(
         icon: Icons.campaign_outlined,
         title: '更新公告',
@@ -2465,11 +2544,23 @@ class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
             ),
           ),
         ),
-        actions: EchoDialogScaffold.fullWidthAction(
-          context,
-          label: '我知道了',
-          hapticFeedback: false,
-          onPressed: _confirm,
+        actions: Builder(
+          builder: (context) {
+            final canSkip = !widget.enforceReading || !_contentScrollable;
+            final buttonLabel = canSkip
+                ? '我知道了'
+                : _remainingSeconds > 0
+                    ? '请阅读 $_remainingSeconds 秒'
+                    : _reachedBottom
+                        ? '我知道了'
+                        : '请继续阅读至底部';
+            return EchoDialogScaffold.fullWidthAction(
+              context,
+              label: buttonLabel,
+              hapticFeedback: false,
+              onPressed: _canConfirm ? _confirm : null,
+            );
+          },
         ),
       ),
     );
@@ -2483,6 +2574,7 @@ Future<void> showUpdateAnnouncement(
   return showDialog<void>(
     context: context,
     barrierDismissible: false,
+    animationStyle: AnimationStyle.noAnimation,
     builder: (_) => UpdateAnnouncementDialog(enforceReading: enforceReading),
   );
 }

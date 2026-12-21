@@ -10,11 +10,14 @@ import android.os.HandlerThread
 import android.view.Surface
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /// H.264 编码器、解码器与帧队列生命周期管理。
 ///
 /// MediaProjection 授权结果、Flutter 纹理 Surface 注册由 Activity/MethodChannel 桥接；
 /// 这里只持有 MediaCodec、VirtualDisplay、解码 Surface 与编码/解码线程的释放边界。
+/// 所有 codec 访问都串行到对应 HandlerThread，避免停止时仍在 dequeue/queue 导致原生崩溃。
 class ScreenMediaCodecController(private val context: Context) {
     interface FrameCallback {
         fun onFrame(frame: EncodedFrame)
@@ -115,23 +118,57 @@ class ScreenMediaCodecController(private val context: Context) {
     }
 
     fun stopEncoder() {
-        projectionCallback?.let { callback ->
-            projection?.unregisterCallback(callback)
-        }
-        projectionCallback = null
-        projection = null
+        val thread = encoderThread
+        val handler = encoderHandler
+        val projectionToStop = projection
+        val callback = projectionCallback
 
-        encoderHandler?.removeCallbacksAndMessages(null)
-        encoderThread?.quitSafely()
+        projection = null
+        projectionCallback = null
+        runCatching {
+            callback?.let { projectionToStop?.unregisterCallback(it) }
+        }
+
+        if (handler != null && thread != null) {
+            handler.removeCallbacksAndMessages(null)
+            val released = CountDownLatch(1)
+            handler.post {
+                try {
+                    releaseEncoderResources()
+                } finally {
+                    released.countDown()
+                }
+            }
+            try {
+                released.await(1_000, TimeUnit.MILLISECONDS)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+            thread.quitSafely()
+            try {
+                thread.join(500)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        } else {
+            releaseEncoderResources()
+        }
+
         encoderThread = null
         encoderHandler = null
+    }
 
-        virtualDisplay?.release()
-        virtualDisplay = null
-        encoder?.stop()
-        encoder?.release()
+    private fun releaseEncoderResources() {
+        // 先停编码器，再释放它的输入 Surface 和 VirtualDisplay，
+        // 避免编码线程仍在输出时释放底层 BufferQueue。
+        runCatching { encoder?.stop() }
+        runCatching { encoder?.release() }
         encoder = null
-        captureSurface?.release()
+
+        runCatching { virtualDisplay?.release() }
+        virtualDisplay = null
+
+        runCatching { captureSurface?.release() }
         captureSurface = null
     }
 
@@ -159,37 +196,73 @@ class ScreenMediaCodecController(private val context: Context) {
     }
 
     fun decodeFrame(bytes: ByteArray) {
-        val codec = decoder ?: return
-        val inputIndex = codec.dequeueInputBuffer(10_000)
-        if (inputIndex < 0) return
-        val inputBuffer = codec.getInputBuffer(inputIndex) ?: return
-        inputBuffer.put(bytes)
-        codec.queueInputBuffer(
-            inputIndex,
-            0,
-            bytes.size,
-            System.nanoTime() / 1000,
-            0,
-        )
+        val handler = decoderHandler ?: return
+        handler.post {
+            val codec = decoder ?: return@post
+            runCatching {
+                val inputIndex = codec.dequeueInputBuffer(10_000)
+                if (inputIndex < 0) return@post
+                val inputBuffer = codec.getInputBuffer(inputIndex) ?: return@post
+                inputBuffer.clear()
+                inputBuffer.put(bytes)
+                codec.queueInputBuffer(
+                    inputIndex,
+                    0,
+                    bytes.size,
+                    System.nanoTime() / 1000,
+                    0,
+                )
+            }
+        }
     }
 
     fun releaseDecoder() {
-        decoderHandler?.removeCallbacksAndMessages(null)
-        decoderThread?.quitSafely()
+        val thread = decoderThread
+        val handler = decoderHandler
+
+        if (handler != null && thread != null) {
+            handler.removeCallbacksAndMessages(null)
+            val released = CountDownLatch(1)
+            handler.post {
+                try {
+                    releaseDecoderResources()
+                } finally {
+                    released.countDown()
+                }
+            }
+            try {
+                released.await(1_000, TimeUnit.MILLISECONDS)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+            thread.quitSafely()
+            try {
+                thread.join(500)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        } else {
+            releaseDecoderResources()
+        }
+
         decoderThread = null
         decoderHandler = null
+    }
 
-        decoder?.stop()
-        decoder?.release()
+    private fun releaseDecoderResources() {
+        // 解码器停止并释放后，再释放它写入的 Surface，避免输出线程仍在排队帧。
+        runCatching { decoder?.stop() }
+        runCatching { decoder?.release() }
         decoder = null
-        decoderSurface?.release()
+
+        runCatching { decoderSurface?.release() }
         decoderSurface = null
     }
 
     private fun drainEncoder() {
         val codec = encoder ?: return
         val info = MediaCodec.BufferInfo()
-        val index = codec.dequeueOutputBuffer(info, 10_000)
+        val index = codec.dequeueOutputBuffer(info, 1_000)
 
         when {
             index == MediaCodec.INFO_TRY_AGAIN_LATER -> {
@@ -216,7 +289,7 @@ class ScreenMediaCodecController(private val context: Context) {
     private fun drainDecoder() {
         val codec = decoder ?: return
         val info = MediaCodec.BufferInfo()
-        val index = codec.dequeueOutputBuffer(info, 10_000)
+        val index = codec.dequeueOutputBuffer(info, 1_000)
 
         when {
             index == MediaCodec.INFO_TRY_AGAIN_LATER -> {
