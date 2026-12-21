@@ -2,7 +2,7 @@
 
 ## 版本
 - Release：versionName `ALPHA-0.0.2.3-261203.0.1`，versionCode `23`
-- Debug：versionName `BETA-0.1.0.0-62.0.1`，versionCode `62`
+- Debug：versionName `BETA-0.1.0.0-63.0.1`，versionCode `63`
 - UI：按 `flutter_miuix` / Miuix Skill 的 HyperOS 风格组件组织；本地 Skill 指南位于 `.claude/skills/flutter-miuix/`。
 
 ## 技术栈
@@ -31,7 +31,7 @@
 - Flutter 3.50.1 stable、Dart 3.14.0、Rust 1.100.1 已在本环境安装验证；Rust Android cdylib 已随 APK 打包到 arm64-v8a 与 armeabi-v7a。
 - 0.0.1.7 起使用 release 构建；APK 使用独立 `android/app/release.jks` 签名。
 - Release 构建配置：applicationId `com.qikexing.echotone`；versionCode `23`；versionName `ALPHA-0.0.2.3-261203.0.1`；minSdk 24；targetSdk 37；ABI `arm64-v8a`、`armeabi-v7a`。
-- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `62`；versionName `BETA-0.1.0.0-62.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
+- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `63`；versionName `BETA-0.1.0.0-63.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
 - 前端源码留在 `main`，后端源码分别留在三个后端分支；各分支保持独立，不执行分支合并；后端能力仍未在界面正式接线。
 
 ## 小米澎湃OS 适配（对照开放平台官方标准实现）
@@ -70,6 +70,7 @@
 - 运行时权限由 `lib/core/permission_guard.dart` 按具体业务动作申请；厂商 ROM 的特殊行为待真机核对。
 
 ## 本版已完成
+- BETA 63.0.1（versionCode 63）：统一缩小弹窗标题、正文与操作按钮字号，弹窗卡片和文字使用同一套轻微回弹进场动画；恢复柔光玻璃原模糊半径；移除屏幕采集授权过程中的冗余状态提示；修复分享入口展开动画起始帧的右侧溢出并加快展开；输入栏改为低开销静态卡片表面并独立合成，二级页标签改为首次进入才构建、已访问标签保留状态，同时在二级路由期间停止不可见底栏玻璃采样；自连接失败提示改为“无法与自己进行连接”。当前已通过静态分析与全量 27 项 Flutter 测试；输入法流畅度、二级页转场帧率和弹窗观感仍需真机验收。
 - BETA 62.0.1（versionCode 62）：所有业务确认、提示、绑定确认与原生通道兜底弹窗统一复用公告式弹窗骨架，包含图标标题行、统一正文颜色、可滚动长文本、通栏主按钮与等宽双按钮布局；首次自动公告保留 5 秒阅读倒计时与滚动到底限制，手动打开公告可直接确认；弹窗进场改为整张卡片与文字、按钮同步淡入缩放；底栏玻璃保留但降低模糊半径并使用近不透明同色遮罩，开启玻璃后的底色更接近关闭状态；分享入口动画放慢至更舒缓的节奏，初始圆点缩小，文字随卡片展开同步揭示，圆角全程使用最终值；停止投屏与接收投屏时串行化编解码资源释放并加固投影停止、服务类型切换和异常兜底，二级页转场期间暂停首页玻璃采样以降低卡顿。当前已通过全量 27 项 Flutter 测试与 Kotlin 编译；真机弹窗观感、动画手感、停止投屏稳定性与二级页帧率仍需验收。
 - BETA 61.0.1（versionCode 61）：修复局域网入站 Socket 在连接确认回调已开始监听后被重复监听的 `Bad state: Stream has already been listened to`，并补充真实 loopback Socket 回归测试；修复 Android 14+ 整屏采集授权后前台服务尚未完成 `startForeground` 就获取 `MediaProjection` 的时序竞态，服务就绪后再取投影、准备编码器并挂载，停止采集时释放投影，Dart 侧会回传授权取消、服务超时与启动失败原因；切页动画期间暂停底部玻璃的整树同步快照并复用上一帧模糊，底栏距屏幕下沿收紧至 8dp；分享开关后的入口改为顶部中央小圆点先停留、再连续向两侧和下方扩展为按钮卡片，备注先淡出、按钮文字最后淡入，修正按钮视觉层未随展开容器拉伸的问题。当前已通过全量 27 项 Flutter 测试与 Kotlin 编译，整屏采集、双设备局域网确认和动画手感仍需真机验收。
 - BETA 60.0.1（versionCode 60）：注册账号按钮改为先弹出单按钮确认框“确认手机号/邮箱绑定无误”，并删除注册勾选区与登录账号页的同款换绑备注；撤销同意注册协议弹窗补充“撤销后将自动注销账号。”，接入账号注销 API 调用边界与本地演示账号清理，真实服务端 DELETE 注销路由待后端接口接通；资料页“账号安全”入口调整为“注销账号”；分享说明更新为支持分享文件与远程连接好友设备收发消息；弹窗卡片随文字同步展开并拉齐选择弹窗与公告弹窗比例、节奏；优化页面切换、输入法展开/避让及输入框回位抖动，分享开关后的“进入设备与消息”按钮改为备注淡出后从中部向上舒展出现；卡片副标题字号统一为 11；登录页标题字号对齐“更新公告”，副标题间距同步上移。

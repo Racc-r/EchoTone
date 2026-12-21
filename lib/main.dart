@@ -500,9 +500,10 @@ class _HomePageState extends State<HomePage>
         _status = '验证码校验通过，局域网连接已建立';
       });
     } catch (error) {
+      final errorText = error.toString();
       setState(() {
         _remoteConnected = false;
-        _status = '局域网连接失败：$error';
+        _status = errorText.contains('不能连接自己') ? '无法与自己进行连接' : '局域网连接失败：$error';
       });
     }
   }
@@ -533,17 +534,7 @@ class _HomePageState extends State<HomePage>
       return;
     }
     if (!granted) {
-      if (mounted) {
-        setState(() {
-          _status = '未获得屏幕采集授权；请在系统弹窗中选择“整个屏幕”并允许。';
-        });
-      }
       return;
-    }
-    if (mounted) {
-      setState(() {
-        _status = '正在启动屏幕采集…';
-      });
     }
     try {
       await _screenMedia.startCapture(
@@ -552,11 +543,6 @@ class _HomePageState extends State<HomePage>
         fps: 30,
         bitrate: 4000000,
       );
-      if (mounted) {
-        setState(() {
-          _status = '屏幕采集已开始';
-        });
-      }
     } catch (error) {
       if (mounted) {
         setState(() {
@@ -655,10 +641,10 @@ class _HomePageState extends State<HomePage>
         final navDark = navTheme.colors.background.computeLuminance() < .5;
         final navFill =
             navDark ? const Color(0xFF2C2C2C) : const Color(0xFFFFFFFF);
-        // 底栏保留玻璃结构与轻微模糊，但用近不透明的同色遮罩压住背景，
+        // 底栏保留玻璃结构与原柔光模糊半径，并用近不透明的同色遮罩压住背景，
         // 让开启玻璃后的底色仍接近关闭时的实色导航栏。
         final navMaterial = MiuixGlassMaterial(
-          blurRadius: 10,
+          blurRadius: 12,
           first: MiuixGlassColorLayer(
             navDark ? const Color(0xF52C2C2C) : const Color(0xF5FFFFFF),
             MiuixGlassColorBlendMode.srcOver,
@@ -706,7 +692,11 @@ class _HomePageState extends State<HomePage>
                 shape: const StadiumBorder(),
               ),
               child: MiuixGlassNavigationBar(
-                backdrop: _glassBackdropActive ? _navBackdrop : null,
+                // 二级页进场/停留期间底栏被路由覆盖，不再保留玻璃采样纹理，
+                // 避免转场帧继续绘制不可见的模糊层。
+                backdrop: (!_secondaryRouteActive && _glassBackdropActive)
+                    ? _navBackdrop
+                    : null,
                 material: navMaterial,
                 items: [
                   MiuixGlassNavigationItem(
@@ -1008,7 +998,7 @@ class _ControlPanel extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (landscape) title,
-                  IndexedStack(
+                  EchoLazyIndexedStack(
                     index: roleIndex,
                     children: [master, host],
                   ),
@@ -1053,7 +1043,7 @@ class _ShareTabState extends State<ShareTab>
     _session.attachMediaController(widget.mediaController);
     _sharePanelController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 820),
+      duration: const Duration(milliseconds: 720),
     );
     // 备注先舒缓淡出；顶部中央小圆点短暂停留后再展开，文字随卡片裁切同步露出。
     _hintFade = Tween<double>(begin: 1, end: 0).animate(
@@ -1267,7 +1257,12 @@ class _ShareTabState extends State<ShareTab>
                                     child: SizedBox(
                                       width: width,
                                       height: height,
-                                      child: Center(
+                                      child: OverflowBox(
+                                        alignment: Alignment.center,
+                                        minWidth: 0,
+                                        maxWidth: double.infinity,
+                                        minHeight: 0,
+                                        maxHeight: double.infinity,
                                         child: Stack(
                                           alignment: Alignment.center,
                                           children: [
@@ -1744,84 +1739,91 @@ class _MessagePanelState extends State<_MessagePanel> {
                       },
                     ),
             ),
-            EchoKeyboardInsetPadding(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  0,
-                  EchoUiSpec.spaceMd,
-                  0,
-                  EchoUiSpec.spaceLg,
-                ),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 480),
-                    child: EchoGlassPanel(
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Material(
-                              type: MaterialType.transparency,
-                              child: TextField(
-                                controller: _inputController,
-                                style: const TextStyle(
-                                  fontSize: EchoUiSpec.fontSizeBody,
-                                  height: EchoUiSpec.lineHeightBody,
-                                ),
-                                decoration: InputDecoration(
-                                  hintText: '输入消息…',
-                                  hintStyle: TextStyle(
-                                    color: MiuixTheme.of(context)
-                                        .colors
-                                        .onSurfaceVariantSummary,
+            RepaintBoundary(
+              child: EchoKeyboardInsetPadding(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    0,
+                    EchoUiSpec.spaceMd,
+                    0,
+                    EchoUiSpec.spaceLg,
+                  ),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 480),
+                      child: MiuixCard(
+                        cornerRadius: EchoUiSpec.controlCornerRadius,
+                        insideMargin: const EdgeInsets.symmetric(
+                          horizontal: EchoUiSpec.spaceSm,
+                          vertical: 4,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Material(
+                                type: MaterialType.transparency,
+                                child: TextField(
+                                  controller: _inputController,
+                                  style: const TextStyle(
                                     fontSize: EchoUiSpec.fontSizeBody,
                                     height: EchoUiSpec.lineHeightBody,
                                   ),
-                                  border: InputBorder.none,
-                                  enabledBorder: InputBorder.none,
-                                  focusedBorder: InputBorder.none,
-                                  disabledBorder: InputBorder.none,
-                                  isDense: true,
-                                  contentPadding: EdgeInsets.zero,
+                                  decoration: InputDecoration(
+                                    hintText: '输入消息…',
+                                    hintStyle: TextStyle(
+                                      color: MiuixTheme.of(context)
+                                          .colors
+                                          .onSurfaceVariantSummary,
+                                      fontSize: EchoUiSpec.fontSizeBody,
+                                      height: EchoUiSpec.lineHeightBody,
+                                    ),
+                                    border: InputBorder.none,
+                                    enabledBorder: InputBorder.none,
+                                    focusedBorder: InputBorder.none,
+                                    disabledBorder: InputBorder.none,
+                                    isDense: true,
+                                    contentPadding: EdgeInsets.zero,
+                                  ),
+                                  minLines: 1,
+                                  maxLines: 1,
+                                  textInputAction: TextInputAction.send,
+                                  onSubmitted: (_) => _sendMessage(),
                                 ),
-                                minLines: 1,
-                                maxLines: 1,
-                                textInputAction: TextInputAction.send,
-                                onSubmitted: (_) => _sendMessage(),
                               ),
                             ),
-                          ),
-                          Semantics(
-                            label: '选择要发送的文件',
-                            button: true,
-                            child: MiuixIconButton(
-                              minWidth: AdaptiveLayout.minTouchTarget,
-                              minHeight: AdaptiveLayout.minTouchTarget,
-                              onPressed: _pickAndSendFile,
-                              child: const EchoIcon(
-                                icon: Icons.attach_file_outlined,
-                                size: EchoUiSpec.iconSizeButton,
-                                label: '选择要发送的文件',
+                            Semantics(
+                              label: '选择要发送的文件',
+                              button: true,
+                              child: MiuixIconButton(
+                                minWidth: AdaptiveLayout.minTouchTarget,
+                                minHeight: AdaptiveLayout.minTouchTarget,
+                                onPressed: _pickAndSendFile,
+                                child: const EchoIcon(
+                                  icon: Icons.attach_file_outlined,
+                                  size: EchoUiSpec.iconSizeButton,
+                                  label: '选择要发送的文件',
+                                ),
                               ),
                             ),
-                          ),
-                          Semantics(
-                            label: '发送消息',
-                            button: true,
-                            child: MiuixIconButton(
-                              minWidth: AdaptiveLayout.minTouchTarget,
-                              minHeight: AdaptiveLayout.minTouchTarget,
-                              onPressed: widget.session.isConnected
-                                  ? _sendMessage
-                                  : null,
-                              child: EchoIcon(
-                                icon: Icons.send_outlined,
-                                size: EchoUiSpec.iconSizeButton,
-                                disabled: !widget.session.isConnected,
-                                label: '发送消息',
+                            Semantics(
+                              label: '发送消息',
+                              button: true,
+                              child: MiuixIconButton(
+                                minWidth: AdaptiveLayout.minTouchTarget,
+                                minHeight: AdaptiveLayout.minTouchTarget,
+                                onPressed: widget.session.isConnected
+                                    ? _sendMessage
+                                    : null,
+                                child: EchoIcon(
+                                  icon: Icons.send_outlined,
+                                  size: EchoUiSpec.iconSizeButton,
+                                  disabled: !widget.session.isConnected,
+                                  label: '发送消息',
+                                ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -1870,7 +1872,7 @@ class _ShareWorkspacePageState extends State<_ShareWorkspacePage> {
               tabs: const ['局域网', '远程', '消息'],
               selectedIndex: _sectionIndex,
               onSelected: (index) => setState(() => _sectionIndex = index),
-              child: IndexedStack(
+              child: EchoLazyIndexedStack(
                 index: _sectionIndex,
                 children: [
                   _PeerPanel(session: widget.session),
@@ -2541,6 +2543,8 @@ class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
             child: EchoText(
               UpdateAnnouncementDialog.announcementBody,
               color: colors.onSurfaceVariantSummary,
+              fontSize: EchoDialogSpec.messageFontSize,
+              height: 1.45,
             ),
           ),
         ),

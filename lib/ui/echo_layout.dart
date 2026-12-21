@@ -93,6 +93,48 @@ class EchoFitContentScrollPhysics extends ClampingScrollPhysics {
       position.maxScrollExtent > 0;
 }
 
+/// 懒构建的标签页栈：首次进入只构建当前标签，访问过的标签保留状态，
+/// 避免二级页进场时同时初始化消息、设备列表和远程面板三套重页面。
+class EchoLazyIndexedStack extends StatefulWidget {
+  const EchoLazyIndexedStack({
+    super.key,
+    required this.index,
+    required this.children,
+  });
+
+  final int index;
+  final List<Widget> children;
+
+  @override
+  State<EchoLazyIndexedStack> createState() => _EchoLazyIndexedStackState();
+}
+
+class _EchoLazyIndexedStackState extends State<EchoLazyIndexedStack> {
+  late final Set<int> _builtIndexes = {widget.index};
+
+  @override
+  void didUpdateWidget(covariant EchoLazyIndexedStack oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.index != oldWidget.index) {
+      _builtIndexes.add(widget.index);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      alignment: AlignmentDirectional.topStart,
+      children: List.generate(widget.children.length, (index) {
+        final built = _builtIndexes.contains(index);
+        return Offstage(
+          offstage: index != widget.index,
+          child: built ? widget.children[index] : const SizedBox.shrink(),
+        );
+      }),
+    );
+  }
+}
+
 /// 首页角色切换与二级页“设备 / 消息”切换共用的标签栏布局。
 ///
 /// 标签栏高度、标签间距、分组卡片间距和下方可滚动业务区域统一复用同一套结构。

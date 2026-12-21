@@ -778,6 +778,15 @@ class EchoDialogSpec {
   /// 内容较短时允许的最大高度占视口比例，超出后正文滚动。
   static const double maxHeightRatio = 0.72;
 
+  /// 弹窗标题字号：比页面主标题收敛一档，避免小屏弹窗显得拥挤。
+  static const double titleFontSize = 16;
+
+  /// 弹窗正文字号：长公告与确认文案统一使用更紧凑的阅读字号。
+  static const double messageFontSize = 14;
+
+  /// 弹窗操作按钮字号。
+  static const double actionFontSize = 14;
+
   /// 标题与正文之间的间距。
   static const double titleMessageGap = 12;
 
@@ -813,14 +822,15 @@ class _EchoDialogTransitionState extends State<EchoDialogTransition>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 240),
+      duration: const Duration(milliseconds: 300),
     );
     _opacity = CurvedAnimation(
       parent: _controller,
       curve: Curves.easeOutCubic,
     );
-    _scale = Tween<double>(begin: 0.96, end: 1).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
+    // 卡片、标题、正文和按钮都在同一个过渡内，使用同一套轻微回弹弹出曲线。
+    _scale = Tween<double>(begin: 0.92, end: 1).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeOutBack),
     );
     _controller.forward();
   }
@@ -862,6 +872,8 @@ class EchoDialogMessage extends StatelessWidget {
       child: EchoText(
         message,
         color: color ?? colors.onSurfaceVariantSummary,
+        fontSize: EchoDialogSpec.messageFontSize,
+        height: 1.45,
       ),
     );
   }
@@ -899,7 +911,12 @@ class EchoDialogScaffold extends StatelessWidget {
             primary ? MiuixButtonDefaults.buttonColorsPrimary(context) : null,
         child: Row(
           mainAxisSize: MainAxisSize.min,
-          children: [EchoText(label)],
+          children: [
+            EchoText(
+              label,
+              fontSize: EchoDialogSpec.actionFontSize,
+            ),
+          ],
         ),
       ),
     );
@@ -943,7 +960,7 @@ class EchoDialogScaffold extends StatelessWidget {
                     Expanded(
                       child: EchoText(
                         title,
-                        fontSize: EchoUiSpec.fontSizeTitle,
+                        fontSize: EchoDialogSpec.titleFontSize,
                         fontWeight: EchoUiSpec.fontWeightTitle,
                       ),
                     ),
