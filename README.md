@@ -2,7 +2,7 @@
 
 ## 版本
 - Release：versionName `ALPHA-0.0.2.3-261203.0.1`，versionCode `23`
-- Debug：versionName `BETA-0.1.0.0-60.0.1`，versionCode `60`
+- Debug：versionName `BETA-0.1.0.0-61.0.1`，versionCode `61`
 - UI：按 `flutter_miuix` / Miuix Skill 的 HyperOS 风格组件组织；本地 Skill 指南位于 `.claude/skills/flutter-miuix/`。
 
 ## 技术栈
@@ -31,7 +31,7 @@
 - Flutter 3.50.1 stable、Dart 3.14.0、Rust 1.100.1 已在本环境安装验证；Rust Android cdylib 已随 APK 打包到 arm64-v8a 与 armeabi-v7a。
 - 0.0.1.7 起使用 release 构建；APK 使用独立 `android/app/release.jks` 签名。
 - Release 构建配置：applicationId `com.qikexing.echotone`；versionCode `23`；versionName `ALPHA-0.0.2.3-261203.0.1`；minSdk 24；targetSdk 37；ABI `arm64-v8a`、`armeabi-v7a`。
-- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `60`；versionName `BETA-0.1.0.0-60.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
+- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `61`；versionName `BETA-0.1.0.0-61.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
 - 前端源码留在 `main`，后端源码分别留在三个后端分支；各分支保持独立，不执行分支合并；后端能力仍未在界面正式接线。
 
 ## 小米澎湃OS 适配（对照开放平台官方标准实现）
@@ -70,6 +70,7 @@
 - 运行时权限由 `lib/core/permission_guard.dart` 按具体业务动作申请；厂商 ROM 的特殊行为待真机核对。
 
 ## 本版已完成
+- BETA 61.0.1（versionCode 61）：修复局域网入站 Socket 在连接确认回调已开始监听后被重复监听的 `Bad state: Stream has already been listened to`，并补充真实 loopback Socket 回归测试；修复 Android 14+ 整屏采集授权后前台服务尚未完成 `startForeground` 就获取 `MediaProjection` 的时序竞态，服务就绪后再取投影、准备编码器并挂载，停止采集时释放投影，Dart 侧会回传授权取消、服务超时与启动失败原因；切页动画期间暂停底部玻璃的整树同步快照并复用上一帧模糊，底栏距屏幕下沿收紧至 8dp；分享开关后的入口改为顶部中央小圆点先停留、再连续向两侧和下方扩展为按钮卡片，备注先淡出、按钮文字最后淡入，修正按钮视觉层未随展开容器拉伸的问题。当前已通过全量 27 项 Flutter 测试与 Kotlin 编译，整屏采集、双设备局域网确认和动画手感仍需真机验收。
 - BETA 60.0.1（versionCode 60）：注册账号按钮改为先弹出单按钮确认框“确认手机号/邮箱绑定无误”，并删除注册勾选区与登录账号页的同款换绑备注；撤销同意注册协议弹窗补充“撤销后将自动注销账号。”，接入账号注销 API 调用边界与本地演示账号清理，真实服务端 DELETE 注销路由待后端接口接通；资料页“账号安全”入口调整为“注销账号”；分享说明更新为支持分享文件与远程连接好友设备收发消息；弹窗卡片随文字同步展开并拉齐选择弹窗与公告弹窗比例、节奏；优化页面切换、输入法展开/避让及输入框回位抖动，分享开关后的“进入设备与消息”按钮改为备注淡出后从中部向上舒展出现；卡片副标题字号统一为 11；登录页标题字号对齐“更新公告”，副标题间距同步上移。
 - BETA 59.0.1（versionCode 59）：绑定手机号/邮箱前增加不可换绑确认弹窗，注册协议勾选内容后追加同一提示；选择类弹窗与公告弹窗的卡片比例、间距与弹出动画统一并优化；分享说明补充“分享文件/远程连接好友设备收发消息”；卡片副标题字号统一缩小一档（12→11），覆盖共享 EchoCardHeader 及两处同构自定义卡片。
 - BETA 58.0.1（versionCode 58）：账号信息页原“协议同意”卡片标题调整为“账号安全”；用户名输入框改为只读，手机号、邮箱统一使用输入框样式，未绑定时在输入框内显示“去绑定”按钮卡片。

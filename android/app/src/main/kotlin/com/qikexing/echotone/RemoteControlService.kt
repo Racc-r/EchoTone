@@ -10,6 +10,8 @@ import android.content.pm.ServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /// 前台服务骨架：承载屏幕采集、MediaCodec 帧缓冲与后台连接保活。
 /// MediaProjection 授权桥接、编码码流 Socket 发送与解码纹理渲染在后续版本接入；当前维持服务生命周期与状态通知。
@@ -22,6 +24,36 @@ class RemoteControlService : Service() {
         const val ACTION_START = "com.qikexing.echotone.action.START"
         const val ACTION_STOP = "com.qikexing.echotone.action.STOP"
         const val ACTION_CAPTURE = "com.qikexing.echotone.action.CAPTURE"
+
+        private val captureReadyLock = Any()
+
+        @Volatile
+        private var captureReadyLatch: CountDownLatch? = null
+
+        fun prepareCaptureReady(): CountDownLatch = synchronized(captureReadyLock) {
+            CountDownLatch(1).also { latch ->
+                captureReadyLatch = latch
+            }
+        }
+
+        fun awaitCaptureReady(timeoutMs: Long): Boolean {
+            val latch = synchronized(captureReadyLock) { captureReadyLatch }
+                ?: return false
+            return try {
+                latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                false
+            }
+        }
+
+        fun clearCaptureReady(latch: CountDownLatch) {
+            synchronized(captureReadyLock) {
+                if (captureReadyLatch === latch) {
+                    captureReadyLatch = null
+                }
+            }
+        }
     }
 
     override fun onCreate() {
@@ -43,8 +75,14 @@ class RemoteControlService : Service() {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
             }
             startForeground(NOTIFICATION_ID, notification, foregroundType)
+            if (intent?.action == ACTION_CAPTURE) {
+                captureReadyLatch?.countDown()
+            }
         } else {
             startForeground(NOTIFICATION_ID, notification)
+            if (intent?.action == ACTION_CAPTURE) {
+                captureReadyLatch?.countDown()
+            }
         }
         acquireWifiLock()
         return START_STICKY

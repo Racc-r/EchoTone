@@ -7,8 +7,7 @@ import '../network/share_message.dart';
 
 /// 绑定 / 换绑不可更改提示文案；确认弹窗正文与注册确认框共用本句，
 /// 避免两处文案漂移。
-const String echoBindImmutableNotice =
-    '手机号/邮箱绑定后暂不支持换绑，请注意绑定手机号/邮箱是否正确。';
+const String echoBindImmutableNotice = '手机号/邮箱绑定后暂不支持换绑，请注意绑定手机号/邮箱是否正确。';
 
 /// EchoTone 共享设计系统：设计 token、动效/触感入口与统一外观组件。
 ///
@@ -279,21 +278,8 @@ class EchoCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = MiuixTheme.of(context);
-    final light = theme.brightness == Brightness.light;
-    final shadows = light
-        ? <BoxShadow>[
-            BoxShadow(
-              color: theme.colors.onSurface.withValues(alpha: 0.11),
-              blurRadius: 7,
-              offset: const Offset(0, 2),
-            ),
-          ]
-        : const <BoxShadow>[];
-
-    return Container(
-      margin: margin,
-      decoration: BoxDecoration(boxShadow: shadows),
+    return Padding(
+      padding: margin,
       child: MiuixCard(
         cornerRadius: cornerRadius,
         insideMargin: padding,
@@ -400,6 +386,8 @@ class EchoCardHeader extends StatelessWidget {
     this.subtitle,
     this.trailing,
     this.largeTitle = false,
+    this.titleHeight,
+    this.subtitleGap,
   });
 
   final IconData icon;
@@ -407,6 +395,8 @@ class EchoCardHeader extends StatelessWidget {
   final String? subtitle;
   final Widget? trailing;
   final bool largeTitle;
+  final double? titleHeight;
+  final double? subtitleGap;
 
   @override
   Widget build(BuildContext context) {
@@ -439,9 +429,10 @@ class EchoCardHeader extends StatelessWidget {
                     ? EchoUiSpec.fontSizeTitle
                     : EchoUiSpec.fontSizeBody,
                 fontWeight: EchoUiSpec.fontWeightTitle,
+                height: titleHeight,
               ),
               if (subtitle != null && subtitle!.isNotEmpty) ...[
-                const SizedBox(height: EchoUiSpec.spaceXs),
+                SizedBox(height: subtitleGap ?? EchoUiSpec.spaceXs),
                 EchoText(
                   subtitle!,
                   color: colors.onSurfaceVariantSummary,
@@ -762,19 +753,19 @@ Future<void> showEchoAlertDialog(
 /// 弹窗共享视觉规范：圆角、内边距、间距、最大尺寸与按钮排布统一取自本类，
 /// 选择类确认弹窗、单按钮提示弹窗与更新公告弹窗共用同一套比例。
 ///
-/// 数值对齐 `MiuixDialogDefaults`（maxWidth 420、cornerRadius 32、insideMargin 24）
-/// 与项目卡片 token；长文本通过 [Flexible] + [SingleChildScrollView] 获得最大高度限制。
+/// 数值以原更新公告弹窗为准：maxWidth 420、圆角 20、内边距 16；
+/// 长文本通过 [Flexible] + [SingleChildScrollView] 获得最大高度限制。
 class EchoDialogSpec {
   EchoDialogSpec._();
 
   /// 卡片最大宽度（Miuix `MiuixDialogDefaults.maxWidth = 420`）。
   static const double maxWidth = 420;
 
-  /// 卡片圆角（Miuix `MiuixDialogDefaults.cornerRadius = 32`）。
-  static const double cornerRadius = 32;
+  /// 卡片圆角：与原更新公告弹窗一致。
+  static const double cornerRadius = EchoUiSpec.cardCornerRadius;
 
-  /// 卡片内边距（Miuix `MiuixDialogDefaults.insideMargin = Size(24, 24)`）。
-  static const EdgeInsets insideMargin = EdgeInsets.all(24);
+  /// 卡片内边距：与原更新公告弹窗一致。
+  static const EdgeInsets insideMargin = EdgeInsets.all(EchoUiSpec.spaceLg);
 
   /// 内容较短时允许的最大高度占视口比例，超出后正文滚动。
   static const double maxHeightRatio = 0.72;
@@ -782,8 +773,8 @@ class EchoDialogSpec {
   /// 标题与正文之间的间距。
   static const double titleMessageGap = 12;
 
-  /// 正文与按钮行之间的间距。
-  static const double messageActionsGap = 20;
+  /// 正文与按钮行之间的间距：与原更新公告弹窗一致。
+  static const double messageActionsGap = EchoUiSpec.spaceLg;
 
   /// 按钮之间的横向间距。
   static const double actionGap = 8;
@@ -792,66 +783,15 @@ class EchoDialogSpec {
   static const MainAxisAlignment actionsAlignment = MainAxisAlignment.end;
 }
 
-/// 弹窗过渡动画：透明度 + 轻微缩放 + 纵向位移协调进场/退场；
-/// 曲线与时长统一走 [EchoMotion]，不破坏既有防重复点击的按钮禁用态。
-class EchoDialogTransition extends StatefulWidget {
+/// 新弹窗保留与原更新公告一致的系统弹窗进场节奏；
+/// 不再在 Dialog 内部额外叠加缩放/位移，避免卡片背景与内容动画不同步。
+class EchoDialogTransition extends StatelessWidget {
   const EchoDialogTransition({super.key, required this.child});
 
   final Widget child;
 
   @override
-  State<EchoDialogTransition> createState() => _EchoDialogTransitionState();
-}
-
-class _EchoDialogTransitionState extends State<EchoDialogTransition>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  late final CurvedAnimation _progress;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: EchoMotion.dialogEnterDuration,
-      reverseDuration: EchoMotion.dialogExitDuration,
-    );
-    _progress = CurvedAnimation(
-      parent: _controller,
-      curve: EchoMotion.dialogEnterCurve,
-      reverseCurve: EchoMotion.dialogExitCurve,
-    );
-    _controller.forward();
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final progress = _progress;
-    return AnimatedBuilder(
-      animation: progress,
-      builder: (context, child) {
-        final t = progress.value;
-        // 进场：0.96 → 1.0 轻微回弹缩放；退场：1.0 → 0.96 收拢。
-        final scale = 0.96 + 0.04 * t;
-        // 位移：进场自下方 12dp 抬入；退场向下方收拢。
-        final offset = 12 * (1 - t);
-        return Opacity(
-          opacity: t.clamp(0.0, 1.0),
-          child: Transform.translate(
-            offset: Offset(0, offset),
-            child: Transform.scale(scale: scale, child: child),
-          ),
-        );
-      },
-      child: widget.child,
-    );
-  }
+  Widget build(BuildContext context) => child;
 }
 
 class EchoConfirmDialog extends StatelessWidget {

@@ -43,6 +43,7 @@ class MainActivity : FlutterActivity() {
         const val OPEN_SHARE_EXTRA = "open_share"
         const val DIALOG_LOG_LIMIT = 6000
         const val PROJECTION_REQUEST_CODE = 1001
+        const val CAPTURE_SERVICE_READY_TIMEOUT_MS = 2_000L
         const val LOCAL_NETWORK_CHANNEL = "com.qikexing.echotone/local_network"
         const val LOCAL_NETWORK_REQUEST_CODE = 1002
         const val PERMISSION_ACCESS_LOCAL_NETWORK =
@@ -58,6 +59,7 @@ class MainActivity : FlutterActivity() {
     private var pendingProjection: MediaProjection? = null
     private var projectionResultCode = 0
     private var projectionData: Intent? = null
+    private var captureStartInProgress = false
     private var pendingProjectionResult: MethodChannel.Result? = null
     private var pendingLocalNetworkResult: MethodChannel.Result? = null
 
@@ -240,34 +242,11 @@ class MainActivity : FlutterActivity() {
                         }
         startActivityForResult(intent, PROJECTION_REQUEST_CODE)
                     }
-                    "startCapture" -> try {
-                        val width = call.argument<Int>("width") ?: 1280
-                        val height = call.argument<Int>("height") ?: 720
-                        val fps = call.argument<Int>("fps") ?: 30
-                        val bitrate = call.argument<Int>("bitrate") ?: 4_000_000
-                        val resultCode = projectionResultCode
-                        val data = projectionData
-                        val projection = pendingProjection ?: run {
-                            if (resultCode != RESULT_OK || data == null) {
-                                null
-                            } else {
-                                projectionManager.getMediaProjection(resultCode, data)
-                            }
-                        }
-                        pendingProjection = projection
-                        if (projection == null) {
-                            result.error("SCREEN_CAPTURE_DENIED", "屏幕采集授权无效", null)
-                            return@setMethodCallHandler
-                        }
-                        startProjectionService()
-                        screenMediaCodec.prepareEncoder(width, height, fps, bitrate)
-                        screenMediaCodec.attachProjection(projection)
-                        result.success(true)
-                    } catch (error: Exception) {
-                        result.error("SCREEN_CAPTURE_FAILED", error.message, null)
-                    }
+                    "startCapture" -> startCapture(call, result)
                     "stopCapture" -> try {
                         screenMediaCodec.stopEncoder()
+                        pendingProjection?.stop()
+                        pendingProjection = null
                         result.success(true)
                     } catch (error: Exception) {
                         result.error("SCREEN_CAPTURE_STOP_FAILED", error.message, null)
@@ -379,6 +358,76 @@ class MainActivity : FlutterActivity() {
             else -> service.dispatchTap(x, y, 120)
         }
         result.success(true)
+    }
+
+    private fun startCapture(
+        call: io.flutter.plugin.common.MethodCall,
+        result: MethodChannel.Result,
+    ) {
+        if (captureStartInProgress) {
+            result.error(
+                "SCREEN_CAPTURE_IN_PROGRESS",
+                "屏幕采集正在启动，请稍候",
+                null,
+            )
+            return
+        }
+
+        val width = call.argument<Int>("width") ?: 1280
+        val height = call.argument<Int>("height") ?: 720
+        val fps = call.argument<Int>("fps") ?: 30
+        val bitrate = call.argument<Int>("bitrate") ?: 4_000_000
+        val resultCode = projectionResultCode
+        val data = projectionData
+        val existingProjection = pendingProjection
+
+        if (
+            existingProjection == null &&
+            (resultCode != RESULT_OK || data == null)
+        ) {
+            result.error("SCREEN_CAPTURE_DENIED", "屏幕采集授权无效或已取消", null)
+            return
+        }
+        val safeData = data
+
+        captureStartInProgress = true
+        val readyLatch = RemoteControlService.prepareCaptureReady()
+        startProjectionService()
+
+        Thread {
+            val serviceReady =
+                RemoteControlService.awaitCaptureReady(CAPTURE_SERVICE_READY_TIMEOUT_MS)
+            runOnUiThread {
+                try {
+                    if (!serviceReady) {
+                        throw IllegalStateException("采集前台服务启动超时，请重试")
+                    }
+
+                    val projection = existingProjection
+                        ?: projectionManager.getMediaProjection(
+                            resultCode,
+                            requireNotNull(safeData),
+                        )
+                    if (projection == null) {
+                        throw IllegalStateException("无法获取屏幕采集授权")
+                    }
+                    pendingProjection = projection
+                    screenMediaCodec.prepareEncoder(width, height, fps, bitrate)
+                    screenMediaCodec.attachProjection(projection)
+                    result.success(true)
+                } catch (error: Exception) {
+                    pendingProjection = null
+                    result.error(
+                        "SCREEN_CAPTURE_FAILED",
+                        error.message ?: "屏幕采集启动失败",
+                        null,
+                    )
+                } finally {
+                    captureStartInProgress = false
+                    RemoteControlService.clearCaptureReady(readyLatch)
+                }
+            }
+        }.start()
     }
 
     private fun startProjectionService() {

@@ -78,17 +78,19 @@ class _HyperOsPageTransitionsBuilder extends PageTransitionsBuilder {
       reverseCurve: MiuixMotion.standardAccelerate,
     );
 
-    return SlideTransition(
-      position: Tween<Offset>(
-        begin: const Offset(1, 0),
-        end: Offset.zero,
-      ).animate(openCurve),
+    return RepaintBoundary(
       child: SlideTransition(
         position: Tween<Offset>(
-          begin: Offset.zero,
-          end: const Offset(-0.12, 0),
-        ).animate(coverCurve),
-        child: child,
+          begin: const Offset(1, 0),
+          end: Offset.zero,
+        ).animate(openCurve),
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: Offset.zero,
+            end: const Offset(-0.12, 0),
+          ).animate(coverCurve),
+          child: child,
+        ),
       ),
     );
   }
@@ -247,9 +249,15 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   int _bottomIndex = 0;
   int _roleIndex = 0;
   bool _glassBackdropActive = false;
+  bool _tabTransitioning = false;
   final GlobalKey _bodyKey = GlobalKey();
   int _pageSlide = 1;
   late final AnimationController _pageTransition;
+
+  /// 切页变换期间暂停底部玻璃的整树像素快照；导航继续使用上一帧模糊结果，
+  /// 避免每帧 toImageSync 与页面透明度/位移同时抢占 GPU。
+  bool get _backdropCaptureEnabled =>
+      _glassBackdropActive && !_tabTransitioning;
 
   @override
   void initState() {
@@ -258,7 +266,18 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       vsync: this,
       duration: const Duration(milliseconds: 240),
       value: 1,
-    );
+    )..addStatusListener((status) {
+        if (status != AnimationStatus.completed &&
+            status != AnimationStatus.dismissed) {
+          return;
+        }
+        if (_tabTransitioning && mounted) {
+          setState(() => _tabTransitioning = false);
+        }
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _evaluateGlassBackdrop(),
+        );
+      });
     _controlSession.onControlEvent = (event) {
       ControlInjectionController.instance.inject(event);
     };
@@ -389,9 +408,12 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     }
     _session.attach(video: false, control: false, remote: endpoint);
     await _controlSession.startHost();
-    _lan.confirmIncoming = (socket, remote) {
-      _controlSession.attachSocket(socket, remote);
-      return _confirmControlIncoming(socket, remote);
+    _lan.confirmIncoming = (socket, remote) async {
+      final allowed = await _confirmControlIncoming(socket, remote);
+      if (allowed) {
+        _controlSession.attachSocket(socket, remote);
+      }
+      return allowed;
     };
     _ble.emitHostAdvertisement(code: code, endpoint: endpoint);
   }
@@ -490,17 +512,46 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     bool granted = false;
     try {
       granted = await _screenMedia.requestProjection();
-    } catch (_) {
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _status = '无法发起屏幕采集授权：$error';
+        });
+      }
       return;
     }
-    if (!granted) return;
-    if (mounted) setState(() {});
-    await _screenMedia.startCapture(
-      width: 1280,
-      height: 720,
-      fps: 30,
-      bitrate: 4000000,
-    );
+    if (!granted) {
+      if (mounted) {
+        setState(() {
+          _status = '未获得屏幕采集授权；请在系统弹窗中选择“整个屏幕”并允许。';
+        });
+      }
+      return;
+    }
+    if (mounted) {
+      setState(() {
+        _status = '正在启动屏幕采集…';
+      });
+    }
+    try {
+      await _screenMedia.startCapture(
+        width: 1280,
+        height: 720,
+        fps: 30,
+        bitrate: 4000000,
+      );
+      if (mounted) {
+        setState(() {
+          _status = '屏幕采集已开始';
+        });
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _status = '屏幕采集启动失败：$error';
+        });
+      }
+    }
   }
 
   Future<void> _toggleScreenDecoder() async {
@@ -562,6 +613,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     setState(() {
       _bottomIndex = index;
       _pageSlide = forward ? 1 : -1;
+      _tabTransitioning = true;
     });
     if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
       _pageTransition.value = 1;
@@ -685,7 +737,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
               return EchoResponsiveBody(
                 scaffoldPadding: padding,
                 constraints: bodyConstraints,
-                child: MiuixLayerBackdropCapture(
+                child: _OptionalLayerBackdropCapture(
+                  enabled: _backdropCaptureEnabled,
                   backdrop: _navBackdrop,
                   pixelRatio: 1.0,
                   child: NotificationListener<ScrollNotification>(
@@ -693,60 +746,63 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                       _updateGlassBackdrop(notification);
                       return false;
                     },
-                    child: AnimatedBuilder(
-                      animation: _pageTransition,
-                      child: IndexedStack(
-                        key: _bodyKey,
-                        index: _bottomIndex,
-                        children: [
-                          _ControlPanel(
-                            roleIndex: _roleIndex,
-                            onRoleChanged: (index) =>
-                                setState(() => _roleIndex = index),
-                            master: MasterTab(
-                              permissionsReady: _discoveryReady,
-                              status: _status,
-                              codeController: _codeController,
-                              connected: _remoteConnected,
-                              decoderActive: _screenMedia.decoderActive,
-                              onConnect: _connectRemote,
-                              onDisconnect: _disconnectRemote,
-                              onOpenSettings: _permissions.openSettingsIfNeeded,
-                              textureId: _screenMedia.textureId,
-                              onToggleDecoder: _toggleScreenDecoder,
-                              onControlEvent: (event) =>
-                                  _controlSession.sendControlEvent(event),
+                    child: RepaintBoundary(
+                      child: AnimatedBuilder(
+                        animation: _pageTransition,
+                        child: IndexedStack(
+                          key: _bodyKey,
+                          index: _bottomIndex,
+                          children: [
+                            _ControlPanel(
+                              roleIndex: _roleIndex,
+                              onRoleChanged: (index) =>
+                                  setState(() => _roleIndex = index),
+                              master: MasterTab(
+                                permissionsReady: _discoveryReady,
+                                status: _status,
+                                codeController: _codeController,
+                                connected: _remoteConnected,
+                                decoderActive: _screenMedia.decoderActive,
+                                onConnect: _connectRemote,
+                                onDisconnect: _disconnectRemote,
+                                onOpenSettings:
+                                    _permissions.openSettingsIfNeeded,
+                                textureId: _screenMedia.textureId,
+                                onToggleDecoder: _toggleScreenDecoder,
+                                onControlEvent: (event) =>
+                                    _controlSession.sendControlEvent(event),
+                              ),
+                              host: HostTab(
+                                permissionsReady: _discoveryReady,
+                                pairingCode: _pair.activeCode,
+                                codeExpired: _pair.codeExpired,
+                                connected: _hostConnected,
+                                captureActive: _screenMedia.captureActive,
+                                onStart: _startHost,
+                                onToggleCapture: _screenMedia.captureActive
+                                    ? _stopScreenCapture
+                                    : _startScreenCapture,
+                                onOpenAccessibility: ControlInjectionController
+                                    .instance.openAccessibilitySettings,
+                              ),
                             ),
-                            host: HostTab(
-                              permissionsReady: _discoveryReady,
-                              pairingCode: _pair.activeCode,
-                              codeExpired: _pair.codeExpired,
-                              connected: _hostConnected,
-                              captureActive: _screenMedia.captureActive,
-                              onStart: _startHost,
-                              onToggleCapture: _screenMedia.captureActive
-                                  ? _stopScreenCapture
-                                  : _startScreenCapture,
-                              onOpenAccessibility:
-                                  ControlInjectionController.instance
-                                      .openAccessibilitySettings,
+                            ShareTab(mediaController: _screenMedia),
+                            ProfileTab(active: _bottomIndex == 2),
+                          ],
+                        ),
+                        builder: (context, child) {
+                          final progress = Curves.easeOutCubic
+                              .transform(_pageTransition.value);
+                          return Opacity(
+                            opacity: 0.35 + 0.65 * progress,
+                            child: Transform.translate(
+                              offset:
+                                  Offset(_pageSlide * 10 * (1 - progress), 0),
+                              child: child,
                             ),
-                          ),
-                          ShareTab(mediaController: _screenMedia),
-                          ProfileTab(active: _bottomIndex == 2),
-                        ],
+                          );
+                        },
                       ),
-                      builder: (context, child) {
-                        final progress = Curves.easeOutCubic
-                            .transform(_pageTransition.value);
-                        return Opacity(
-                          opacity: 0.35 + 0.65 * progress,
-                          child: Transform.translate(
-                            offset: Offset(_pageSlide * 10 * (1 - progress), 0),
-                            child: child,
-                          ),
-                        );
-                      },
                     ),
                   ),
                 ),
@@ -831,6 +887,30 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
           },
         );
       },
+    );
+  }
+}
+
+class _OptionalLayerBackdropCapture extends StatelessWidget {
+  const _OptionalLayerBackdropCapture({
+    required this.enabled,
+    required this.backdrop,
+    required this.child,
+    this.pixelRatio,
+  });
+
+  final bool enabled;
+  final MiuixLayerBackdrop backdrop;
+  final Widget child;
+  final double? pixelRatio;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!enabled) return child;
+    return MiuixLayerBackdropCapture(
+      backdrop: backdrop,
+      pixelRatio: pixelRatio,
+      child: child,
     );
   }
 }
@@ -936,11 +1016,12 @@ class _ShareTabState extends State<ShareTab>
   final ShareSession _session = ShareSession();
   final PermissionGuard _permissions = PermissionGuard();
 
-  /// 开启分享后的序列动画：前半段备注淡出，后半段按钮自上而下舒展出现。
+  /// 开启分享后的序列动画：备注先舒缓淡出，随后顶部中央圆点横向、纵向展开成按钮。
   late final AnimationController _sharePanelController;
   late final Animation<double> _hintFade;
   late final Animation<double> _buttonFade;
-  late final Animation<double> _buttonGrow;
+  late final Animation<double> _buttonExpand;
+  late final Animation<double> _buttonContentFade;
 
   /// 记录上一次是否处于已开启状态，供监听回调识别开关沿。
   bool _wasActive = false;
@@ -953,25 +1034,31 @@ class _ShareTabState extends State<ShareTab>
     _session.attachMediaController(widget.mediaController);
     _sharePanelController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 320),
+      duration: const Duration(milliseconds: 640),
     );
-    // 备注：0 → 0.45 舒缓淡出；按钮：0.55 → 1.0 淡入 + 纵向舒展。
+    // 备注先淡出；顶部中央圆点短暂停留后向两侧和下方展开，按钮文字最后淡入。
     _hintFade = Tween<double>(begin: 1, end: 0).animate(
       CurvedAnimation(
         parent: _sharePanelController,
-        curve: const Interval(0, 0.45, curve: Curves.easeOutCubic),
+        curve: const Interval(0, 0.32, curve: Curves.easeOutCubic),
       ),
     );
     _buttonFade = Tween<double>(begin: 0, end: 1).animate(
       CurvedAnimation(
         parent: _sharePanelController,
-        curve: const Interval(0.55, 1, curve: Curves.easeOutCubic),
+        curve: const Interval(0.24, 0.44, curve: Curves.easeOutCubic),
       ),
     );
-    _buttonGrow = Tween<double>(begin: 0, end: 1).animate(
+    _buttonExpand = Tween<double>(begin: 0, end: 1).animate(
       CurvedAnimation(
         parent: _sharePanelController,
-        curve: const Interval(0.55, 1, curve: EchoMotion.spatialCurve),
+        curve: const Interval(0.30, 0.86, curve: Curves.easeOutCubic),
+      ),
+    );
+    _buttonContentFade = Tween<double>(begin: 0, end: 1).animate(
+      CurvedAnimation(
+        parent: _sharePanelController,
+        curve: const Interval(0.66, 1, curve: Curves.easeOutCubic),
       ),
     );
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -1066,111 +1153,169 @@ class _ShareTabState extends State<ShareTab>
               padding: scrollPadding,
               physics: const EchoFitContentScrollPhysics(),
               child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const _PageTitle(
-                title: '分享',
-                icon: Icons.screen_share_outlined,
-              ),
-              const SizedBox(height: EchoUiSpec.cardGap),
-              EchoCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    EchoCardHeader(
-                      icon: Icons.wifi_outlined,
-                      title: '局域网聊天与文件传输',
-                      subtitle: _session.status,
-                    ),
-                    const SizedBox(height: EchoUiSpec.spaceLg),
-                    if (_session.isActive)
-                      SizedBox(
-                        width: double.infinity,
-                        child: EchoButton(
-                          onPressed: _session.stopHost,
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              EchoIcon(
-                                icon: Icons.stop_circle_outlined,
-                                size: EchoUiSpec.iconSizeButton,
-                              ),
-                              SizedBox(width: EchoUiSpec.spaceSm),
-                              EchoText('关闭本机分享'),
-                            ],
-                          ),
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const _PageTitle(
+                    title: '分享',
+                    icon: Icons.screen_share_outlined,
+                  ),
+                  const SizedBox(height: EchoUiSpec.cardGap),
+                  EchoCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        EchoCardHeader(
+                          icon: Icons.wifi_outlined,
+                          title: '局域网聊天与文件传输',
+                          subtitle: _session.status,
                         ),
-                      )
-                    else
-                      SizedBox(
-                        width: double.infinity,
-                        child: EchoButton(
-                          onPressed: _startShare,
-                          colors:
-                              MiuixButtonDefaults.buttonColorsPrimary(context),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              EchoIcon(
-                                icon: Icons.wifi_tethering_outlined,
-                                size: EchoUiSpec.iconSizeButton,
+                        const SizedBox(height: EchoUiSpec.spaceLg),
+                        if (_session.isActive)
+                          SizedBox(
+                            width: double.infinity,
+                            child: EchoButton(
+                              onPressed: _session.stopHost,
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  EchoIcon(
+                                    icon: Icons.stop_circle_outlined,
+                                    size: EchoUiSpec.iconSizeButton,
+                                  ),
+                                  SizedBox(width: EchoUiSpec.spaceSm),
+                                  EchoText('关闭本机分享'),
+                                ],
                               ),
-                              SizedBox(width: EchoUiSpec.spaceSm),
-                              EchoText('开启本机分享'),
-                            ],
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: EchoUiSpec.spaceMd),
-              if (_session.isActive)
-                FadeTransition(
-                  opacity: _buttonFade,
-                  child: Transform.scale(
-                    scaleY: _buttonGrow.value,
-                    scaleX: 1,
-                    alignment: Alignment.topCenter,
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: EchoButton(
-                        onPressed: _openWorkspace,
-                        colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            EchoIcon(
-                              icon: Icons.swap_horiz_outlined,
-                              size: EchoUiSpec.iconSizeButton,
                             ),
-                            SizedBox(width: EchoUiSpec.spaceSm),
-                            EchoText('进入设备与消息'),
-                          ],
+                          )
+                        else
+                          SizedBox(
+                            width: double.infinity,
+                            child: EchoButton(
+                              onPressed: _startShare,
+                              colors: MiuixButtonDefaults.buttonColorsPrimary(
+                                  context),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  EchoIcon(
+                                    icon: Icons.wifi_tethering_outlined,
+                                    size: EchoUiSpec.iconSizeButton,
+                                  ),
+                                  SizedBox(width: EchoUiSpec.spaceSm),
+                                  EchoText('开启本机分享'),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: EchoUiSpec.spaceMd),
+                  if (_session.isActive)
+                    FadeTransition(
+                      opacity: _buttonFade,
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          const dotSize = 20.0;
+                          const finalHeight = EchoUiSpec.touchTargetMin;
+                          final maxWidth = constraints.maxWidth;
+                          final buttonColors =
+                              MiuixButtonDefaults.buttonColorsPrimary(context);
+                          return AnimatedBuilder(
+                            animation: _buttonExpand,
+                            builder: (context, _) {
+                              final t = Curves.easeOutCubic.transform(
+                                _buttonExpand.value,
+                              );
+                              final width = dotSize + (maxWidth - dotSize) * t;
+                              final height =
+                                  dotSize + (finalHeight - dotSize) * t;
+                              final radius = 10 +
+                                  (MiuixButtonDefaults.cornerRadius - 10) * t;
+                              final contentOpacity = _buttonContentFade.value;
+                              return Align(
+                                alignment: Alignment.topCenter,
+                                child: Material(
+                                  color: buttonColors.color,
+                                  borderRadius: BorderRadius.circular(radius),
+                                  child: InkWell(
+                                    onTap: EchoHaptic.tapGuard(_openWorkspace),
+                                    borderRadius: BorderRadius.circular(radius),
+                                    child: SizedBox(
+                                      width: width,
+                                      height: height,
+                                      child: Center(
+                                        child: Stack(
+                                          alignment: Alignment.center,
+                                          children: [
+                                            Opacity(
+                                              opacity: contentOpacity,
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(
+                                                    Icons.swap_horiz_outlined,
+                                                    size: EchoUiSpec
+                                                        .iconSizeButton,
+                                                    color: buttonColors
+                                                        .contentColor,
+                                                  ),
+                                                  const SizedBox(
+                                                      width:
+                                                          EchoUiSpec.spaceSm),
+                                                  EchoText(
+                                                    '进入设备与消息',
+                                                    color: buttonColors
+                                                        .contentColor,
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            Opacity(
+                                              opacity: 1 - contentOpacity,
+                                              child: Transform.scale(
+                                                scale: 0.72 + 0.28 * t,
+                                                child: Icon(
+                                                  Icons.swap_horiz_outlined,
+                                                  size:
+                                                      EchoUiSpec.iconSizeButton,
+                                                  color:
+                                                      buttonColors.contentColor,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                          );
+                        },
+                      ),
+                    )
+                  else
+                    FadeTransition(
+                      opacity: _hintFade,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: EchoUiSpec.spaceXs,
+                            vertical: EchoUiSpec.spaceXs),
+                        child: EchoText(
+                          '开启本机分享后，可连接同一Wi-Fi下的设备并收发消息、分享文件，或远程连接好友设备收发消息。',
+                          color: colors.onSurfaceVariantSummary,
+                          fontSize: EchoUiSpec.fontSizeFootnote,
+                          textAlign: TextAlign.start,
                         ),
                       ),
                     ),
-                  ),
-                )
-              else
-                FadeTransition(
-                  opacity: _hintFade,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: EchoUiSpec.spaceXs,
-                        vertical: EchoUiSpec.spaceXs),
-                    child: EchoText(
-                      '开启本机分享后，可连接同一Wi-Fi下的设备并收发消息、分享文件，或远程连接好友设备收发消息。',
-                      color: colors.onSurfaceVariantSummary,
-                      fontSize: EchoUiSpec.fontSizeFootnote,
-                      textAlign: TextAlign.start,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        );
+                ],
+              ),
+            );
           },
         );
       },
@@ -1893,7 +2038,8 @@ class _ControlPreview extends StatefulWidget {
 class _ControlPreviewState extends State<_ControlPreview> {
   Offset? _lastLocal;
 
-  void _emit(Offset local, Size size, ControlAction action, {Offset? previous}) {
+  void _emit(Offset local, Size size, ControlAction action,
+      {Offset? previous}) {
     if (!widget.connected) return;
     final x = size.width <= 0 ? 0.0 : (local.dx / size.width).clamp(0.0, 1.0);
     final y = size.height <= 0 ? 0.0 : (local.dy / size.height).clamp(0.0, 1.0);
@@ -1923,7 +2069,8 @@ class _ControlPreviewState extends State<_ControlPreview> {
       builder: (context, constraints) {
         final size = Size(constraints.maxWidth, constraints.maxHeight);
         return GestureDetector(
-          onTapUp: (details) => _emit(details.localPosition, size, ControlAction.tap),
+          onTapUp: (details) =>
+              _emit(details.localPosition, size, ControlAction.tap),
           onPanStart: (details) {
             _lastLocal = details.localPosition;
             _emit(details.localPosition, size, ControlAction.down);
@@ -1955,7 +2102,8 @@ class _ControlPreviewState extends State<_ControlPreview> {
           child: AspectRatio(
             aspectRatio: 16 / 9,
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(EchoUiSpec.controlCornerRadius),
+              borderRadius:
+                  BorderRadius.circular(EchoUiSpec.controlCornerRadius),
               child: Texture(textureId: widget.textureId),
             ),
           ),
@@ -1986,7 +2134,8 @@ class ProjectionPage extends StatefulWidget {
 class _ProjectionPageState extends State<ProjectionPage> {
   Offset? _lastLocal;
 
-  void _emit(Offset local, Size size, ControlAction action, {Offset? previous}) {
+  void _emit(Offset local, Size size, ControlAction action,
+      {Offset? previous}) {
     if (!widget.connected) return;
     final x = size.width <= 0 ? 0.0 : (local.dx / size.width).clamp(0.0, 1.0);
     final y = size.height <= 0 ? 0.0 : (local.dy / size.height).clamp(0.0, 1.0);
@@ -2029,7 +2178,8 @@ class _ProjectionPageState extends State<ProjectionPage> {
             Expanded(
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                  final size = Size(constraints.maxWidth, constraints.maxHeight);
+                  final size =
+                      Size(constraints.maxWidth, constraints.maxHeight);
                   return GestureDetector(
                     onTapUp: (details) =>
                         _emit(details.localPosition, size, ControlAction.tap),
@@ -2063,9 +2213,7 @@ class _ProjectionPageState extends State<ProjectionPage> {
             Padding(
               padding: const EdgeInsets.all(EchoUiSpec.spaceLg),
               child: EchoText(
-                widget.connected
-                    ? '直接点击或滑动画面，触控将发送到被控端'
-                    : '连接建立后即可操控被控端',
+                widget.connected ? '直接点击或滑动画面，触控将发送到被控端' : '连接建立后即可操控被控端',
                 color: MiuixTheme.of(context).colors.onSurfaceVariantSummary,
                 fontSize: EchoUiSpec.fontSizeCaption,
               ),
@@ -2133,8 +2281,6 @@ class _HostTabState extends State<HostTab> with WidgetsBindingObserver {
     }
   }
 
-
-
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
@@ -2159,7 +2305,9 @@ class _HostTabState extends State<HostTab> with WidgetsBindingObserver {
               ),
               const SizedBox(height: EchoUiSpec.spaceLg),
               _CodeBadge(
-                code: _accessibilityEnabled && widget.pairingCode != null && !widget.codeExpired
+                code: _accessibilityEnabled &&
+                        widget.pairingCode != null &&
+                        !widget.codeExpired
                     ? widget.pairingCode!
                     : '******',
               ),
@@ -2368,15 +2516,14 @@ class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
           vertical: EchoUiSpec.spaceXl,
         ),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(EchoDialogSpec.cornerRadius)),
-        child: EchoDialogTransition(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: EchoDialogSpec.maxWidth,
-              maxHeight: size.height * EchoDialogSpec.maxHeightRatio,
-            ),
-            child: Padding(
-              padding: EchoDialogSpec.insideMargin,
+            borderRadius: BorderRadius.circular(EchoUiSpec.cardCornerRadius)),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: 420,
+            maxHeight: size.height * 0.72,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(EchoUiSpec.spaceLg),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2398,7 +2545,7 @@ class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
                     ),
                   ],
                 ),
-                const SizedBox(height: EchoDialogSpec.titleMessageGap),
+                const SizedBox(height: EchoUiSpec.spaceMd),
                 Flexible(
                   child: Scrollbar(
                     controller: _scrollController,
@@ -2412,7 +2559,7 @@ class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
                     ),
                   ),
                 ),
-                const SizedBox(height: EchoDialogSpec.messageActionsGap),
+                const SizedBox(height: EchoUiSpec.spaceLg),
                 Builder(
                   builder: (context) {
                     final canSkip =
@@ -2444,7 +2591,6 @@ class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
               ],
             ),
           ),
-        ),
         ),
       ),
     );
@@ -2501,7 +2647,8 @@ class _ProfileTabState extends State<ProfileTab> {
   void _onAccountChanged() {
     if (!mounted) return;
     final user = AccountController.instance.user;
-    setState(() => _profile = user == null ? null : EchoAccountProfile.fromUser(user));
+    setState(() =>
+        _profile = user == null ? null : EchoAccountProfile.fromUser(user));
   }
 
   Future<void> _autoOpenLogin() async {
@@ -2669,6 +2816,9 @@ class _ProfileTabState extends State<ProfileTab> {
                         icon: Icons.person_outline,
                         title: '账号登录',
                         subtitle: 'EchoTone功能需登录后使用',
+                        largeTitle: true,
+                        titleHeight: 1.12,
+                        subtitleGap: 2,
                       ),
                       const SizedBox(height: EchoUiSpec.spaceLg),
                       SizedBox(
@@ -2697,12 +2847,12 @@ class _ProfileTabState extends State<ProfileTab> {
               const SizedBox(height: EchoUiSpec.cardGap),
               EchoCard(
                 onPressed: _profile == null ? null : _openFriends,
-                child: Align(
+                child: const Align(
                   alignment: Alignment.center,
                   heightFactor: 1,
                   child: Padding(
-                    padding: const EdgeInsets.only(top: EchoUiSpec.spaceSm),
-                    child: const EchoCardHeader(
+                    padding: EdgeInsets.only(top: EchoUiSpec.spaceSm),
+                    child: EchoCardHeader(
                       icon: Icons.group_outlined,
                       title: '好友',
                       largeTitle: true,

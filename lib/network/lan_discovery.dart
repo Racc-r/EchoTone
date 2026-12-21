@@ -72,10 +72,12 @@ class LanDiscovery with WidgetsBindingObserver {
         onPeerClosed?.call(remote);
       }
 
-      socket.listen(
-        (_) {},
-        onDone: notifyClosed,
-        onError: (_) => notifyClosed(),
+      // Socket 的数据监听由确认后的 ControlSession 持有；这里只等待关闭，
+      // 不能再次 listen，否则同一 Socket 会触发 “Stream has already been listened to”。
+      unawaited(
+        socket.done
+            .then((_) => notifyClosed())
+            .catchError((_) => notifyClosed()),
       );
       _found.add(remote);
     });

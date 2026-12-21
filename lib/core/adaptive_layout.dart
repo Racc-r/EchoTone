@@ -39,10 +39,16 @@ class AdaptiveLayout {
     return (constraints.maxWidth * 0.72).clamp(220.0, 360.0).toDouble();
   }
 
-  /// 底部导航在窄分屏里收窄两侧留白；底部间距沿用 Alpha 版导航位置。
+  /// 底部导航在窄分屏里收窄两侧留白；保留系统手势安全区后再贴近屏幕下沿。
+  static const double bottomBarSpacing = 8;
+
   static EdgeInsets bottomBarPadding(BoxConstraints constraints) {
     final side = constraints.maxWidth <= narrowBreakpoint ? 16.0 : 28.0;
-    return EdgeInsets.only(left: side, right: side, bottom: 24);
+    return EdgeInsets.only(
+      left: side,
+      right: side,
+      bottom: bottomBarSpacing,
+    );
   }
 
   /// Glass 导航栏自身高度，与 [MiuixGlassNavigationBar] 默认高度保持一致。

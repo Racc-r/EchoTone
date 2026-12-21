@@ -14,16 +14,23 @@ class EchoResponsiveBody extends StatelessWidget {
     required this.scaffoldPadding,
     required this.constraints,
     required this.child,
+    this.avoidKeyboard = false,
   });
 
   final EdgeInsets scaffoldPadding;
   final BoxConstraints constraints;
   final Widget child;
 
+  /// 表单页开启后，让滚动视口跟随输入法高度收缩，避免键盘弹出时只靠
+  /// 输入框聚焦滚动，造成页面位移与恢复时的抖动。
+  final bool avoidKeyboard;
+
   @override
   Widget build(BuildContext context) {
     final bodyPadding = AdaptiveLayout.horizontalPadding(constraints);
     final bodyMaxWidth = AdaptiveLayout.contentMaxWidth(constraints);
+    final keyboardInset =
+        avoidKeyboard ? MediaQuery.viewInsetsOf(context).bottom : 0.0;
 
     return SafeArea(
       top: false,
@@ -34,7 +41,12 @@ class EchoResponsiveBody extends StatelessWidget {
         type: MaterialType.transparency,
         child: Padding(
           padding: scaffoldPadding +
-              EdgeInsets.fromLTRB(bodyPadding, 0, bodyPadding, 0),
+              EdgeInsets.fromLTRB(
+                bodyPadding,
+                0,
+                bodyPadding,
+                keyboardInset,
+              ),
           child: Align(
             alignment: Alignment.topCenter,
             child: SizedBox(

@@ -78,8 +78,9 @@ class ScreenMediaController extends ChangeNotifier {
     } catch (error) {
       _error = error.toString();
       _captureActive = false;
+      notifyListeners();
+      rethrow;
     }
-    notifyListeners();
   }
 
   Future<void> stopCapture() async {

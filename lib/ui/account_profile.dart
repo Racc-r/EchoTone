@@ -47,9 +47,7 @@ class EchoAccountProfile {
             ? user.nickname
             : (user.username.trim().isNotEmpty ? user.username : 'EchoTone 用户'),
         userId: user.id,
-        bio: user.bio.trim().isNotEmpty
-            ? user.bio
-            : '这个人很懒，还没有填写简介。',
+        bio: user.bio.trim().isNotEmpty ? user.bio : '这个人很懒，还没有填写简介。',
         phone: user.phone,
         email: user.email,
       );
@@ -337,11 +335,13 @@ class _AccountLoginPageState extends State<AccountLoginPage>
   }
 
   void _openRegister() {
-    Navigator.of(context).push<EchoAccountProfile>(
+    Navigator.of(context)
+        .push<EchoAccountProfile>(
       MaterialPageRoute<EchoAccountProfile>(
         builder: (context) => const AccountRegisterPage(),
       ),
-    ).then((result) {
+    )
+        .then((result) {
       if (result != null && mounted) Navigator.of(context).pop(result);
     });
   }
@@ -364,6 +364,7 @@ class _AccountLoginPageState extends State<AccountLoginPage>
       content: (padding) => EchoResponsiveBody(
         scaffoldPadding: padding,
         constraints: BoxConstraints.tight(MediaQuery.sizeOf(context)),
+        avoidKeyboard: true,
         child: SingleChildScrollView(
           padding: AdaptiveLayout.floatingNavScrollPadding(
             context,
@@ -408,8 +409,7 @@ class _AccountLoginPageState extends State<AccountLoginPage>
                                   fontSize: EchoUiSpec.fontSizeTitle,
                                   fontWeight: EchoUiSpec.fontWeightTitle,
                                 ),
-                                const SizedBox(
-                                    height: EchoUiSpec.spaceXs),
+                                const SizedBox(height: EchoUiSpec.spaceXs),
                                 EchoButton(
                                   onPressed: _switching ? null : _toggleMode,
                                   compact: true,
@@ -433,17 +433,13 @@ class _AccountLoginPageState extends State<AccountLoginPage>
                                           size: EchoUiSpec.iconSizeButton,
                                         ),
                                       ),
-                                      const SizedBox(
-                                          width: EchoUiSpec.spaceSm),
+                                      const SizedBox(width: EchoUiSpec.spaceSm),
                                       EchoText(
-                                        _usePassword
-                                            ? '切换验证码登录'
-                                            : '切换密码登录',
+                                        _usePassword ? '切换验证码登录' : '切换密码登录',
                                         color: MiuixTheme.of(context)
                                             .colors
                                             .onSurfaceVariantSummary,
-                                        fontSize:
-                                            EchoUiSpec.fontSizeCaption,
+                                        fontSize: EchoUiSpec.fontSizeCaption,
                                       ),
                                     ],
                                   ),
@@ -459,11 +455,13 @@ class _AccountLoginPageState extends State<AccountLoginPage>
                       duration: const Duration(milliseconds: 500),
                       transitionBuilder: (child, animation) {
                         final entering = child.key ==
-                            ValueKey(_usePassword ? 'login-password' : 'login-code');
+                            ValueKey(
+                                _usePassword ? 'login-password' : 'login-code');
                         if (entering) {
                           final enter = CurvedAnimation(
                             parent: animation,
-                            curve: const Interval(0.45, 1.0, curve: Curves.easeOut),
+                            curve: const Interval(0.45, 1.0,
+                                curve: Curves.easeOut),
                           );
                           return FadeTransition(
                             opacity: enter,
@@ -496,7 +494,8 @@ class _AccountLoginPageState extends State<AccountLoginPage>
                                   keyboardType: TextInputType.text,
                                   label: '用户名',
                                   leadingIcon: const Padding(
-                                    padding: EdgeInsets.only(left: 12, right: 10),
+                                    padding:
+                                        EdgeInsets.only(left: 12, right: 10),
                                     child: EchoIcon(icon: Icons.person_outline),
                                   ),
                                   singleLine: true,
@@ -516,9 +515,8 @@ class _AccountLoginPageState extends State<AccountLoginPage>
                                     padding: const EdgeInsets.only(right: 12),
                                     child: GestureDetector(
                                       behavior: HitTestBehavior.opaque,
-                                      onTap: () => setState(
-                                          () => _obscurePassword =
-                                              !_obscurePassword),
+                                      onTap: () => setState(() =>
+                                          _obscurePassword = !_obscurePassword),
                                       child: EchoIcon(
                                         icon: _obscurePassword
                                             ? Icons.visibility_outlined
@@ -540,7 +538,8 @@ class _AccountLoginPageState extends State<AccountLoginPage>
                                   keyboardType: TextInputType.emailAddress,
                                   label: '手机号 / 邮箱',
                                   leadingIcon: const Padding(
-                                    padding: EdgeInsets.only(left: 12, right: 10),
+                                    padding:
+                                        EdgeInsets.only(left: 12, right: 10),
                                     child: EchoIcon(
                                         icon: Icons.alternate_email_outlined),
                                   ),
@@ -555,16 +554,18 @@ class _AccountLoginPageState extends State<AccountLoginPage>
                                         keyboardType: TextInputType.number,
                                         label: '验证码',
                                         leadingIcon: const Padding(
-                                          padding:
-                                              EdgeInsets.only(left: 12, right: 10),
-                                          child: EchoIcon(icon: Icons.sms_outlined),
+                                          padding: EdgeInsets.only(
+                                              left: 12, right: 10),
+                                          child: EchoIcon(
+                                              icon: Icons.sms_outlined),
                                         ),
                                         singleLine: true,
                                       ),
                                     ),
                                     const SizedBox(width: EchoUiSpec.spaceSm),
                                     EchoButton(
-                                      onPressed: _countdown > 0 ? null : _sendCode,
+                                      onPressed:
+                                          _countdown > 0 ? null : _sendCode,
                                       child: EchoText(
                                         _countdown > 0
                                             ? '${_countdown}s 后重发'
@@ -597,7 +598,8 @@ class _AccountLoginPageState extends State<AccountLoginPage>
                       width: double.infinity,
                       child: EchoButton(
                         onPressed: _canSubmit ? _login : null,
-                        colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                        colors:
+                            MiuixButtonDefaults.buttonColorsPrimary(context),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -679,8 +681,7 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
   bool _obscureConfirm = true;
   String? _error;
 
-  bool get _isChangePassword =>
-      widget.mode == AuthPageMode.changePassword;
+  bool get _isChangePassword => widget.mode == AuthPageMode.changePassword;
 
   @override
   void initState() {
@@ -760,17 +761,14 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
       (!_isChangePassword && _consent) &&
       !_busy;
 
-  bool get _identifierFieldError =>
-      _error != null && _error!.contains('手机号');
+  bool get _identifierFieldError => _error != null && _error!.contains('手机号');
 
-  bool get _codeFieldError =>
-      _error != null && _error!.contains('验证码');
+  bool get _codeFieldError => _error != null && _error!.contains('验证码');
 
-  bool get _passwordFieldError =>
-      _error != null && _error!.contains('8–72');
+  bool get _passwordFieldError => _error != null && _error!.contains('8–72');
 
-  bool get _confirmFieldError => _error != null &&
-      (_error!.contains('不一致') || _error!.contains('确认密码需'));
+  bool get _confirmFieldError =>
+      _error != null && (_error!.contains('不一致') || _error!.contains('确认密码需'));
 
   void _startCountdown() {
     _countdown = 60;
@@ -938,6 +936,7 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
       content: (padding) => EchoResponsiveBody(
         scaffoldPadding: padding,
         constraints: BoxConstraints.tight(MediaQuery.sizeOf(context)),
+        avoidKeyboard: true,
         child: SingleChildScrollView(
           padding: AdaptiveLayout.floatingNavScrollPadding(
             context,
@@ -953,9 +952,7 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
                     icon: _isChangePassword
                         ? Icons.lock_outline
                         : Icons.person_add_outlined,
-                    title: _isChangePassword
-                        ? '设置新密码'
-                        : '创建 EchoTone 账号',
+                    title: _isChangePassword ? '设置新密码' : '创建 EchoTone 账号',
                     largeTitle: true,
                   ),
                 ),
@@ -1569,6 +1566,7 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
       content: (padding) => EchoResponsiveBody(
         scaffoldPadding: padding,
         constraints: BoxConstraints.tight(MediaQuery.sizeOf(context)),
+        avoidKeyboard: true,
         child: SingleChildScrollView(
           padding: AdaptiveLayout.floatingNavScrollPadding(
             context,
@@ -1619,6 +1617,7 @@ class FriendsPage extends StatelessWidget {
       content: (padding) => EchoResponsiveBody(
         scaffoldPadding: padding,
         constraints: BoxConstraints.tight(MediaQuery.sizeOf(context)),
+        avoidKeyboard: true,
         child: SingleChildScrollView(
           padding: AdaptiveLayout.floatingNavScrollPadding(
             context,
