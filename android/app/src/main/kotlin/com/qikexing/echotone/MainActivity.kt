@@ -1,27 +1,34 @@
 package com.qikexing.echotone
 
 import android.app.AlertDialog
+import android.app.DownloadManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.MediaScannerConnection
 import android.net.wifi.WifiManager
-import android.provider.Settings
-import android.telephony.TelephonyManager
-import android.view.Surface
-import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
+import android.provider.MediaStore
+import android.provider.Settings
+import android.telephony.TelephonyManager
 import android.util.Base64
+import android.view.Surface
 import android.view.WindowManager
+import android.content.res.Configuration
+import android.webkit.MimeTypeMap
+import java.io.File
 import androidx.core.app.ActivityCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -34,6 +41,7 @@ class MainActivity : FlutterActivity() {
         const val SERVICE_CHANNEL = "com.qikexing.echotone/service"
         const val DEVICE_CHANNEL = "com.qikexing.echotone/device_info"
         const val NOTIFICATION_CHANNEL = "com.qikexing.echotone/notification"
+        const val FILE_CHANNEL = "com.qikexing.echotone/files"
         const val WIFI_CHANNEL = "com.qikexing.echotone/wifi_multicast"
         const val SCREEN_MEDIA_CHANNEL = "com.qikexing.echotone/screen_media"
         const val CONTROL_INJECTION_CHANNEL =
@@ -207,6 +215,15 @@ class MainActivity : FlutterActivity() {
             }
         }
 
+        MethodChannel(engine.dartExecutor.binaryMessenger, FILE_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "saveToDownloads" -> saveFileToDownloads(call, result)
+                    "openDownloads" -> openSystemDownloads(result)
+                    else -> result.notImplemented()
+                }
+            }
+
         MethodChannel(engine.dartExecutor.binaryMessenger, CONTROL_INJECTION_CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -327,6 +344,177 @@ class MainActivity : FlutterActivity() {
             grantResults[0] == PackageManager.PERMISSION_GRANTED
         pendingLocalNetworkResult?.success(granted)
         pendingLocalNetworkResult = null
+    }
+
+    private fun saveFileToDownloads(
+        call: io.flutter.plugin.common.MethodCall,
+        result: MethodChannel.Result,
+    ) {
+        val sourcePath = call.argument<String>("sourcePath")
+        val requestedName = call.argument<String>("fileName")?.trim().orEmpty()
+        if (sourcePath.isNullOrBlank() || requestedName.isBlank()) {
+            result.error("INVALID_FILE", "文件路径或名称为空", null)
+            return
+        }
+        val source = File(sourcePath)
+        if (!source.exists() || !source.isFile) {
+            result.error("FILE_NOT_FOUND", "原文件不存在或已被清理", null)
+            return
+        }
+
+        Thread {
+            try {
+                val response = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val resolver = contentResolver
+                    val relativePath =
+                        "${Environment.DIRECTORY_DOWNLOADS}/EchoTone"
+                    val fileName =
+                        uniqueMediaStoreName(resolver, requestedName, relativePath)
+                    val mimeType = guessMimeType(fileName)
+                    val values = ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                        put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
+                        put(MediaStore.MediaColumns.IS_PENDING, 1)
+                    }
+                    val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                    val uri = resolver.insert(collection, values)
+                        ?: throw java.io.IOException("无法创建下载文件记录")
+                    try {
+                        resolver.openOutputStream(uri)?.use { output ->
+                            source.inputStream().use { input -> input.copyTo(output) }
+                        } ?: throw java.io.IOException("无法写入下载文件")
+                        values.clear()
+                        values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                        resolver.update(uri, values, null, null)
+                    } catch (error: Exception) {
+                        resolver.delete(uri, null, null)
+                        throw error
+                    }
+                    mapOf(
+                        "fileName" to fileName,
+                        "relativePath" to "$relativePath/$fileName",
+                        "uri" to uri.toString(),
+                    )
+                } else {
+                    if (checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                        != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        throw SecurityException("PERMISSION_DENIED")
+                    }
+                    val downloadDir = File(
+                        Environment.getExternalStoragePublicDirectory(
+                            Environment.DIRECTORY_DOWNLOADS,
+                        ),
+                        "EchoTone",
+                    )
+                    downloadDir.mkdirs()
+                    val target = uniqueLegacyFile(downloadDir, requestedName)
+                    source.inputStream().use { input ->
+                        target.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    val mimeType = guessMimeType(target.name)
+                    MediaScannerConnection.scanFile(
+                        this,
+                        arrayOf(target.absolutePath),
+                        arrayOf(mimeType),
+                        null,
+                    )
+                    mapOf(
+                        "fileName" to target.name,
+                        "relativePath" to
+                            "${Environment.DIRECTORY_DOWNLOADS}/EchoTone/${target.name}",
+                        "uri" to target.toURI().toString(),
+                    )
+                }
+                runOnUiThread { result.success(response) }
+            } catch (error: SecurityException) {
+                runOnUiThread {
+                    result.error("PERMISSION_DENIED", "需要存储权限才能保存到下载目录", null)
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    result.error(
+                        "SAVE_FAILED",
+                        error.message ?: "保存文件到下载目录失败",
+                        null,
+                    )
+                }
+            }
+        }.start()
+    }
+
+    private fun uniqueMediaStoreName(
+        resolver: android.content.ContentResolver,
+        baseName: String,
+        relativePath: String,
+    ): String {
+        val (stem, extension) = splitFileName(baseName)
+        var candidate = baseName
+        var index = 1
+        while (mediaStoreNameExists(resolver, candidate, relativePath)) {
+            candidate = "$stem ($index)$extension"
+            index++
+        }
+        return candidate
+    }
+
+    private fun mediaStoreNameExists(
+        resolver: android.content.ContentResolver,
+        fileName: String,
+        relativePath: String,
+    ): Boolean {
+        val selection =
+            "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?"
+        resolver.query(
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+            arrayOf(MediaStore.MediaColumns._ID),
+            selection,
+            arrayOf(fileName, relativePath),
+            null,
+        )?.use { cursor ->
+            return cursor.moveToFirst()
+        }
+        return false
+    }
+
+    private fun uniqueLegacyFile(directory: File, baseName: String): File {
+        val (stem, extension) = splitFileName(baseName)
+        var target = File(directory, baseName)
+        var index = 1
+        while (target.exists()) {
+            target = File(directory, "$stem ($index)$extension")
+            index++
+        }
+        return target
+    }
+
+    private fun splitFileName(fileName: String): Pair<String, String> {
+        val dot = fileName.lastIndexOf('.')
+        return if (dot <= 0) {
+            fileName to ""
+        } else {
+            fileName.substring(0, dot) to fileName.substring(dot)
+        }
+    }
+
+    private fun guessMimeType(fileName: String): String {
+        val extension = fileName.substringAfterLast('.', "").lowercase()
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
+            ?: java.net.URLConnection.guessContentTypeFromName(fileName)
+            ?: "application/octet-stream"
+    }
+
+    private fun openSystemDownloads(result: MethodChannel.Result) {
+        try {
+            val intent = Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            result.success(true)
+        } catch (error: Exception) {
+            result.error("NO_DOWNLOADS_UI", "系统下载管理页面不可用", null)
+        }
     }
 
     private fun handleControlInjection(

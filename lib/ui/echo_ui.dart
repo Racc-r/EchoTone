@@ -525,12 +525,14 @@ class EchoBubble extends StatelessWidget {
     required this.sizeLabel,
     required this.maxBubbleWidth,
     this.showTime = true,
+    this.onFileTap,
   });
 
   final ShareMessage message;
   final String sizeLabel;
   final double maxBubbleWidth;
   final bool showTime;
+  final VoidCallback? onFileTap;
 
   @override
   Widget build(BuildContext context) {
@@ -580,6 +582,7 @@ class EchoBubble extends StatelessWidget {
                     sizeLabel: sizeLabel,
                     foreground: foreground,
                     metaForeground: metaForeground,
+                    onTap: onFileTap,
                   )
                 : EchoText(
                     message.text ?? '',
@@ -607,108 +610,126 @@ class _FileContent extends StatelessWidget {
     required this.sizeLabel,
     required this.foreground,
     required this.metaForeground,
+    this.onTap,
   });
 
   final ShareMessage message;
   final String sizeLabel;
   final Color foreground;
   final Color metaForeground;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final transferring = message.progress < 1;
+    final canDownload = !transferring &&
+        !message.blocked &&
+        message.localPath != null &&
+        message.localPath!.isNotEmpty;
     final percent = (message.progress * 100).toStringAsFixed(0);
     final metaParts = <String>[
       if (sizeLabel.isNotEmpty) sizeLabel,
       if (transferring) '传输中 $percent%',
     ];
 
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: EchoUiSpec.leadingBoxSize * 0.84,
-              height: EchoUiSpec.leadingBoxSize * 0.84,
-              decoration: BoxDecoration(
-                color: foreground.withValues(alpha: 0.12),
-                borderRadius:
-                    BorderRadius.circular(EchoUiSpec.chipCornerRadius),
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: canDownload ? onTap : null,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: EchoUiSpec.leadingBoxSize * 0.84,
+                height: EchoUiSpec.leadingBoxSize * 0.84,
+                decoration: BoxDecoration(
+                  color: foreground.withValues(alpha: 0.12),
+                  borderRadius:
+                      BorderRadius.circular(EchoUiSpec.chipCornerRadius),
+                ),
+                child: MiuixIcon(
+                  icon: Icons.insert_drive_file_outlined,
+                  tint: foreground,
+                  size: EchoUiSpec.iconSizeButton,
+                ),
               ),
-              child: MiuixIcon(
-                icon: Icons.insert_drive_file_outlined,
-                tint: foreground,
-                size: EchoUiSpec.iconSizeButton,
-              ),
-            ),
-            const SizedBox(width: EchoUiSpec.spaceMd),
-            Flexible(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  EchoText(
-                    message.fileName ?? '文件',
-                    color: foreground,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    fontSize: EchoUiSpec.fontSizeBody,
-                  ),
-                  if (metaParts.isNotEmpty) ...[
-                    const SizedBox(height: EchoUiSpec.spaceXs),
+              const SizedBox(width: EchoUiSpec.spaceMd),
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
                     EchoText(
-                      metaParts.join(' · '),
-                      color: metaForeground,
-                      fontSize: EchoUiSpec.fontSizeCaption,
+                      message.fileName ?? '文件',
+                      color: foreground,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      fontSize: EchoUiSpec.fontSizeBody,
                     ),
-                  ],
-                  if (transferring) ...[
-                    const SizedBox(height: EchoUiSpec.spaceSm),
-                    ClipRRect(
-                      borderRadius:
-                          BorderRadius.circular(EchoUiSpec.badgeCornerRadius),
-                      child: LinearProgressIndicator(
-                        value: message.progress.clamp(0, 1),
-                        minHeight: EchoUiSpec.progressBarMinHeight,
-                        color: foreground,
-                        backgroundColor: foreground.withValues(alpha: 0.2),
+                    if (metaParts.isNotEmpty) ...[
+                      const SizedBox(height: EchoUiSpec.spaceXs),
+                      EchoText(
+                        metaParts.join(' · '),
+                        color: metaForeground,
+                        fontSize: EchoUiSpec.fontSizeCaption,
                       ),
-                    ),
+                    ],
+                    if (transferring) ...[
+                      const SizedBox(height: EchoUiSpec.spaceSm),
+                      ClipRRect(
+                        borderRadius:
+                            BorderRadius.circular(EchoUiSpec.badgeCornerRadius),
+                        child: LinearProgressIndicator(
+                          value: message.progress.clamp(0, 1),
+                          minHeight: EchoUiSpec.progressBarMinHeight,
+                          color: foreground,
+                          backgroundColor: foreground.withValues(alpha: 0.2),
+                        ),
+                      ),
+                    ],
                   ],
-                ],
-              ),
-            ),
-          ],
-        ),
-        if (message.blocked)
-          Positioned(
-            left: -4,
-            top: -4,
-            child: GestureDetector(
-              onTap: () => showEchoAlertDialog(
-                context,
-                title: '文件违规',
-                message: message.violationReason ?? '该文件违规，无法发送。',
-                actionText: '知道了',
-              ),
-              child: Container(
-                width: 20,
-                height: 20,
-                decoration: const BoxDecoration(
-                  color: Color(0xFFD93025),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.error_outline,
-                  color: Colors.white,
-                  size: 14,
                 ),
               ),
-            ),
+              if (canDownload) ...[
+                const SizedBox(width: EchoUiSpec.spaceSm),
+                Icon(
+                  Icons.download_rounded,
+                  size: EchoUiSpec.iconSizeButton,
+                  color: metaForeground,
+                ),
+              ],
+            ],
           ),
-      ],
+          if (message.blocked)
+            Positioned(
+              left: -4,
+              top: -4,
+              child: GestureDetector(
+                onTap: () => showEchoAlertDialog(
+                  context,
+                  title: '文件违规',
+                  message: message.violationReason ?? '该文件违规，无法发送。',
+                  actionText: '知道了',
+                ),
+                child: Container(
+                  width: 20,
+                  height: 20,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFD93025),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.error_outline,
+                    color: Colors.white,
+                    size: 14,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

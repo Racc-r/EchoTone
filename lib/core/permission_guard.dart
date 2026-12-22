@@ -85,6 +85,16 @@ class PermissionGuard {
     return _grantedAll(statuses);
   }
 
+  /// 仅 Android 9 及以下写入公共 Download 目录时需要；Android 10+
+  /// 通过 MediaStore 写入，不申请存储权限。
+  Future<bool> ensureStorage() async {
+    if (!Platform.isAndroid) return true;
+    final status = await Permission.storage.status;
+    if (status.isGranted || status.isLimited) return true;
+    final requested = await Permission.storage.request();
+    return requested.isGranted || requested.isLimited;
+  }
+
   Future<void> openSettingsIfNeeded() => openAppSettings();
 
   bool _grantedAll(Map<Permission, PermissionStatus> statuses) {

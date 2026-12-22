@@ -14,6 +14,7 @@ import 'core/control_injection_controller.dart';
 import 'core/native_fallback.dart';
 import 'core/notification_controller.dart';
 import 'core/permission_guard.dart';
+import 'core/received_file_service.dart';
 import 'core/update_checker.dart';
 import 'core/platform_compatibility.dart';
 import 'pair/pair_controller.dart';
@@ -22,6 +23,7 @@ import 'network/control_session.dart';
 import 'network/lan_discovery.dart';
 import 'network/lan_endpoint.dart';
 import 'network/ble_pairing.dart';
+import 'network/share_message.dart';
 import 'network/share_session.dart';
 import 'remote/control_event.dart';
 import 'remote/screen_media_controller.dart';
@@ -240,6 +242,7 @@ class _HomePageState extends State<HomePage>
     with TickerProviderStateMixin, RouteAware, WidgetsBindingObserver {
   final PairController _pair = PairController();
   final ConnectionSession _session = ConnectionSession();
+  final ShareSession _shareSession = ShareSession();
   final ControlSession _controlSession = ControlSession();
   final PermissionGuard _permissions = PermissionGuard();
   final LanDiscovery _lan = LanDiscovery();
@@ -253,7 +256,9 @@ class _HomePageState extends State<HomePage>
   bool _notificationReady = false;
   String _status = '';
   bool _hostConnected = false;
+  bool _hostConnectionEnded = false;
   bool _remoteConnected = false;
+  bool _isControlHost = false;
   LanEndpoint? _discovered;
   int _bottomIndex = 0;
   int _roleIndex = 0;
@@ -307,8 +312,11 @@ class _HomePageState extends State<HomePage>
     });
     _lan.onPeerClosed = (endpoint) {
       _pair.markConnectionClosed();
-      if (mounted) {
-        setState(() => _hostConnected = true);
+      if (mounted && _isControlHost) {
+        setState(() {
+          _hostConnected = false;
+          _hostConnectionEnded = true;
+        });
       }
     };
     unawaited(_pair.init().then((_) {
@@ -422,6 +430,9 @@ class _HomePageState extends State<HomePage>
     // 先刷新验证码卡片，局域网监听放到后台启动，避免网络等待卡住界面操作。
     setState(() {
       _hostConnected = false;
+      _hostConnectionEnded = false;
+      _remoteConnected = false;
+      _isControlHost = true;
       _status = '';
     });
     unawaited(_startLanHost(code));
@@ -440,11 +451,25 @@ class _HomePageState extends State<HomePage>
       }
       return;
     }
-    _session.attach(video: false, control: false, remote: endpoint);
+    _session.attach(video: false, control: true, remote: endpoint);
     await _controlSession.startHost();
+
+    // 控制配对成功后，主控端会复用同一局域网地址连接独立的投屏/文件通道。
+    // 这里提前启动 ShareSession，并自动接受已通过控制确认的同机连接，避免
+    // 用户还要切到分享页手动开启和再次确认。
+    _shareSession.autoAcceptIncoming = true;
+    _shareSession.trustedIncomingHost = null;
+    _shareSession.attachMediaController(_screenMedia);
+    try {
+      await _shareSession.startHost(nickname: localAccountNickname());
+    } catch (error) {
+      BugReportController.instance.log('投屏通道启动失败：$error');
+    }
+
     _lan.confirmIncoming = (socket, remote) async {
       final allowed = await _confirmControlIncoming(socket, remote);
       if (allowed) {
+        _shareSession.trustedIncomingHost = remote.host;
         _controlSession.attachSocket(socket, remote);
       }
       return allowed;
@@ -478,13 +503,34 @@ class _HomePageState extends State<HomePage>
 
   void _onRemoteControlConnectionChanged() {
     if (!mounted) return;
-    if (!_controlSession.isConnected && _remoteConnected) {
+    final connected = _controlSession.isConnected;
+
+    // 本机是被控端时，ControlSession 的入站连接不能改写主控端的
+    // _remoteConnected，否则被控端页面会错误显示“作为主控端已连接”。
+    if (_isControlHost) {
+      if (!connected && _hostConnected) {
+        setState(() {
+          _hostConnected = false;
+          _hostConnectionEnded = true;
+          _status = '主控端连接已断开';
+        });
+      } else if (connected && !_hostConnected) {
+        setState(() {
+          _hostConnected = true;
+          _hostConnectionEnded = false;
+          _status = '主控端已连接，可开始屏幕采集';
+        });
+      }
+      return;
+    }
+
+    if (!connected && _remoteConnected) {
       setState(() {
         _remoteConnected = false;
         _status = '被控端连接已断开';
       });
       unawaited(_screenMedia.releaseDecoder());
-    } else if (_controlSession.isConnected && !_remoteConnected) {
+    } else if (connected && !_remoteConnected) {
       setState(() {
         _remoteConnected = true;
         _status = '局域网连接已建立';
@@ -531,12 +577,14 @@ class _HomePageState extends State<HomePage>
       final confirmed = await _confirmOutgoing(endpoint);
       if (!mounted || !confirmed) return;
       await endpoint.connect();
+      _isControlHost = false;
       await _controlSession.connect(endpoint);
       _session.attach(video: false, control: true, remote: endpoint);
       setState(() {
         _remoteConnected = true;
-        _status = '验证码校验通过，局域网连接已建立';
+        _status = '验证码校验通过，正在建立投屏通道…';
       });
+      unawaited(_connectScreenChannel(endpoint));
     } catch (error) {
       final errorText = error.toString();
       setState(() {
@@ -546,15 +594,52 @@ class _HomePageState extends State<HomePage>
     }
   }
 
+  Future<void> _connectScreenChannel(LanEndpoint controlEndpoint) async {
+    try {
+      final videoEndpoint = LanEndpoint(
+        host: controlEndpoint.host,
+        port: ShareSession.servicePort,
+        model: controlEndpoint.model,
+        nickname: controlEndpoint.nickname,
+        deviceId: controlEndpoint.deviceId,
+        androidId: controlEndpoint.androidId,
+        imei: controlEndpoint.imei,
+      );
+      _shareSession.attachMediaController(_screenMedia);
+      await _shareSession.connect(videoEndpoint);
+      _session.attach(
+        video: true,
+        control: true,
+        remote: controlEndpoint,
+      );
+      // 先准备解码器纹理；被控端开始采集后，帧到达即可显示，避免首帧因
+      // decoder 尚未初始化而被丢弃。
+      await _screenMedia.prepareDecoder(width: 1280, height: 720);
+      if (mounted) {
+        setState(() => _status = '局域网连接已建立，等待被控端画面…');
+      }
+    } catch (error) {
+      BugReportController.instance.log('投屏通道连接失败：$error');
+      if (mounted) {
+        setState(() => _status = '控制已连接，但投屏通道建立失败：$error');
+      }
+    }
+  }
+
   Future<void> _disconnectRemote() async {
     await _discovered?.close();
     await _controlSession.stop();
+    await _shareSession.disconnect();
+    _shareSession.autoAcceptIncoming = false;
+    _shareSession.trustedIncomingHost = null;
     await _screenMedia.releaseDecoder();
     _session.reset();
     _discovered = null;
     if (mounted) {
       setState(() {
         _remoteConnected = false;
+        _hostConnected = false;
+        _isControlHost = false;
         _status = '主控连接已结束';
       });
     }
@@ -579,6 +664,7 @@ class _HomePageState extends State<HomePage>
         fps: 30,
         bitrate: 4000000,
       );
+      if (mounted) setState(() {});
     } catch (error) {
       BugReportController.instance.log('屏幕采集启动失败：$error');
     }
@@ -830,6 +916,7 @@ class _HomePageState extends State<HomePage>
                                 pairingCode: _pair.activeCode,
                                 codeExpired: _pair.codeExpired,
                                 connected: _hostConnected,
+                                connectionEnded: _hostConnectionEnded,
                                 captureActive: _screenMedia.captureActive,
                                 onStart: _startHost,
                                 onToggleCapture: _screenMedia.captureActive
@@ -839,7 +926,10 @@ class _HomePageState extends State<HomePage>
                                     .instance.openAccessibilitySettings,
                               ),
                             ),
-                            ShareTab(mediaController: _screenMedia),
+                            ShareTab(
+                              mediaController: _screenMedia,
+                              session: _shareSession,
+                            ),
                             ProfileTab(active: _bottomIndex == 2),
                           ],
                         ),
@@ -1057,15 +1147,20 @@ class _ControlPanel extends StatelessWidget {
 
 class ShareTab extends StatefulWidget {
   final ScreenMediaController? mediaController;
+  final ShareSession session;
 
-  const ShareTab({super.key, this.mediaController});
+  const ShareTab({
+    super.key,
+    this.mediaController,
+    required this.session,
+  });
 
   @override
   State<ShareTab> createState() => _ShareTabState();
 }
 
 class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
-  final ShareSession _session = ShareSession();
+  late final ShareSession _session = widget.session;
   final PermissionGuard _permissions = PermissionGuard();
 
   /// 开启分享后的序列动画：备注快速淡出，随后顶部中央圆点横向、纵向展开成按钮。
@@ -1843,6 +1938,7 @@ class _MessagePanel extends StatefulWidget {
 class _MessagePanelState extends State<_MessagePanel> {
   final TextEditingController _inputController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
+  final PermissionGuard _permissions = PermissionGuard();
 
   @override
   void initState() {
@@ -1918,6 +2014,51 @@ class _MessagePanelState extends State<_MessagePanel> {
     await widget.session.sendFile(localFile);
   }
 
+  Future<void> _saveReceivedFile(
+    ShareMessage message, {
+    bool permissionRetry = false,
+  }) async {
+    final path = message.localPath;
+    if (path == null || path.isEmpty || !await File(path).exists()) {
+      if (mounted) _showMessage(context, '文件已被清理，无法保存');
+      return;
+    }
+    final fileName = message.fileName?.trim().isNotEmpty == true
+        ? message.fileName!.trim()
+        : 'echotone_file';
+    try {
+      final saved = await ReceivedFileService.instance.saveToDownloads(
+        sourcePath: path,
+        fileName: fileName,
+      );
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('已保存到下载目录：${saved.relativePath}'),
+          action: SnackBarAction(
+            label: '查看',
+            onPressed: () => ReceivedFileService.instance.openDownloads(),
+          ),
+        ),
+      );
+    } on PlatformException catch (error) {
+      if (error.code == 'PERMISSION_DENIED' && !permissionRetry) {
+        final granted = await _permissions.ensureStorage();
+        if (granted) {
+          await _saveReceivedFile(message, permissionRetry: true);
+          return;
+        }
+      }
+      if (!mounted) return;
+      _showMessage(
+        context,
+        error.message?.isNotEmpty == true ? error.message! : '保存到下载目录失败',
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
@@ -1949,6 +2090,9 @@ class _MessagePanelState extends State<_MessagePanel> {
                           message: message,
                           sizeLabel: _formatSize(message.fileSize),
                           maxBubbleWidth: bubbleMaxWidth,
+                          onFileTap: message.isFile
+                              ? () => _saveReceivedFile(message)
+                              : null,
                         );
                       },
                     ),
@@ -2517,6 +2661,7 @@ class HostTab extends StatefulWidget {
   final String? pairingCode;
   final bool codeExpired;
   final bool connected;
+  final bool connectionEnded;
   final bool captureActive;
   final VoidCallback onStart;
   final VoidCallback onToggleCapture;
@@ -2528,6 +2673,7 @@ class HostTab extends StatefulWidget {
     required this.pairingCode,
     required this.codeExpired,
     required this.connected,
+    this.connectionEnded = false,
     required this.captureActive,
     required this.onStart,
     required this.onToggleCapture,
@@ -2599,6 +2745,13 @@ class _HostTabState extends State<HostTab> with WidgetsBindingObserver {
                     : '******',
               ),
               if (widget.connected) ...[
+                const SizedBox(height: EchoUiSpec.spaceSm),
+                EchoText(
+                  '主控端已连接，可授权并开始屏幕采集',
+                  color: colors.primary,
+                  fontSize: EchoUiSpec.fontSizeCaption,
+                ),
+              ] else if (widget.connectionEnded) ...[
                 const SizedBox(height: EchoUiSpec.spaceSm),
                 EchoText(
                   '连接已结束，验证码已自动失效；2 分钟后可重新生成',

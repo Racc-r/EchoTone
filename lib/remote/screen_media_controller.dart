@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../core/bug_report.dart';
 import '../network/share_session.dart';
 import 'screen_frame.dart';
 
@@ -138,15 +139,20 @@ class ScreenMediaController extends ChangeNotifier {
 
   Future<void> decodeFrame(ScreenFrame frame) async {
     if (!Platform.isAndroid) return;
-    await _channel.invokeMethod<void>('decodeFrame', <String, dynamic>{
-      'sequence': frame.sequence,
-      'width': frame.width,
-      'height': frame.height,
-      'codec': frame.codec.wireName,
-      'payload': base64Encode(frame.payload),
-    });
-    decodedFrameCount.value += 1;
-    reportFrame(frame.payload.length);
+    try {
+      await _channel.invokeMethod<void>('decodeFrame', <String, dynamic>{
+        'sequence': frame.sequence,
+        'width': frame.width,
+        'height': frame.height,
+        'codec': frame.codec.wireName,
+        'payload': base64Encode(frame.payload),
+      });
+      decodedFrameCount.value += 1;
+      reportFrame(frame.payload.length);
+    } catch (error) {
+      // 单帧解码失败不能中断 Socket 收帧循环；下一帧仍可继续送入解码器。
+      BugReportController.instance.log('屏幕帧解码失败：$error');
+    }
   }
 
   Future<void> releaseDecoder() async {

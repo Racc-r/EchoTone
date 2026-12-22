@@ -35,8 +35,11 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   StreamSubscription<List<int>>? _socketSubscription;
 
   static const int _maxMessages = 300;
+  static const Duration _peerStaleAfter = Duration(seconds: 6);
 
   final List<LanEndpoint> peers = [];
+  final Map<String, DateTime> _peerSeenAt = {};
+  Timer? _peerExpiryTimer;
   final List<ShareMessage> messages = [];
   final List<ScreenFrame> screenFrames = [];
   final ScreenFramePacketizer _framePacketizer = ScreenFramePacketizer();
@@ -48,6 +51,13 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   LanEndpoint? localEndpoint;
   String status = '尚未开启分享';
   Future<bool> Function(LanEndpoint endpoint)? confirmIncoming;
+
+  /// 控制配对已完成时，自动接受同机控制通道配套的视频/文件通道，
+  /// 避免主控端连接后还要再到分享页确认一次。
+  bool autoAcceptIncoming = false;
+
+  /// 仅允许已通过控制确认的同一 IP 自动接入投屏/文件通道。
+  String? trustedIncomingHost;
   final NativeFrameQueue _nativeQueue = NativeFrameQueue();
   final WifiMulticastController _multicast = WifiMulticastController.instance;
   final NotificationController _notification = NotificationController.instance;
@@ -192,6 +202,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     if (_datagram == null) return;
     await _multicast.acquire();
     if (_datagram == null) return;
+    _startPeerExpiryTimer();
     _datagram!.listen((event) {
       if (event != RawSocketEvent.read) return;
       final datagram = _datagram?.receive();
@@ -202,17 +213,84 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
               jsonDecode(utf8.decode(datagram.data)) as Map<String, dynamic>;
           final endpoint = LanEndpoint.fromMap(map);
           if (!endpoint.isValid || isSelfEndpoint(endpoint)) return;
-          final isNew = _nativeQueue.isPeerNew(endpoint.host, endpoint.port);
-          if (isNew) {
-            peers.add(endpoint);
-            notifyListeners();
-          }
+          _upsertDiscoveredPeer(endpoint);
         } catch (_) {
           // 忽略损坏的发现广播。
         }
       }();
     });
   }
+
+  String _peerKey(LanEndpoint peer) => '${peer.host}:${peer.port}';
+
+  void _removePeerByHost(String host) {
+    peers.removeWhere((peer) => peer.host == host);
+    _peerSeenAt.removeWhere((key, _) => key.startsWith('$host:'));
+  }
+
+  bool _samePeerIdentity(LanEndpoint a, LanEndpoint b) {
+    return a.host == b.host &&
+        a.port == b.port &&
+        (a.deviceId == null ||
+            a.deviceId!.isEmpty ||
+            b.deviceId == null ||
+            b.deviceId!.isEmpty ||
+            a.deviceId == b.deviceId);
+  }
+
+  void _upsertDiscoveredPeer(LanEndpoint endpoint) {
+    final now = DateTime.now();
+    final key = _peerKey(endpoint);
+    final index = peers.indexWhere((peer) => _samePeerIdentity(peer, endpoint));
+    if (index >= 0) {
+      peers[index] = endpoint;
+    } else {
+      peers.add(endpoint);
+    }
+    _peerSeenAt[key] = now;
+    notifyListeners();
+  }
+
+  void _startPeerExpiryTimer() {
+    _peerExpiryTimer ??= Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => _pruneStalePeers(),
+    );
+  }
+
+  void _pruneStalePeers() {
+    if (_peerSeenAt.isEmpty) return;
+    final now = DateTime.now();
+    final staleKeys = _peerSeenAt.entries
+        .where((entry) => now.difference(entry.value) > _peerStaleAfter)
+        .map((entry) => entry.key)
+        .toSet();
+    if (staleKeys.isEmpty) return;
+
+    // 已建立的控制/分享连接不因为广播暂时丢失而从列表消失；
+    // 真正断连时由 socket done/error 立即移除。
+    final connectedHost = _socket?.remoteAddress.address;
+    final removed = peers.where((peer) {
+      if (peer.host == connectedHost) return false;
+      return staleKeys.contains(_peerKey(peer)) ||
+          !_peerSeenAt.containsKey(_peerKey(peer));
+    }).toList();
+    if (removed.isEmpty) return;
+
+    for (final peer in removed) {
+      peers.remove(peer);
+      _peerSeenAt.remove(_peerKey(peer));
+    }
+    notifyListeners();
+  }
+
+  @visibleForTesting
+  void debugMarkPeerSeen(LanEndpoint peer, DateTime seenAt) {
+    _peerSeenAt[_peerKey(peer)] = seenAt;
+  }
+
+  @visibleForTesting
+  void debugPruneStalePeers() => _pruneStalePeers();
 
   Future<void> connect(LanEndpoint peer) async {
     if (isSelfPeer(peer)) {
@@ -243,6 +321,8 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     _advertiseTimer = null;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
+    _peerExpiryTimer?.cancel();
+    _peerExpiryTimer = null;
     _socketSubscription?.cancel();
     _socketSubscription = null;
     await _socket?.close();
@@ -255,6 +335,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     _sender = null;
     _resetConnectionFlags();
     peers.clear();
+    _peerSeenAt.clear();
     _nativeQueue.clearPeers();
     localEndpoint = null;
     _cachedBroadcastAddresses = null;
@@ -264,6 +345,22 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     _clearReceiveBuffer();
     await _stopBackgroundService();
     status = '尚未开启分享';
+    notifyListeners();
+  }
+
+  /// 主动断开当前分享连接，但保留主机监听、聊天记录和已接收文件。
+  Future<void> disconnect() async {
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    _reconnectAttempts = 0;
+    _reconnectPeer = null;
+    _socketSubscription?.cancel();
+    _socketSubscription = null;
+    await _socket?.close();
+    _socket = null;
+    _clearReceiveBuffer();
+    _resetConnectionFlags();
+    status = '连接已断开';
     notifyListeners();
   }
 
@@ -372,13 +469,18 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
         break;
       }
     }
-    final incoming = matched ??
-        LanEndpoint(host: remoteAddress, port: socket.remotePort);
-    final allowed = await confirmIncoming?.call(incoming) ?? true;
+    final incoming =
+        matched ?? LanEndpoint(host: remoteAddress, port: socket.remotePort);
+    final trustedHost = trustedIncomingHost;
+    final autoAccepted = autoAcceptIncoming &&
+        (trustedHost == null || trustedHost == remoteAddress);
+    final allowed =
+        autoAccepted || (await confirmIncoming?.call(incoming) ?? true);
     if (!allowed) {
       unawaited(socket.close());
       return;
     }
+    if (matched != null) _upsertDiscoveredPeer(matched);
     _attachHostSocket(socket);
     status = '对端已接入 ${socket.remoteAddress.address}';
     notifyListeners();
@@ -390,6 +492,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     _socket = socket;
     _resetConnectionFlags();
     _reconnectPeer = peer;
+    _upsertDiscoveredPeer(peer);
     _socketSubscription = socket.listen(
       _onSocketData,
       onError: (_) => _handleDisconnect(),
@@ -589,7 +692,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       if (screenFrames.length > 120) {
         screenFrames.removeRange(0, screenFrames.length - 120);
       }
-      _mediaController?.decodeFrame(frame);
+      unawaited(_mediaController?.decodeFrame(frame));
       return true;
     }
     return false;
@@ -637,10 +740,14 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
 
   void _handleDisconnect() {
     final wasAuthenticated = _authenticated;
+    final disconnectedHost = _socket?.remoteAddress.address;
     _socketSubscription?.cancel();
     unawaited(_socket?.close());
     _socket = null;
     _clearReceiveBuffer();
+    if (disconnectedHost != null) {
+      _removePeerByHost(disconnectedHost);
+    }
 
     final peer = _reconnectPeer;
     if (wasAuthenticated && peer != null) {
@@ -782,6 +889,8 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _advertiseTimer?.cancel();
     _reconnectTimer?.cancel();
+    _peerExpiryTimer?.cancel();
+    _peerExpiryTimer = null;
     _socketSubscription?.cancel();
     _socket?.close();
     _server?.close();
@@ -790,6 +899,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     _sender = null;
     _cachedBroadcastAddresses = null;
     peers.clear();
+    _peerSeenAt.clear();
     messages.clear();
     unawaited(_multicast.release());
     unawaited(_stopBackgroundService());

@@ -92,6 +92,30 @@ void main() {
     expect(() => session.connect(selfPeer), throwsStateError);
   });
 
+  test('广播超时的局域网设备会从可连接列表移除', () {
+    final session = ShareSession();
+    final stale = LanEndpoint(
+      host: '192.168.1.20',
+      port: 47831,
+      deviceId: 'stale-device',
+    );
+    final fresh = LanEndpoint(
+      host: '192.168.1.21',
+      port: 47831,
+      deviceId: 'fresh-device',
+    );
+    session.peers.addAll([stale, fresh]);
+    session.debugMarkPeerSeen(
+      stale,
+      DateTime.now().subtract(const Duration(seconds: 7)),
+    );
+    session.debugMarkPeerSeen(fresh, DateTime.now());
+
+    session.debugPruneStalePeers();
+
+    expect(session.peers.map((peer) => peer.host), ['192.168.1.21']);
+  });
+
   test('文件消息进度可更新且原消息保持不变', () {
     final message = ShareMessage(
       id: 'file-1',
