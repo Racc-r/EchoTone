@@ -152,16 +152,17 @@ final RouteObserver<ModalRoute<void>> appRouteObserver =
     RouteObserver<ModalRoute<void>>();
 
 /// 未登录功能拦截：先跳转登录二级页，再提示需登录或注册后使用。
-void _openAccountGate(BuildContext context) {
-  if (!context.mounted) return;
-  Navigator.of(context).push<void>(
-    MaterialPageRoute<void>(builder: (_) => const AccountLoginPage()),
-  );
+Future<bool> _openAccountGate(BuildContext context) async {
+  if (!context.mounted) return false;
   WidgetsBinding.instance.addPostFrameCallback((_) {
     if (context.mounted) {
       _showMessage(context, '请先登录或注册EchoTone账号后使用');
     }
   });
+  await Navigator.of(context).push<void>(
+    MaterialPageRoute<void>(builder: (_) => const AccountLoginPage()),
+  );
+  return AccountController.instance.isLoggedIn;
 }
 
 class RemoteControlApp extends StatelessWidget {
@@ -1034,12 +1035,12 @@ class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
   late final Animation<double> _buttonFade;
   late final Animation<double> _buttonExpand;
 
-  /// 记录上一次是否处于已开启状态，供监听回调识别开关沿。
-  late bool _wasActive = _session.isActive;
+  /// 入口按钮是否保留在组件树中；关闭反向动画结束前不能提前移除。
   late bool _entryButtonVisible = _session.isActive;
   bool _opening = true;
   bool _entryAnimating = false;
   bool _shareActionBusy = false;
+  Timer? _entryMotionFallback;
 
   @override
   void initState() {
@@ -1080,11 +1081,15 @@ class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
     _sharePanelController.addStatusListener((status) {
       if (!mounted) return;
       if (status == AnimationStatus.completed && _opening) {
+        _entryMotionFallback?.cancel();
+        _entryMotionFallback = null;
         setState(() {
           _entryButtonVisible = true;
           _entryAnimating = false;
         });
       } else if (status == AnimationStatus.dismissed && !_opening) {
+        _entryMotionFallback?.cancel();
+        _entryMotionFallback = null;
         setState(() {
           _entryButtonVisible = false;
           _entryAnimating = false;
@@ -1102,6 +1107,7 @@ class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    _entryMotionFallback?.cancel();
     _session.removeListener(_onSessionChanged);
     _sharePanelController.dispose();
     _session.dispose();
@@ -1110,24 +1116,93 @@ class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
 
   void _onSessionChanged() {
     if (!mounted) return;
+    _syncEntryMotion();
+  }
+
+  /// 以会话真实状态为准纠正动画状态机。通知可能在异步启停、权限弹窗或
+  /// 生命周期切换时被合并/错过；这里同时覆盖“已开启但入口仍被隐藏”和
+  /// “关闭动画结束后入口未移除”两类状态错位。
+  void _syncEntryMotion() {
+    if (!mounted) return;
     final active = _session.isActive;
-    if (active == _wasActive) return;
-    _wasActive = active;
-    _startEntryMotion(active);
+    final controller = _sharePanelController;
+
+    if (active) {
+      if (controller.isCompleted) {
+        _entryMotionFallback?.cancel();
+        if (!_entryButtonVisible || _entryAnimating) {
+          setState(() {
+            _entryButtonVisible = true;
+            _entryAnimating = false;
+          });
+        }
+        return;
+      }
+      if (!_entryAnimating || controller.status != AnimationStatus.forward) {
+        _startEntryMotion(true);
+      }
+      return;
+    }
+
+    if (controller.isDismissed) {
+      _entryMotionFallback?.cancel();
+      if (_entryButtonVisible || _entryAnimating) {
+        setState(() {
+          _entryButtonVisible = false;
+          _entryAnimating = false;
+        });
+      }
+      return;
+    }
+    if (_entryButtonVisible &&
+        (!_entryAnimating || controller.status != AnimationStatus.reverse)) {
+      _startEntryMotion(false);
+    }
   }
 
   void _startEntryMotion(bool active) {
     if (!mounted) return;
+    final controller = _sharePanelController;
+    final atTarget = active ? controller.isCompleted : controller.isDismissed;
+    final visualReady = active ? _entryButtonVisible : !_entryButtonVisible;
+    if (atTarget && _opening == active && !_entryAnimating && visualReady) {
+      return;
+    }
+
+    _entryMotionFallback?.cancel();
     setState(() {
       _opening = active;
       _entryAnimating = true;
-      _entryButtonVisible = true;
+      if (active) _entryButtonVisible = true;
     });
+
+    // 正常时间线为 820ms；若机型卡顿导致 Ticker 长时间不推进，超时后直接
+    // 落到终态，避免入口按钮一直停在 0 尺寸或被错误隐藏。
+    _entryMotionFallback = Timer(const Duration(milliseconds: 1200), () {
+      if (!mounted) return;
+      _entryMotionFallback = null;
+      if (active) {
+        controller.stop();
+        controller.value = 1;
+        setState(() {
+          _entryButtonVisible = true;
+          _entryAnimating = false;
+        });
+      } else {
+        controller.stop();
+        controller.value = 0;
+        setState(() {
+          _entryButtonVisible = false;
+          _entryAnimating = false;
+        });
+      }
+    });
+
     // 提示与按钮共用时间线，反向播放时按钮先缩小到 0，随后文字无间隔渐显。
     if (active) {
-      _sharePanelController.forward(from: _sharePanelController.value);
+      controller.forward(from: controller.value);
     } else {
-      _sharePanelController.reverse(from: _sharePanelController.value);
+      controller.reverse(from: controller.value);
     }
   }
 
@@ -1136,6 +1211,10 @@ class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
     setState(() => _shareActionBusy = true);
     try {
       await _session.stopHost();
+      if (mounted) _syncEntryMotion();
+    } catch (error, stackTrace) {
+      BugReportController.instance.log('关闭分享失败：$error\n$stackTrace');
+      if (mounted) _showMessage(context, '关闭分享失败，请稍后重试');
     } finally {
       if (mounted) setState(() => _shareActionBusy = false);
     }
@@ -1163,17 +1242,31 @@ class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
   Future<void> _startShare() async {
     if (_shareActionBusy || _entryAnimating) return;
     if (!AccountController.instance.isLoggedIn) {
-      if (mounted) _openAccountGate(context);
-      return;
+      final loggedIn = await _openAccountGate(context);
+      if (!loggedIn || !mounted) return;
     }
     final discoveryReady = await _permissions.ensureDiscovery();
-    if (!discoveryReady || !mounted) return;
+    if (!discoveryReady || !mounted) {
+      if (mounted) {
+        _showMessage(context, '请允许附近设备、位置和本地网络权限后再开启分享');
+      }
+      return;
+    }
     final notificationReady = await _permissions.ensureNotifications();
-    if (!notificationReady || !mounted) return;
+    if (!notificationReady || !mounted) {
+      if (mounted) _showMessage(context, '请允许通知权限，以便后台分享时显示状态');
+      return;
+    }
     if (!mounted) return;
     setState(() => _shareActionBusy = true);
     try {
       await _session.startHost(nickname: localAccountNickname());
+      if (mounted) _syncEntryMotion();
+    } catch (error, stackTrace) {
+      BugReportController.instance.log('开启分享失败：$error\n$stackTrace');
+      if (mounted) {
+        _showMessage(context, '开启分享失败，请检查网络、端口占用或权限后重试');
+      }
     } finally {
       if (mounted) setState(() => _shareActionBusy = false);
     }
@@ -1184,8 +1277,24 @@ class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
     final miuixTheme = MiuixTheme.of(context);
     final colors = miuixTheme.colors;
     final viewConstraints = BoxConstraints.tight(MediaQuery.sizeOf(context));
-    final entryVisible = _entryButtonVisible ||
-        (_session.isActive && _sharePanelController.value >= 0.999);
+    final active = _session.isActive;
+    final controllerRunning = active
+        ? _sharePanelController.status == AnimationStatus.forward
+        : _sharePanelController.status == AnimationStatus.reverse;
+    final controllerAtTarget = active
+        ? _sharePanelController.isCompleted
+        : _sharePanelController.isDismissed;
+    final needsMotionSync = active
+        ? ((controllerAtTarget && !_entryButtonVisible) ||
+            (!controllerAtTarget && (!_entryAnimating || !controllerRunning)))
+        : ((controllerAtTarget && _entryButtonVisible) ||
+            (!controllerAtTarget && (!_entryAnimating || !controllerRunning)));
+    if (needsMotionSync) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _syncEntryMotion());
+    }
+    // 开启期间以会话状态为准，避免动画回调丢失时入口被卸载；关闭反向播放
+    // 期间仍保留 _entryButtonVisible，直到收缩结束才移除。
+    final entryVisible = _entryButtonVisible || active;
     final scrollPadding = AdaptiveLayout.floatingNavScrollPadding(
       context,
       viewConstraints,

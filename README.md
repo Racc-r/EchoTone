@@ -2,7 +2,7 @@
 
 ## 版本
 - Release：versionName `ALPHA-0.0.2.3-261203.0.1`，versionCode `23`
-- Debug：versionName `BETA-0.1.0.0-65.0.1`，versionCode `65`
+- Debug：versionName `BETA-0.1.0.0-66.0.1`，versionCode `66`
 - UI：按 `flutter_miuix` / Miuix Skill 的 HyperOS 风格组件组织；本地 Skill 指南位于 `.claude/skills/flutter-miuix/`。
 
 ## 技术栈
@@ -31,7 +31,7 @@
 - Flutter 3.50.1 stable、Dart 3.14.0、Rust 1.100.1 已在本环境安装验证；Rust Android cdylib 已随 APK 打包到 arm64-v8a 与 armeabi-v7a。
 - 0.0.1.7 起使用 release 构建；APK 使用独立 `android/app/release.jks` 签名。
 - Release 构建配置：applicationId `com.qikexing.echotone`；versionCode `23`；versionName `ALPHA-0.0.2.3-261203.0.1`；minSdk 24；targetSdk 37；ABI `arm64-v8a`、`armeabi-v7a`。
-- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `65`；versionName `BETA-0.1.0.0-65.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
+- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `66`；versionName `BETA-0.1.0.0-66.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
 - 前端源码留在 `main`，后端源码分别留在三个后端分支；各分支保持独立，不执行分支合并；后端能力仍未在界面正式接线。
 
 ## 小米澎湃OS 适配（对照开放平台官方标准实现）
@@ -70,6 +70,7 @@
 - 运行时权限由 `lib/core/permission_guard.dart` 按具体业务动作申请；厂商 ROM 的特殊行为待真机核对。
 
 ## 本版已完成
+- BETA 66.0.1（versionCode 66）：修复分享入口在登录返回、权限或通知被拒、分享服务启动异常、会话通知合并及动画状态回调异常时可能停留在隐藏状态的问题；未登录时登录完成后自动继续开启流程，权限、通知和启动失败均给出明确反馈；入口动画增加基于真实会话状态的一致性纠正和 1.2 秒终态兜底。当前已通过格式化、静态分析与全量 27 项 Flutter 测试；真机入口显示和开启流程仍需验收。
 - BETA 65.0.1（versionCode 65）：分享开关在异步启停或整段动画期间仅拦截重复点击，不再切换到可能与卡片底色接近的系统禁用按钮样式；为“进入设备与消息”入口增加动画完成状态兜底，避免状态回调异常时入口被提前移除。浅色底部导航玻璃层改为完全不透明纯白，保留玻璃材质节点与 12px 模糊参数。当前已通过静态分析与全量 27 项 Flutter 测试；真机按钮观感、动画连贯性和底栏白色仍需验收。
 - BETA 64.0.1（versionCode 64）：修复连续点击分享开关时“进入设备与消息”按钮消失或状态错乱的问题，恢复 820ms 动画节奏；开启时提示文字快速淡出，关闭时入口按钮反向缩小至 0 且不再出现圆点，随后提示文字无间隔渐显并展开；异步启停与整段动画结束前禁用主操作按钮，避免重复触发。当前已通过静态分析与全量 27 项 Flutter 测试；动画手感仍需真机验收。
 - BETA 63.0.1（versionCode 63）：统一缩小弹窗标题、正文与操作按钮字号，弹窗卡片和文字使用同一套轻微回弹进场动画；恢复柔光玻璃原模糊半径；移除屏幕采集授权过程中的冗余状态提示；修复分享入口展开动画起始帧的右侧溢出并加快展开；输入栏改为低开销静态卡片表面并独立合成，二级页标签改为首次进入才构建、已访问标签保留状态，同时在二级路由期间停止不可见底栏玻璃采样；自连接失败提示改为“无法与自己进行连接”。当前已通过静态分析与全量 27 项 Flutter 测试；输入法流畅度、二级页转场帧率和弹窗观感仍需真机验收。
