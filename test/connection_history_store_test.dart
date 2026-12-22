@@ -36,4 +36,22 @@ void main() {
 
     await tempDir.delete(recursive: true);
   });
+
+  test('clear 删除本地分享连接历史文件', () async {
+    final tempDir = await Directory.systemTemp.createTemp('echotone-history-clear');
+    final store = ConnectionHistoryStore.instance
+      ..debugDirectory = tempDir;
+
+    await store.record(peerName: '测试设备');
+    expect(await store.load(), hasLength(1));
+
+    await store.clear();
+    expect(await store.load(), isEmpty);
+    expect(
+      await File('${tempDir.path}/connection_history.json').exists(),
+      isFalse,
+    );
+
+    await tempDir.delete(recursive: true);
+  });
 }

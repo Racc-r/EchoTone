@@ -125,6 +125,18 @@ class ConnectionHistoryStore {
     }
   }
 
+  /// 退出登录或注销账号时清除本机分享连接历史。
+  Future<void> clear() async {
+    try {
+      final file = await _stateFile();
+      if (await file.exists()) {
+        await file.delete();
+      }
+    } catch (_) {
+      // 历史文件清理失败不应阻塞退出登录；下次写入会覆盖旧文件。
+    }
+  }
+
   Future<void> record({
     required String peerName,
     String? host,

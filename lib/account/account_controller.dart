@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../core/bug_report.dart';
+import '../core/connection_history_store.dart';
 import '../core/device_info.dart';
 import 'api_client.dart';
 import 'demo_account.dart';
@@ -442,6 +443,7 @@ class AccountController extends ChangeNotifier {
     _heartbeatTimer = null;
     _notify();
     await _deleteStateFile();
+    await ConnectionHistoryStore.instance.clear();
   }
 
   /// 注销当前账号。
