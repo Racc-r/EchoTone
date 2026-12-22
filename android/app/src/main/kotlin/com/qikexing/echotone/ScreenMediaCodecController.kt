@@ -121,7 +121,7 @@ class ScreenMediaCodecController(private val context: Context) {
         val target = requested.coerceIn(1, 120)
         return runCatching {
             val capabilities = codec.codecInfo.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
-            val range = capabilities.videoCapabilities.supportedFrameRates
+            val range = capabilities.videoCapabilities?.supportedFrameRates
             when {
                 range == null -> target
                 range.upper >= target.toDouble() -> target
