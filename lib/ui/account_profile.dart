@@ -1541,10 +1541,8 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
         constraints: BoxConstraints.tight(MediaQuery.sizeOf(context)),
         avoidKeyboard: true,
         child: SingleChildScrollView(
-          padding: AdaptiveLayout.floatingNavScrollPadding(
-            context,
-            BoxConstraints.tight(MediaQuery.sizeOf(context)),
-          ),
+          physics: const EchoFitContentScrollPhysics(),
+          padding: EdgeInsets.zero,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

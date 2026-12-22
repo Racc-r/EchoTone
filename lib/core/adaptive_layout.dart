@@ -22,9 +22,9 @@ class AdaptiveLayout {
 
   /// 按当前窗口宽度给出页面左右边距；多窗口场景只读取窗口约束。
   static double horizontalPadding(BoxConstraints constraints) {
-    if (constraints.maxWidth <= narrowBreakpoint) return 16;
-    if (constraints.maxWidth <= tabletBreakpoint) return 20;
-    return 24;
+    if (constraints.maxWidth <= narrowBreakpoint) return 12;
+    if (constraints.maxWidth <= tabletBreakpoint) return 16;
+    return 20;
   }
 
   /// 页面内容最大宽度，避免卡片、列表和输入区在平板/横屏被横向拉伸。

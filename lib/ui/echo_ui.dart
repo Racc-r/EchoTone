@@ -21,17 +21,17 @@ class EchoUiSpec {
   // 间距 token：页面、卡片与列表统一复用，禁止各页面另起一套数值。
   // ---------------------------------------------------------------------------
 
-  /// 卡片外边距：水平 12、底部 12，与规范的可读卡片间距一致。
-  static const EdgeInsets cardMargin = EdgeInsets.fromLTRB(12, 0, 12, 12);
+  /// 卡片外边距：配合页面骨架边距收窄，让卡片更宽、页面内容更饱满。
+  static const EdgeInsets cardMargin = EdgeInsets.fromLTRB(8, 0, 8, 8);
 
   /// 分组卡片内边距。
-  static const EdgeInsets cardPadding = EdgeInsets.all(20);
+  static const EdgeInsets cardPadding = EdgeInsets.all(18);
 
   /// 页面标题到下方标签栏 / 卡片的间距。
-  static const double sectionTitleGap = 16;
+  static const double sectionTitleGap = 12;
 
-  /// 相邻分组卡片之间的间距。
-  static const double cardGap = 16;
+  /// 相邻分组卡片之间的基础间距；卡片自身底部仍保留少量间隔。
+  static const double cardGap = 12;
 
   /// 列表内相邻行之间的间距。
   static const double listRowGap = 12;
@@ -784,8 +784,17 @@ class EchoDialogSpec {
   /// 弹窗正文字号：长公告与确认文案统一使用更紧凑的阅读字号。
   static const double messageFontSize = 14;
 
-  /// 弹窗操作按钮字号。
-  static const double actionFontSize = 14;
+  /// 弹窗操作按钮字号，与登录、查看公告等主按钮使用同一文字规格。
+  static const double actionFontSize = 17;
+
+  /// 弹窗操作按钮字重。
+  static const FontWeight actionFontWeight = FontWeight.w400;
+
+  /// 双按钮场景下的紧凑方块宽度。
+  static const double compactActionWidth = 88;
+
+  /// 双按钮场景下的紧凑方块高度。
+  static const double compactActionHeight = 48;
 
   /// 标题与正文之间的间距。
   static const double titleMessageGap = 12;
@@ -894,7 +903,7 @@ class EchoDialogScaffold extends StatelessWidget {
   final IconData? icon;
   final Widget? actions;
 
-  /// 公告同款通栏主按钮。
+  /// 公告同款通栏主按钮；文字在按钮内居中，字号和字重与登录、查看公告一致。
   static Widget fullWidthAction(
     BuildContext context, {
     required String label,
@@ -909,15 +918,35 @@ class EchoDialogScaffold extends StatelessWidget {
         hapticFeedback: hapticFeedback,
         colors:
             primary ? MiuixButtonDefaults.buttonColorsPrimary(context) : null,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            EchoText(
-              label,
-              fontSize: EchoDialogSpec.actionFontSize,
-            ),
-          ],
+        child: Center(
+          child: EchoText(
+            label,
+            textAlign: TextAlign.center,
+            fontSize: EchoDialogSpec.actionFontSize,
+            fontWeight: EchoDialogSpec.actionFontWeight,
+          ),
         ),
+      ),
+    );
+  }
+
+  /// 双按钮场景使用的靠右紧凑方块。
+  static Widget compactAction(
+    BuildContext context, {
+    required String label,
+    required VoidCallback? onPressed,
+    bool primary = true,
+    bool hapticFeedback = true,
+  }) {
+    return SizedBox(
+      width: EchoDialogSpec.compactActionWidth,
+      height: EchoDialogSpec.compactActionHeight,
+      child: fullWidthAction(
+        context,
+        label: label,
+        onPressed: onPressed,
+        primary: primary,
+        hapticFeedback: hapticFeedback,
       ),
     );
   }
@@ -926,16 +955,18 @@ class EchoDialogScaffold extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = MiuixTheme.of(context).colors;
     final size = MediaQuery.sizeOf(context);
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(
-        horizontal: EchoUiSpec.spaceXl,
-        vertical: EchoUiSpec.spaceXl,
-      ),
-      backgroundColor: colors.background,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(EchoDialogSpec.cornerRadius),
-      ),
-      child: EchoDialogTransition(
+    // 动画必须包在 Dialog 外层：Dialog 的白色背景和圆角边框由其自身绘制，
+    // 若只动画 child，白框会保持静止，而文字和按钮单独进场。
+    return EchoDialogTransition(
+      child: Dialog(
+        insetPadding: const EdgeInsets.symmetric(
+          horizontal: EchoUiSpec.spaceXl,
+          vertical: EchoUiSpec.spaceXl,
+        ),
+        backgroundColor: colors.background,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(EchoDialogSpec.cornerRadius),
+        ),
         child: ConstrainedBox(
           constraints: BoxConstraints(
             maxWidth: EchoDialogSpec.maxWidth,
@@ -1004,22 +1035,19 @@ class EchoConfirmDialog extends StatelessWidget {
       title: title,
       content: EchoDialogMessage(message),
       actions: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
         children: [
-          Expanded(
-            child: EchoDialogScaffold.fullWidthAction(
-              context,
-              label: cancelText,
-              primary: false,
-              onPressed: () => Navigator.of(context).pop(false),
-            ),
+          EchoDialogScaffold.compactAction(
+            context,
+            label: cancelText,
+            primary: false,
+            onPressed: () => Navigator.of(context).pop(false),
           ),
           const SizedBox(width: EchoDialogSpec.actionGap),
-          Expanded(
-            child: EchoDialogScaffold.fullWidthAction(
-              context,
-              label: confirmText,
-              onPressed: () => Navigator.of(context).pop(true),
-            ),
+          EchoDialogScaffold.compactAction(
+            context,
+            label: confirmText,
+            onPressed: () => Navigator.of(context).pop(true),
           ),
         ],
       ),
