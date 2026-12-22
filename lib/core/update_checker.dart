@@ -25,6 +25,21 @@ class AppReleaseInfo {
       );
 }
 
+enum UpdateCheckStatus {
+  available,
+  upToDate,
+  unavailable,
+}
+
+class UpdateCheckResult {
+  const UpdateCheckResult(this.status, {this.release});
+
+  final UpdateCheckStatus status;
+  final AppReleaseInfo? release;
+
+  bool get isAvailable => status == UpdateCheckStatus.available;
+}
+
 class UpdateChecker {
   UpdateChecker._();
 
@@ -35,7 +50,7 @@ class UpdateChecker {
   static const String _apiHost =
       'https://echotone.local/echotone/api/v1/app/release';
 
-  static Future<AppReleaseInfo?> check() async {
+  static Future<UpdateCheckResult> checkWithStatus() async {
     final client = HttpClient();
     try {
       final request = await client.getUrl(Uri.parse(_apiHost)).timeout(
@@ -44,17 +59,29 @@ class UpdateChecker {
       final response = await request.close().timeout(
             const Duration(seconds: 8),
           );
-      if (response.statusCode != HttpStatus.ok) return null;
+      if (response.statusCode != HttpStatus.ok) {
+        return const UpdateCheckResult(UpdateCheckStatus.unavailable);
+      }
       final text = await response.transform(utf8.decoder).join();
       final decoded = jsonDecode(text) as Map<String, dynamic>;
       final info = AppReleaseInfo.fromMap(decoded);
-      if (info.versionCode <= currentVersionCode) return null;
-      return info;
+      if (info.versionCode <= 0 || info.versionName.trim().isEmpty) {
+        return const UpdateCheckResult(UpdateCheckStatus.unavailable);
+      }
+      if (info.versionCode <= currentVersionCode) {
+        return const UpdateCheckResult(UpdateCheckStatus.upToDate);
+      }
+      return UpdateCheckResult(UpdateCheckStatus.available, release: info);
     } catch (_) {
-      // 后端未部署或网络不可达时静默跳过，不阻塞“我的”页使用。
-      return null;
+      // 后端未部署或网络不可达时，自动检测保持静默；手动检测需要明确反馈。
+      return const UpdateCheckResult(UpdateCheckStatus.unavailable);
     } finally {
       client.close(force: true);
     }
+  }
+
+  static Future<AppReleaseInfo?> check() async {
+    final result = await checkWithStatus();
+    return result.isAvailable ? result.release : null;
   }
 }

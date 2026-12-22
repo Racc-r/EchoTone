@@ -3334,8 +3334,53 @@ class _ProfileTabState extends State<ProfileTab> {
   }
 }
 
-class _SettingsPage extends StatelessWidget {
+class _SettingsPage extends StatefulWidget {
   const _SettingsPage();
+
+  @override
+  State<_SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<_SettingsPage> {
+  bool _checkingUpdate = false;
+
+  Future<void> _checkForUpdate() async {
+    if (_checkingUpdate) return;
+    setState(() => _checkingUpdate = true);
+    final result = await UpdateChecker.checkWithStatus();
+    if (!mounted) return;
+    setState(() => _checkingUpdate = false);
+
+    switch (result.status) {
+      case UpdateCheckStatus.available:
+        final release = result.release;
+        final notes = release?.notes.trim() ?? '';
+        await showEchoAlertDialog(
+          context,
+          title: '发现新版本',
+          message: notes.isEmpty
+              ? '新版本 ${release?.versionName ?? ''} 已发布。'
+              : '新版本 ${release?.versionName ?? ''}\n$notes',
+          actionText: '知道了',
+        );
+      case UpdateCheckStatus.upToDate:
+        await showEchoAlertDialog(
+          context,
+          title: '已是最新版本',
+          message: '当前版本暂未发现可用更新。',
+          actionText: '知道了',
+          icon: Icons.verified_outlined,
+        );
+      case UpdateCheckStatus.unavailable:
+        await showEchoAlertDialog(
+          context,
+          title: '暂时无法检测版本',
+          message: '版本检测服务暂不可用或网络异常，请稍后再试。',
+          actionText: '知道了',
+          icon: Icons.cloud_off_outlined,
+        );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -3367,6 +3412,8 @@ class _SettingsPage extends StatelessWidget {
               _buildFeedbackCard(context),
               const SizedBox(height: EchoUiSpec.cardGap),
               _buildAnnouncementCard(context),
+              const SizedBox(height: EchoUiSpec.cardGap),
+              _buildVersionCheckCard(context),
             ],
           ),
         ),
@@ -3436,6 +3483,47 @@ class _SettingsPage extends StatelessWidget {
                   ),
                   SizedBox(width: EchoUiSpec.spaceSm),
                   EchoText('查看公告'),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildVersionCheckCard(BuildContext context) {
+    return EchoCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const EchoCardHeader(
+            icon: Icons.system_update_outlined,
+            title: '版本检测',
+            subtitle: '检测软件是否有版本升级',
+          ),
+          const SizedBox(height: EchoUiSpec.spaceLg),
+          SizedBox(
+            width: double.infinity,
+            child: EchoButton(
+              onPressed: _checkingUpdate ? null : _checkForUpdate,
+              colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_checkingUpdate)
+                    const SizedBox(
+                      width: EchoUiSpec.iconSizeButton,
+                      height: EchoUiSpec.iconSizeButton,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  else
+                    const EchoIcon(
+                      icon: Icons.download_for_offline_outlined,
+                      size: EchoUiSpec.iconSizeButton,
+                    ),
+                  const SizedBox(width: EchoUiSpec.spaceSm),
+                  EchoText(_checkingUpdate ? '检测中…' : '检测版本升级'),
                 ],
               ),
             ),
