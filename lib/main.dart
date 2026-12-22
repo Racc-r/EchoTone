@@ -152,16 +152,22 @@ void _showMessage(BuildContext context, String message) {
   unawaited(NativeFallback.showMessage(message));
 }
 
-/// 二级页转场期间暂停首页底栏玻璃采样；二级页覆盖在首页上时，
-/// 继续对底层整树做像素快照只会和新页面转场争抢 GPU。
+/// 二级页/弹窗转场期间暂停首页底栏玻璃采样；转场结束前继续使用最近一帧快照，
+/// 避免逐帧像素快照与页面动画争抢 GPU，同时避免底栏退化为实色兜底。
 final RouteObserver<ModalRoute<void>> appRouteObserver =
     RouteObserver<ModalRoute<void>>();
 
-/// 未登录功能拦截：只提示用户前往“我的”页点击登录，不自动打开登录页。
-Future<bool> _openAccountGate(BuildContext context) async {
+/// 未登录点击受限功能时直接进入登录页；登录成功后返回 true，让原操作继续。
+Future<bool> _ensureAccount(BuildContext context) async {
+  if (AccountController.instance.isLoggedIn) return true;
   if (!context.mounted) return false;
-  _showMessage(context, '请先在“我的”页点击“登录账号”');
-  return false;
+  await Navigator.of(context).push<EchoAccountProfile>(
+    MaterialPageRoute<EchoAccountProfile>(
+      builder: (_) => const AccountLoginPage(),
+    ),
+  );
+  if (!context.mounted) return false;
+  return AccountController.instance.isLoggedIn;
 }
 
 class RemoteControlApp extends StatelessWidget {
@@ -418,7 +424,7 @@ class _HomePageState extends State<HomePage>
   }
 
   Future<void> _startHost() async {
-    if (!_requireAccount()) return;
+    if (!await _ensureAccount(context) || !mounted) return;
     await _ensureDiscovery();
     if (!_discoveryReady) return;
     await _ensureNotifications();
@@ -581,7 +587,7 @@ class _HomePageState extends State<HomePage>
   }
 
   Future<void> _connectRemote() async {
-    if (!_requireAccount()) return;
+    if (!await _ensureAccount(context) || !mounted) return;
     await _ensureDiscovery();
     if (!_discoveryReady) return;
 
@@ -796,13 +802,6 @@ class _HomePageState extends State<HomePage>
         .addPostFrameCallback((_) => _evaluateGlassBackdrop());
   }
 
-  /// 功能按钮账号门禁：未登录时允许浏览页面，点击受限功能只提示前往“我的”页登录。
-  bool _requireAccount() {
-    if (AccountController.instance.isLoggedIn) return true;
-    unawaited(_openAccountGate(context));
-    return false;
-  }
-
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
@@ -864,11 +863,9 @@ class _HomePageState extends State<HomePage>
                 shape: const StadiumBorder(),
               ),
               child: MiuixGlassNavigationBar(
-                // 二级页进场/停留期间底栏被路由覆盖，不再保留玻璃采样纹理，
-                // 避免转场帧继续绘制不可见的模糊层。
-                backdrop: (!_secondaryRouteActive && _glassBackdropActive)
-                    ? _navBackdrop
-                    : null,
+                // 转场期间停止新增采样以避免 GPU 争抢，但必须保留最近一帧快照；
+                // 传 null 会让底栏在弹窗/二级页动画中途退化为实色兜底。
+                backdrop: _glassBackdropActive ? _navBackdrop : null,
                 material: navMaterial,
                 items: [
                   MiuixGlassNavigationItem(
@@ -1430,10 +1427,7 @@ class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
 
   Future<void> _startShare() async {
     if (_shareActionBusy || _entryAnimating) return;
-    if (!AccountController.instance.isLoggedIn) {
-      final loggedIn = await _openAccountGate(context);
-      if (!loggedIn || !mounted) return;
-    }
+    if (!await _ensureAccount(context) || !mounted) return;
     final discoveryReady = await _permissions.ensureDiscovery();
     if (!discoveryReady || !mounted) {
       if (mounted) {
@@ -2045,10 +2039,7 @@ class _MessagePanelState extends State<_MessagePanel> {
   }
 
   Future<void> _pickAndSendFile() async {
-    if (!AccountController.instance.isLoggedIn) {
-      if (mounted) _openAccountGate(context);
-      return;
-    }
+    if (!await _ensureAccount(context)) return;
     final file = await FilePicker.pickFile();
     final path = file?.path;
     if (path == null) return;
@@ -3155,20 +3146,21 @@ class _ProfileTabState extends State<ProfileTab> {
     super.dispose();
   }
 
-  Future<void> _openLogin() async {
+  Future<bool> _openLogin() async {
     final result = await Navigator.of(context).push<EchoAccountProfile>(
       MaterialPageRoute<EchoAccountProfile>(
         builder: (context) => const AccountLoginPage(),
       ),
     );
-    if (result == null || !mounted) return;
+    if (result == null || !mounted) return false;
     setState(() => _loading = true);
     await Future<void>.delayed(const Duration(milliseconds: 500));
-    if (!mounted) return;
+    if (!mounted) return false;
     setState(() {
       _profile = result;
       _loading = false;
     });
+    return true;
   }
 
   Future<void> _openProfileDetail() async {

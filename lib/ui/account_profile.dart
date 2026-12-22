@@ -432,7 +432,7 @@ class _AccountLoginPageState extends State<AccountLoginPage>
                                           size: EchoUiSpec.iconSizeButton,
                                         ),
                                       ),
-                                      const SizedBox(width: 6),
+                                      const SizedBox(width: 4),
                                       EchoText(
                                         _usePassword ? '切换验证码登录' : '切换密码登录',
                                         color: MiuixTheme.of(context)
@@ -1300,7 +1300,7 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
   }) {
     return MiuixTextField(
       controller: bound ? controller : null,
-      readOnly: true,
+      enabled: false,
       label: label,
       useLabelAsPlaceholder: !bound,
       leadingIcon: Padding(
@@ -1345,7 +1345,7 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
           const SizedBox(height: EchoUiSpec.spaceLg),
           MiuixTextField(
             controller: _username,
-            readOnly: true,
+            enabled: false,
             keyboardType: TextInputType.text,
             label: '用户名',
             leadingIcon: const Padding(
