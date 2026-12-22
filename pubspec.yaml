@@ -24,6 +24,7 @@ flutter:
   assets:
     - assets/fonts/MiSans-License.pdf
     - assets/fonts/LICENSE-MiSans.txt
+    - assets/images/
     - backend/certs/
     - assets/certs/echotone_ca.pem
     - backend/client-sdk/assets/certs/echotone_ca.pem

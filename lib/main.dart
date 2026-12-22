@@ -10,6 +10,7 @@ import 'core/adaptive_layout.dart';
 import 'core/announcement_store.dart';
 import 'core/bug_report.dart';
 import 'core/content_audit.dart';
+import 'core/connection_history_store.dart';
 import 'core/control_injection_controller.dart';
 import 'core/native_fallback.dart';
 import 'core/notification_controller.dart';
@@ -33,6 +34,7 @@ import 'ui/account_profile.dart';
 import 'ui/echo_layout.dart';
 import 'ui/echo_ui.dart';
 import 'ui/remote_share_panel.dart';
+import 'ui/share_history_page.dart';
 
 void main() {
   final report = BugReportController.instance;
@@ -155,18 +157,11 @@ void _showMessage(BuildContext context, String message) {
 final RouteObserver<ModalRoute<void>> appRouteObserver =
     RouteObserver<ModalRoute<void>>();
 
-/// 未登录功能拦截：先跳转登录二级页，再提示需登录或注册后使用。
+/// 未登录功能拦截：只提示用户前往“我的”页点击登录，不自动打开登录页。
 Future<bool> _openAccountGate(BuildContext context) async {
   if (!context.mounted) return false;
-  WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (context.mounted) {
-      _showMessage(context, '请先登录或注册EchoTone账号后使用');
-    }
-  });
-  await Navigator.of(context).push<void>(
-    MaterialPageRoute<void>(builder: (_) => const AccountLoginPage()),
-  );
-  return AccountController.instance.isLoggedIn;
+  _showMessage(context, '请先在“我的”页点击“登录账号”');
+  return false;
 }
 
 class RemoteControlApp extends StatelessWidget {
@@ -305,6 +300,18 @@ class _HomePageState extends State<HomePage>
       ControlInjectionController.instance.inject(event);
     };
     _controlSession.addListener(_onRemoteControlConnectionChanged);
+    _shareSession.onPeerConnected = (peer, {required incoming}) {
+      unawaited(
+        ConnectionHistoryStore.instance.record(
+          peerName: peer.displayName,
+          host: peer.host,
+          port: peer.port,
+          direction: incoming
+              ? ConnectionHistoryDirection.incoming
+              : ConnectionHistoryDirection.outgoing,
+        ),
+      );
+    };
     _ble.advertised.listen((ad) => _pair.acceptPeerCode(ad.code));
     _lan.found.listen((endpoint) {
       if (endpoint.pairingCode != null) {
@@ -789,10 +796,10 @@ class _HomePageState extends State<HomePage>
         .addPostFrameCallback((_) => _evaluateGlassBackdrop());
   }
 
-  /// 功能按钮账号门禁：未登录时允许浏览页面，点击功能按钮先跳转登录页再提示。
+  /// 功能按钮账号门禁：未登录时允许浏览页面，点击受限功能只提示前往“我的”页登录。
   bool _requireAccount() {
     if (AccountController.instance.isLoggedIn) return true;
-    _openAccountGate(context);
+    unawaited(_openAccountGate(context));
     return false;
   }
 
@@ -806,6 +813,9 @@ class _HomePageState extends State<HomePage>
         final navDark = navTheme.colors.background.computeLuminance() < .5;
         final navFill =
             navDark ? const Color(0xFF2C2C2C) : const Color(0xFFFFFFFF);
+        // 只做半透明兜底；真正的模糊与内容反射由 MiuixGlass 采样完成。
+        // 不使用不透明底色，避免主页面内容滚到栏后时仍像一块普通实色栏。
+        final navScrim = navFill.withValues(alpha: navDark ? 0.34 : 0.46);
         // 底栏使用整面薄玻璃反射材质：白色混色层压住背景灰调，
         // softLight/hardLight 提供整体镜面反光，不使用边缘描边或轮廓光。
         final navMaterial = (navDark
@@ -850,7 +860,7 @@ class _HomePageState extends State<HomePage>
             clipper: const ShapeBorderClipper(shape: StadiumBorder()),
             child: DecoratedBox(
               decoration: ShapeDecoration(
-                color: navFill,
+                color: navScrim,
                 shape: const StadiumBorder(),
               ),
               child: MiuixGlassNavigationBar(
@@ -909,6 +919,7 @@ class _HomePageState extends State<HomePage>
               return EchoResponsiveBody(
                 scaffoldPadding: padding,
                 constraints: bodyConstraints,
+                extendBehindBottomBar: !useRail && !legacyUi,
                 child: _OptionalLayerBackdropCapture(
                   enabled: _backdropCaptureEnabled,
                   backdrop: _navBackdrop,
@@ -2928,65 +2939,32 @@ class UpdateAnnouncementDialog extends StatefulWidget {
 }
 
 class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
-  static const Duration _readDuration = Duration(seconds: 5);
   final ScrollController _scrollController = ScrollController();
-  Timer? _readTimer;
-  bool _reachedBottom = false;
   bool _contentScrollable = true;
-  int _remainingSeconds = _readDuration.inSeconds;
 
   @override
   void initState() {
     super.initState();
-    _scrollController.addListener(_onScroll);
-    if (widget.enforceReading) {
-      _readTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (!mounted) return;
-        final remaining =
-            (_remainingSeconds - 1).clamp(0, _readDuration.inSeconds);
-        setState(() => _remainingSeconds = remaining);
-        if (remaining == 0) _readTimer?.cancel();
-      });
-    }
+    _scrollController.addListener(_evaluateScrollable);
     WidgetsBinding.instance.addPostFrameCallback((_) => _evaluateScrollable());
   }
 
   @override
   void dispose() {
-    _readTimer?.cancel();
-    _scrollController.removeListener(_onScroll);
+    _scrollController.removeListener(_evaluateScrollable);
     _scrollController.dispose();
     super.dispose();
   }
 
   void _evaluateScrollable() {
-    if (!_scrollController.hasClients) return;
+    if (!_scrollController.hasClients || !mounted) return;
     final scrollable = _scrollController.position.maxScrollExtent > 0;
-    if (!scrollable) {
-      _reachedBottom = true;
-      _readTimer?.cancel();
-    }
-    if (scrollable != _contentScrollable && mounted) {
+    if (scrollable != _contentScrollable) {
       setState(() => _contentScrollable = scrollable);
     }
   }
 
-  void _onScroll() {
-    _evaluateScrollable();
-    if (!_scrollController.hasClients) return;
-    final position = _scrollController.position;
-    if (position.pixels >= position.maxScrollExtent - 24) {
-      if (!_reachedBottom) setState(() => _reachedBottom = true);
-    }
-  }
-
-  bool get _canConfirm {
-    if (!widget.enforceReading || !_contentScrollable) return true;
-    return _reachedBottom && _remainingSeconds == 0;
-  }
-
   Future<void> _confirm() async {
-    if (!_canConfirm) return;
     if (widget.enforceReading) await AnnouncementStore.markShown();
     if (mounted) Navigator.of(context).pop();
   }
@@ -3012,25 +2990,104 @@ class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
             ),
           ),
         ),
-        actions: Builder(
-          builder: (context) {
-            final canSkip = !widget.enforceReading || !_contentScrollable;
-            final buttonLabel = canSkip
-                ? '我知道了'
-                : _remainingSeconds > 0
-                    ? '请阅读 $_remainingSeconds 秒'
-                    : _reachedBottom
-                        ? '我知道了'
-                        : '请继续阅读至底部';
-            return EchoDialogScaffold.fullWidthAction(
-              context,
-              label: buttonLabel,
-              hapticFeedback: false,
-              onPressed: _canConfirm ? _confirm : null,
-            );
-          },
+        actions: _AnnouncementConfirmButton(
+          scrollController: _scrollController,
+          enforceReading: widget.enforceReading,
+          onConfirm: _confirm,
         ),
       ),
+    );
+  }
+}
+
+/// 公告倒计时与滚动到底状态只驱动按钮自身，避免每秒重建整个弹窗，
+/// 进而在进场动画期间引起文字测量、按钮状态切换或界面闪烁。
+class _AnnouncementConfirmButton extends StatefulWidget {
+  const _AnnouncementConfirmButton({
+    required this.scrollController,
+    required this.enforceReading,
+    required this.onConfirm,
+  });
+
+  final ScrollController scrollController;
+  final bool enforceReading;
+  final VoidCallback onConfirm;
+
+  @override
+  State<_AnnouncementConfirmButton> createState() =>
+      _AnnouncementConfirmButtonState();
+}
+
+class _AnnouncementConfirmButtonState
+    extends State<_AnnouncementConfirmButton> {
+  static const Duration _readDuration = Duration(seconds: 5);
+
+  Timer? _readTimer;
+  bool _contentScrollable = true;
+  bool _reachedBottom = false;
+  int _remainingSeconds = _readDuration.inSeconds;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.scrollController.addListener(_evaluateLayout);
+    if (widget.enforceReading) {
+      _readTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!mounted) return;
+        final remaining =
+            (_remainingSeconds - 1).clamp(0, _readDuration.inSeconds);
+        setState(() => _remainingSeconds = remaining);
+        if (remaining == 0) _readTimer?.cancel();
+      });
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _evaluateLayout());
+  }
+
+  @override
+  void dispose() {
+    _readTimer?.cancel();
+    widget.scrollController.removeListener(_evaluateLayout);
+    super.dispose();
+  }
+
+  void _evaluateLayout() {
+    if (!widget.scrollController.hasClients || !mounted) return;
+    final position = widget.scrollController.position;
+    final scrollable = position.maxScrollExtent > 0;
+    final reachedBottom = !scrollable ||
+        position.pixels >= position.maxScrollExtent - 24;
+
+    if (scrollable != _contentScrollable ||
+        (reachedBottom && !_reachedBottom)) {
+      setState(() {
+        _contentScrollable = scrollable;
+        if (reachedBottom) _reachedBottom = true;
+      });
+    }
+    if (!scrollable) _readTimer?.cancel();
+  }
+
+  bool get _canConfirm {
+    if (!widget.enforceReading || !_contentScrollable) return true;
+    return _reachedBottom && _remainingSeconds == 0;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final canSkip = !widget.enforceReading || !_contentScrollable;
+    final buttonLabel = canSkip
+        ? '我知道了'
+        : _remainingSeconds > 0
+            ? '请阅读 $_remainingSeconds 秒'
+            : _reachedBottom
+                ? '我知道了'
+                : '请继续阅读至底部';
+
+    return EchoDialogScaffold.fullWidthAction(
+      context,
+      label: buttonLabel,
+      hapticFeedback: false,
+      onPressed: _canConfirm ? widget.onConfirm : null,
     );
   }
 }
@@ -3060,7 +3117,6 @@ class _ProfileTabState extends State<ProfileTab> {
   final ScrollController _scrollController = ScrollController();
   EchoAccountProfile? _profile;
   bool _loading = false;
-  bool _loginFlowOpened = false;
 
   @override
   void initState() {
@@ -3072,29 +3128,11 @@ class _ProfileTabState extends State<ProfileTab> {
     unawaited(_checkForUpdate());
   }
 
-  @override
-  void didUpdateWidget(ProfileTab oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.active && !widget.active) {
-      _loginFlowOpened = false;
-    }
-    if (!oldWidget.active && widget.active) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _autoOpenLogin());
-    }
-  }
-
   void _onAccountChanged() {
     if (!mounted) return;
     final user = AccountController.instance.user;
     setState(() =>
         _profile = user == null ? null : EchoAccountProfile.fromUser(user));
-  }
-
-  Future<void> _autoOpenLogin() async {
-    if (_loginFlowOpened || !mounted) return;
-    if (AccountController.instance.isLoggedIn) return;
-    _loginFlowOpened = true;
-    await _openLogin();
   }
 
   Future<void> _checkForUpdate() async {
@@ -3154,11 +3192,60 @@ class _ProfileTabState extends State<ProfileTab> {
     );
   }
 
+  void _openShareHistory() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (context) => const ShareHistoryPage(),
+      ),
+    );
+  }
+
   void _openSettings() {
     Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         builder: (context) => const _SettingsPage(),
       ),
+    );
+  }
+
+  Future<void> _showRewardDialog() {
+    return showDialog<void>(
+      context: context,
+      animationStyle: AnimationStyle.noAnimation,
+      builder: (dialogContext) {
+        return EchoDialogScaffold(
+          icon: Icons.favorite_border,
+          title: '扫码投喂鸡腿',
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ClipRRect(
+                borderRadius:
+                    BorderRadius.circular(EchoUiSpec.cardCornerRadius),
+                child: Image.asset(
+                  'assets/images/wechat_reward.jpg',
+                  width: 260,
+                  height: 260,
+                  fit: BoxFit.cover,
+                ),
+              ),
+              const SizedBox(height: EchoUiSpec.spaceMd),
+              EchoText(
+                '微信赞赏码',
+                color: MiuixTheme.of(dialogContext)
+                    .colors
+                    .onSurfaceVariantSummary,
+                fontSize: EchoUiSpec.fontSizeFootnote,
+              ),
+            ],
+          ),
+          actions: EchoDialogScaffold.fullWidthAction(
+            dialogContext,
+            label: '关闭',
+            onPressed: () => Navigator.of(dialogContext).pop(),
+          ),
+        );
+      },
     );
   }
 
@@ -3189,7 +3276,6 @@ class _ProfileTabState extends State<ProfileTab> {
               if (landscape) title,
               const SizedBox(height: EchoUiSpec.spaceLg),
               EchoCard(
-                onPressed: _profile == null ? _openLogin : null,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -3263,8 +3349,6 @@ class _ProfileTabState extends State<ProfileTab> {
                         icon: Icons.person_outline,
                         title: '账号登录',
                         subtitle: 'EchoTone功能需登录后使用',
-                        titleHeight: 1.12,
-                        subtitleGap: 2,
                       ),
                       const SizedBox(height: EchoUiSpec.spaceLg),
                       SizedBox(
@@ -3292,6 +3376,19 @@ class _ProfileTabState extends State<ProfileTab> {
               ),
               const SizedBox(height: EchoUiSpec.cardGap),
               EchoCard(
+                onPressed: _openShareHistory,
+                child: const EchoCardHeader(
+                  icon: Icons.history_outlined,
+                  title: '分享记录',
+                  subtitle: '查看分享连接记录',
+                  trailing: EchoIcon(
+                    icon: Icons.chevron_right_outlined,
+                    size: EchoUiSpec.iconSizeSmall,
+                  ),
+                ),
+              ),
+              const SizedBox(height: EchoUiSpec.cardGap),
+              EchoCard(
                 onPressed: _profile == null ? null : _openFriends,
                 child: const Align(
                   alignment: Alignment.center,
@@ -3313,17 +3410,48 @@ class _ProfileTabState extends State<ProfileTab> {
               const SizedBox(height: EchoUiSpec.cardGap),
               EchoCard(
                 onPressed: _openSettings,
-                child: const Padding(
-                  padding: EdgeInsets.only(top: EchoUiSpec.spaceSm),
-                  child: EchoCardHeader(
-                    icon: Icons.settings_outlined,
-                    title: '设置',
-                    subtitle: 'EchoTone 功能设置',
-                    trailing: EchoIcon(
-                      icon: Icons.chevron_right_outlined,
-                      size: EchoUiSpec.iconSizeSmall,
-                    ),
+                child: const EchoCardHeader(
+                  icon: Icons.settings_outlined,
+                  title: '设置',
+                  subtitle: 'EchoTone 功能设置',
+                  trailing: EchoIcon(
+                    icon: Icons.chevron_right_outlined,
+                    size: EchoUiSpec.iconSizeSmall,
                   ),
+                ),
+              ),
+              const SizedBox(height: EchoUiSpec.cardGap),
+              EchoCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const EchoCardHeader(
+                      icon: Icons.favorite_border,
+                      title: '赞赏',
+                      subtitle:
+                          '感谢您对EchoTone的支持，您的支持就是我们持续更新的最大动力',
+                    ),
+                    const SizedBox(height: EchoUiSpec.spaceLg),
+                    SizedBox(
+                      width: double.infinity,
+                      child: EchoButton(
+                        onPressed: _showRewardDialog,
+                        colors:
+                            MiuixButtonDefaults.buttonColorsPrimary(context),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            EchoIcon(
+                              icon: Icons.local_dining_outlined,
+                              size: EchoUiSpec.iconSizeButton,
+                            ),
+                            SizedBox(width: EchoUiSpec.spaceSm),
+                            EchoText('投喂我们'),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],

@@ -15,11 +15,16 @@ class EchoResponsiveBody extends StatelessWidget {
     required this.constraints,
     required this.child,
     this.avoidKeyboard = false,
+    this.extendBehindBottomBar = false,
   });
 
   final EdgeInsets scaffoldPadding;
   final BoxConstraints constraints;
   final Widget child;
+
+  /// 主页悬浮玻璃底栏需要让内容滚动到栏后，由玻璃材质采样；
+  /// 二级页仍保留脚手架给出的底部安全区/底栏内边距。
+  final bool extendBehindBottomBar;
 
   /// 表单页开启后，让滚动视口跟随输入法高度收缩，避免键盘弹出时只靠
   /// 输入框聚焦滚动，造成页面位移与恢复时的抖动。
@@ -32,6 +37,10 @@ class EchoResponsiveBody extends StatelessWidget {
     final keyboardInset =
         avoidKeyboard ? MediaQuery.viewInsetsOf(context).bottom : 0.0;
 
+    final effectiveScaffoldPadding = extendBehindBottomBar
+        ? scaffoldPadding.copyWith(bottom: 0)
+        : scaffoldPadding;
+
     return SafeArea(
       top: false,
       left: true,
@@ -40,7 +49,7 @@ class EchoResponsiveBody extends StatelessWidget {
       child: Material(
         type: MaterialType.transparency,
         child: Padding(
-          padding: scaffoldPadding +
+          padding: effectiveScaffoldPadding +
               EdgeInsets.fromLTRB(
                 bodyPadding,
                 0,

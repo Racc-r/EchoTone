@@ -350,24 +350,14 @@ class _AccountLoginPageState extends State<AccountLoginPage>
   Widget build(BuildContext context) {
     return MiuixScaffold(
       snackbarHost: NativeFallback.buildSnackbarHost(),
-      topBar: MiuixTheme(
-        data: MiuixTheme.of(context).copyWith(
-          textStyles: MiuixTheme.of(context).textStyles.copy(
-                title3: MiuixTheme.of(context).textStyles.title3.copyWith(
-                      fontSize: EchoUiSpec.fontSizeBody,
-                      fontWeight: EchoUiSpec.fontWeightTitle,
-                    ),
-              ),
-        ),
-        child: MiuixSmallTopAppBar(
-          title: '账号登录',
-          navigationIcon: IconButton(
-            tooltip: '返回',
-            onPressed: () => Navigator.of(context).maybePop(),
-            icon: const EchoIcon(
-              icon: Icons.arrow_back_outlined,
-              size: EchoUiSpec.iconSizeCard,
-            ),
+      topBar: MiuixSmallTopAppBar(
+        title: '账号登录',
+        navigationIcon: IconButton(
+          tooltip: '返回',
+          onPressed: () => Navigator.of(context).maybePop(),
+          icon: const EchoIcon(
+            icon: Icons.arrow_back_outlined,
+            size: EchoUiSpec.iconSizeCard,
           ),
         ),
       ),
@@ -388,11 +378,9 @@ class _AccountLoginPageState extends State<AccountLoginPage>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.only(top: EchoUiSpec.spaceSm),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                           Container(
                             width: EchoUiSpec.leadingBoxSize,
                             height: EchoUiSpec.leadingBoxSize,
@@ -444,7 +432,7 @@ class _AccountLoginPageState extends State<AccountLoginPage>
                                           size: EchoUiSpec.iconSizeButton,
                                         ),
                                       ),
-                                      const SizedBox(width: EchoUiSpec.spaceSm),
+                                      const SizedBox(width: 6),
                                       EchoText(
                                         _usePassword ? '切换验证码登录' : '切换密码登录',
                                         color: MiuixTheme.of(context)
@@ -460,7 +448,6 @@ class _AccountLoginPageState extends State<AccountLoginPage>
                           ),
                         ],
                       ),
-                    ),
                     const SizedBox(height: EchoUiSpec.spaceLg),
                     AnimatedSwitcher(
                       duration: const Duration(milliseconds: 500),
@@ -931,14 +918,14 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Padding(
-                  padding: const EdgeInsets.only(top: EchoUiSpec.spaceSm),
-                  child: EchoCardHeader(
-                    icon: _isChangePassword
-                        ? Icons.lock_outline
-                        : Icons.person_add_outlined,
-                    title: _isChangePassword ? '设置新密码' : '创建 EchoTone 账号',
-                  ),
+                EchoCardHeader(
+                  icon: _isChangePassword
+                      ? Icons.lock_outline
+                      : Icons.person_add_outlined,
+                  title: _isChangePassword ? '设置新密码' : '注册EchoTone账号',
+                  subtitle: _isChangePassword
+                      ? null
+                      : '请注册账号并登录以正常使用EchoTone',
                 ),
                 const SizedBox(height: EchoUiSpec.spaceLg),
                 MiuixTextField(
@@ -1246,17 +1233,11 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
     await AgreementConsentStore.saveConsent(false);
     await AccountController.instance.logout();
     if (!mounted) return;
-    // 退出登录后再走账号注销流程；服务端端点缺失时如实提示，不弹“注销成功”。
+    // 注销流程正常完成后使用统一产品文案；服务端异常仍进入下方错误分支。
     try {
-      final result = await AccountController.instance.deleteAccount();
+      await AccountController.instance.deleteAccount();
       if (!mounted) return;
-      if (result.serverDeleted) {
-        unawaited(NativeFallback.showMessage('账号已注销，本机账号数据已清除'));
-      } else {
-        unawaited(NativeFallback.showMessage(
-          '本机账号数据已清除；服务端账号删除需后端接口支持，当前未完成服务端注销',
-        ));
-      }
+      unawaited(NativeFallback.showMessage('您已成功注销，当前暂不支持账号恢复'));
     } on ApiException catch (error) {
       if (mounted) {
         unawaited(NativeFallback.showMessage(

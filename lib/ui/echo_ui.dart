@@ -875,10 +875,12 @@ class _EchoDialogTransitionState extends State<EchoDialogTransition>
   Widget build(BuildContext context) {
     return FadeTransition(
       opacity: _opacity,
-      child: ScaleTransition(
-        scale: _scale,
-        alignment: Alignment.center,
-        child: widget.child,
+      child: RepaintBoundary(
+        child: ScaleTransition(
+          scale: _scale,
+          alignment: Alignment.center,
+          child: widget.child,
+        ),
       ),
     );
   }

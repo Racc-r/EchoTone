@@ -52,6 +52,9 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   String status = '尚未开启分享';
   Future<bool> Function(LanEndpoint endpoint)? confirmIncoming;
 
+  /// 分享通道完成对端身份登记并建立连接后通知上层，用于本地连接历史。
+  void Function(LanEndpoint peer, {required bool incoming})? onPeerConnected;
+
   /// 控制配对已完成时，自动接受同机控制通道配套的视频/文件通道，
   /// 避免主控端连接后还要再到分享页确认一次。
   bool autoAcceptIncoming = false;
@@ -483,8 +486,10 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       unawaited(socket.close());
       return;
     }
+    final connectedPeer = matched ?? incoming;
     if (matched != null) _upsertDiscoveredPeer(matched);
     await _attachHostSocket(socket);
+    onPeerConnected?.call(connectedPeer, incoming: true);
     status = '对端已接入 ${socket.remoteAddress.address}';
     notifyListeners();
   }
@@ -506,6 +511,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     );
     _authenticated = true;
     _reconnectAttempts = 0;
+    onPeerConnected?.call(peer, incoming: false);
   }
 
   Future<void> _attachHostSocket(Socket socket) async {
