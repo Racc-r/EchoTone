@@ -376,6 +376,7 @@ class _AccountLoginPageState extends State<AccountLoginPage>
         constraints: BoxConstraints.tight(MediaQuery.sizeOf(context)),
         avoidKeyboard: true,
         child: SingleChildScrollView(
+          physics: const EchoFitContentScrollPhysics(),
           padding: AdaptiveLayout.floatingNavScrollPadding(
             context,
             BoxConstraints.tight(MediaQuery.sizeOf(context)),
@@ -921,6 +922,7 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
         constraints: BoxConstraints.tight(MediaQuery.sizeOf(context)),
         avoidKeyboard: true,
         child: SingleChildScrollView(
+          physics: const EchoFitContentScrollPhysics(),
           padding: AdaptiveLayout.floatingNavScrollPadding(
             context,
             BoxConstraints.tight(MediaQuery.sizeOf(context)),
@@ -1599,6 +1601,7 @@ class FriendsPage extends StatelessWidget {
         constraints: BoxConstraints.tight(MediaQuery.sizeOf(context)),
         avoidKeyboard: true,
         child: SingleChildScrollView(
+          physics: const EchoFitContentScrollPhysics(),
           padding: AdaptiveLayout.floatingNavScrollPadding(
             context,
             BoxConstraints.tight(MediaQuery.sizeOf(context)),

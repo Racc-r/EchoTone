@@ -93,6 +93,15 @@ class EchoFitContentScrollPhysics extends ClampingScrollPhysics {
       position.maxScrollExtent > 0;
 }
 
+/// 全局滚动行为：所有未单独指定物理效果的页面都使用同一套“有溢出才滚动”规则。
+class EchoAdaptiveScrollBehavior extends MaterialScrollBehavior {
+  const EchoAdaptiveScrollBehavior();
+
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext context) =>
+      const EchoFitContentScrollPhysics();
+}
+
 /// 懒构建的标签页栈：首次进入只构建当前标签，访问过的标签保留状态，
 /// 避免二级页进场时同时初始化消息、设备列表和远程面板三套重页面。
 class EchoLazyIndexedStack extends StatefulWidget {

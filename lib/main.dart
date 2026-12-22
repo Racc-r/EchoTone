@@ -209,6 +209,7 @@ class RemoteControlApp extends StatelessWidget {
               navigatorObservers: [appRouteObserver],
               title: 'EchoTone',
               debugShowCheckedModeBanner: false,
+              scrollBehavior: const EchoAdaptiveScrollBehavior(),
               theme: _materialTheme(MiuixThemeData.light()),
               darkTheme: _materialTheme(MiuixThemeData.dark()),
               themeMode: ThemeMode.system,
@@ -3153,6 +3154,14 @@ class _ProfileTabState extends State<ProfileTab> {
     );
   }
 
+  void _openSettings() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (context) => const _SettingsPage(),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final landscape = AdaptiveLayout.isLandscape(context);
@@ -3303,78 +3312,136 @@ class _ProfileTabState extends State<ProfileTab> {
               ),
               const SizedBox(height: EchoUiSpec.cardGap),
               EchoCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const EchoCardHeader(
-                      icon: Icons.bug_report_outlined,
-                      title: '问题反馈',
-                      subtitle: '遇到卡顿、闪退或异常时，可在这里打开原生反馈弹窗；运行日志会随反馈内容一并带出。',
+                onPressed: _openSettings,
+                child: const Padding(
+                  padding: EdgeInsets.only(top: EchoUiSpec.spaceSm),
+                  child: EchoCardHeader(
+                    icon: Icons.settings_outlined,
+                    title: '设置',
+                    subtitle: 'EchoTone 功能设置',
+                    trailing: EchoIcon(
+                      icon: Icons.chevron_right_outlined,
+                      size: EchoUiSpec.iconSizeSmall,
                     ),
-                    const SizedBox(height: EchoUiSpec.spaceLg),
-                    SizedBox(
-                      width: double.infinity,
-                      child: EchoButton(
-                        onPressed: () =>
-                            BugReportController.instance.showFeedback(
-                          message: '手动反馈：请描述遇到的现象、操作步骤和设备信息。',
-                        ),
-                        colors:
-                            MiuixButtonDefaults.buttonColorsPrimary(context),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            EchoIcon(
-                              icon: Icons.bug_report_outlined,
-                              size: EchoUiSpec.iconSizeButton,
-                            ),
-                            SizedBox(width: EchoUiSpec.spaceSm),
-                            EchoText('反馈问题'),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: EchoUiSpec.cardGap),
-              EchoCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const EchoCardHeader(
-                      icon: Icons.campaign_outlined,
-                      title: '更新公告',
-                      subtitle: '查看本次版本的更新说明。',
-                    ),
-                    const SizedBox(height: EchoUiSpec.spaceLg),
-                    SizedBox(
-                      width: double.infinity,
-                      child: EchoButton(
-                        onPressed: () => showUpdateAnnouncement(context,
-                            enforceReading: false),
-                        colors:
-                            MiuixButtonDefaults.buttonColorsPrimary(context),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            EchoIcon(
-                              icon: Icons.campaign_outlined,
-                              size: EchoUiSpec.iconSizeButton,
-                            ),
-                            SizedBox(width: EchoUiSpec.spaceSm),
-                            EchoText('查看公告'),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ],
           ),
         ),
       ],
+    );
+  }
+}
+
+class _SettingsPage extends StatelessWidget {
+  const _SettingsPage();
+
+  @override
+  Widget build(BuildContext context) {
+    return MiuixScaffold(
+      topBar: MiuixSmallTopAppBar(
+        title: '设置',
+        navigationIcon: IconButton(
+          tooltip: '返回',
+          onPressed: () => Navigator.of(context).maybePop(),
+          icon: const EchoIcon(
+            icon: Icons.arrow_back_outlined,
+            size: EchoUiSpec.iconSizeCard,
+          ),
+        ),
+      ),
+      content: (padding) => EchoResponsiveBody(
+        scaffoldPadding: padding,
+        constraints: BoxConstraints.tight(MediaQuery.sizeOf(context)),
+        avoidKeyboard: true,
+        child: SingleChildScrollView(
+          physics: const EchoFitContentScrollPhysics(),
+          padding: AdaptiveLayout.floatingNavScrollPadding(
+            context,
+            BoxConstraints.tight(MediaQuery.sizeOf(context)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildFeedbackCard(context),
+              const SizedBox(height: EchoUiSpec.cardGap),
+              _buildAnnouncementCard(context),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFeedbackCard(BuildContext context) {
+    return EchoCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const EchoCardHeader(
+            icon: Icons.bug_report_outlined,
+            title: '问题反馈',
+            subtitle: '遇到卡顿、闪退或异常时，可在这里打开原生反馈弹窗；运行日志会随反馈内容一并带出。',
+          ),
+          const SizedBox(height: EchoUiSpec.spaceLg),
+          SizedBox(
+            width: double.infinity,
+            child: EchoButton(
+              onPressed: () => BugReportController.instance.showFeedback(
+                message: '手动反馈：请描述遇到的现象、操作步骤和设备信息。',
+              ),
+              colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  EchoIcon(
+                    icon: Icons.bug_report_outlined,
+                    size: EchoUiSpec.iconSizeButton,
+                  ),
+                  SizedBox(width: EchoUiSpec.spaceSm),
+                  EchoText('反馈问题'),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAnnouncementCard(BuildContext context) {
+    return EchoCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const EchoCardHeader(
+            icon: Icons.campaign_outlined,
+            title: '更新公告',
+            subtitle: '查看本次版本的更新说明。',
+          ),
+          const SizedBox(height: EchoUiSpec.spaceLg),
+          SizedBox(
+            width: double.infinity,
+            child: EchoButton(
+              onPressed: () =>
+                  showUpdateAnnouncement(context, enforceReading: false),
+              colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  EchoIcon(
+                    icon: Icons.campaign_outlined,
+                    size: EchoUiSpec.iconSizeButton,
+                  ),
+                  SizedBox(width: EchoUiSpec.spaceSm),
+                  EchoText('查看公告'),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
