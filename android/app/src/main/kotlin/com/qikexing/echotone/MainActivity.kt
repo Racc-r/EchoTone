@@ -94,6 +94,14 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+        screenMediaCodec.captureCallback =
+            object : ScreenMediaCodecController.CaptureCallback {
+                override fun onCaptureStopped() {
+                    runOnUiThread {
+                        screenMediaChannel?.invokeMethod("onCaptureStopped", null)
+                    }
+                }
+            }
 
         MethodChannel(engine.dartExecutor.binaryMessenger, BUG_CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {

@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 /// 输出帧队列上限：解码前缓冲满时丢弃最旧帧，避免生产者积压导致内存持续增长。
@@ -128,9 +129,21 @@ impl FrameQueue {
 }
 
 static FRAME_QUEUE: Mutex<Option<FrameQueue>> = Mutex::new(None);
+static CAPTURE_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 fn frame_queue() -> &'static Mutex<Option<FrameQueue>> {
     &FRAME_QUEUE
+}
+
+/// 通知 Rust 帧入口当前采集/解码会话是否仍有效。停止后到达的迟到帧直接丢弃。
+#[no_mangle]
+pub extern "C" fn rc_set_capture_active(active: i32) {
+    CAPTURE_ACTIVE.store(active != 0, Ordering::Relaxed);
+}
+
+#[no_mangle]
+pub extern "C" fn rc_capture_is_active() -> i32 {
+    CAPTURE_ACTIVE.load(Ordering::Relaxed) as i32
 }
 
 #[no_mangle]
@@ -156,6 +169,9 @@ fn push_frame_inner(
     timestamp_ms: u64,
 ) -> i32 {
     if data.is_null() || len == 0 {
+        return 0;
+    }
+    if !CAPTURE_ACTIVE.load(Ordering::Relaxed) {
         return 0;
     }
     let slice = unsafe { std::slice::from_raw_parts(data, len) };
@@ -684,5 +700,20 @@ mod tests {
             assert!(matches!(result, AddResult::Incomplete));
         }
         assert!(reassembler.pending.len() <= MAX_PENDING_SEQUENCES);
+    }
+
+    #[test]
+    fn capture_gate_drops_late_frames_after_stop() {
+        rc_set_capture_active(0);
+        let payload = [1_u8, 2, 3];
+        assert_eq!(
+            push_frame_inner(payload.as_ptr(), payload.len(), 1, 1),
+            0
+        );
+
+        rc_set_capture_active(1);
+        assert!(push_frame_inner(payload.as_ptr(), payload.len(), 2, 2) > 0);
+        rc_set_capture_active(0);
+        rc_frame_queue_clear();
     }
 }

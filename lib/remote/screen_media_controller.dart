@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show Size;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../core/bug_report.dart';
+import '../core/native_frame_queue.dart';
 import '../network/share_session.dart';
 import 'screen_frame.dart';
 
@@ -29,6 +31,23 @@ class ScreenMediaController extends ChangeNotifier {
 
   /// 已成功送入原生解码器的远端帧数。仅驱动预览占位切换，避免每帧重建整页。
   final ValueNotifier<int> decodedFrameCount = ValueNotifier<int>(0);
+
+  /// 解码器纹理变化；独立于逐帧计数，避免画面页因每帧计数重建。
+  final ValueNotifier<int?> textureIdNotifier = ValueNotifier<int?>(null);
+
+  /// 最近一帧的真实分辨率，用于画面按原始比例自适应。
+  final ValueNotifier<Size?> videoSize = ValueNotifier<Size?>(null);
+
+  /// 被控端是否仍在采集/推流。被控端主动停止时置为 false。
+  final ValueNotifier<bool> remoteCaptureActive = ValueNotifier<bool>(false);
+
+  /// 停止采集、解码失败等需要在画面页展示的状态。
+  final ValueNotifier<String?> captureStatus = ValueNotifier<String?>(null);
+
+  final NativeFrameQueue _nativeQueue = NativeFrameQueue();
+
+  /// 原生 MediaProjection 被系统/用户停止时回调；Dart 侧据此通知主控端。
+  void Function()? onLocalCaptureStopped;
 
   ScreenMediaController() {
     _channel.setMethodCallHandler(_handleNativeCall);
@@ -79,6 +98,8 @@ class ScreenMediaController extends ChangeNotifier {
         'bitrate': bitrate,
       });
       _captureActive = true;
+      captureStatus.value = null;
+      _nativeQueue.setCaptureActive(true);
     } catch (error) {
       _error = error.toString();
       _captureActive = false;
@@ -95,6 +116,9 @@ class ScreenMediaController extends ChangeNotifier {
       _error = error.toString();
     }
     _captureActive = false;
+    captureStatus.value = '屏幕采集已停止';
+    _nativeQueue.setCaptureActive(false);
+    _nativeQueue.clearFrameQueue();
     notifyListeners();
   }
 
@@ -102,6 +126,7 @@ class ScreenMediaController extends ChangeNotifier {
     if (!Platform.isAndroid) return null;
     final textureId = await _channel.invokeMethod<int>('createDecoderTexture');
     _textureId = textureId;
+    textureIdNotifier.value = textureId;
     notifyListeners();
     return textureId;
   }
@@ -120,6 +145,8 @@ class ScreenMediaController extends ChangeNotifier {
         'height': height,
       });
       _decoderActive = true;
+      videoSize.value = Size(width.toDouble(), height.toDouble());
+      _nativeQueue.setCaptureActive(true);
     } catch (error) {
       _error = error.toString();
       _decoderActive = false;
@@ -138,7 +165,14 @@ class ScreenMediaController extends ChangeNotifier {
   }
 
   Future<void> decodeFrame(ScreenFrame frame) async {
-    if (!Platform.isAndroid) return;
+    if (!Platform.isAndroid || !_decoderActive) return;
+    if (frame.width > 0 &&
+        frame.height > 0 &&
+        videoSize.value?.width != frame.width.toDouble()) {
+      videoSize.value = Size(frame.width.toDouble(), frame.height.toDouble());
+    }
+    remoteCaptureActive.value = true;
+    captureStatus.value = null;
     try {
       await _channel.invokeMethod<void>('decodeFrame', <String, dynamic>{
         'sequence': frame.sequence,
@@ -164,13 +198,37 @@ class ScreenMediaController extends ChangeNotifier {
     }
     _decoderActive = false;
     _textureId = null;
+    textureIdNotifier.value = null;
     decodedFrameCount.value = 0;
+    _nativeQueue.setCaptureActive(false);
+    _nativeQueue.clearFrameQueue();
     notifyListeners();
+  }
+
+  /// 主控端收到被控端“停止屏幕采集”状态：立即停止解码、清空积压帧，
+  /// 并把画面状态切为不可操控。
+  Future<void> markRemoteCaptureStopped([String reason = '']) async {
+    remoteCaptureActive.value = false;
+    captureStatus.value = reason.trim().isEmpty
+        ? '被控端已停止屏幕采集，无法继续接收画面或操控'
+        : reason;
+    _nativeQueue.setCaptureActive(false);
+    _nativeQueue.clearFrameQueue();
+    await releaseDecoder();
+  }
+
+  void markRemoteCaptureStarted() {
+    remoteCaptureActive.value = true;
+    captureStatus.value = null;
   }
 
   @override
   void dispose() {
     decodedFrameCount.dispose();
+    textureIdNotifier.dispose();
+    videoSize.dispose();
+    remoteCaptureActive.dispose();
+    captureStatus.dispose();
     super.dispose();
   }
 
@@ -206,7 +264,14 @@ class ScreenMediaController extends ChangeNotifier {
     _frameCount = 0;
     _lastFrameBytes = null;
     _textureId = null;
+    textureIdNotifier.value = null;
+    videoSize.value = null;
+    remoteCaptureActive.value = false;
+    captureStatus.value = null;
+    decodedFrameCount.value = 0;
     _error = null;
+    _nativeQueue.setCaptureActive(false);
+    _nativeQueue.clearFrameQueue();
     notifyListeners();
   }
 
@@ -219,6 +284,13 @@ class ScreenMediaController extends ChangeNotifier {
         height: arguments['height'] as int,
         sequence: arguments['sequence'] as int,
       );
+    } else if (call.method == 'onCaptureStopped') {
+      _captureActive = false;
+      captureStatus.value = '屏幕采集已停止';
+      _nativeQueue.setCaptureActive(false);
+      _nativeQueue.clearFrameQueue();
+      notifyListeners();
+      onLocalCaptureStopped?.call();
     }
     return null;
   }

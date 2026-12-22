@@ -31,6 +31,7 @@ class NativeFrameQueue {
       int, Pointer<UintPtr>)? _reassemblerNext;
   int Function(Pointer<Uint8>, int)? _reassemblerDispatch;
   void Function()? _reassemblerReset;
+  void Function(int)? _setCaptureActive;
 
   bool _initialized = false;
   bool _reportedUnavailable = false;
@@ -77,6 +78,9 @@ class NativeFrameQueue {
       _reassemblerReset = _library!
           .lookupFunction<Void Function(), void Function()>(
               'rc_reassembler_reset');
+      _setCaptureActive = _library!
+          .lookupFunction<Void Function(Int32), void Function(int)>(
+              'rc_set_capture_active');
 
       _initialized = true;
       return true;
@@ -92,6 +96,7 @@ class NativeFrameQueue {
       _reassemblerNext = null;
       _reassemblerDispatch = null;
       _reassemblerReset = null;
+      _setCaptureActive = null;
       _initialized = true;
       if (!_reportedUnavailable) {
         _reportedUnavailable = true;
@@ -149,6 +154,11 @@ class NativeFrameQueue {
   /// 清空原生帧队列；原生不可用时为空操作。
   void clearFrameQueue() {
     if (ensureInitialized()) _clearFrameQueue?.call();
+  }
+
+  /// 停止采集或释放解码器后，让 Rust 侧直接丢弃迟到帧，避免旧画面积压。
+  void setCaptureActive(bool active) {
+    if (ensureInitialized()) _setCaptureActive?.call(active ? 1 : 0);
   }
 
   /// 交给 Rust 重组一片分片；完整帧返回 [ScreenFrame]，未补齐返回 `null`。

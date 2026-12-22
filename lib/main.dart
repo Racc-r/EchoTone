@@ -306,6 +306,14 @@ class _HomePageState extends State<HomePage>
       ControlInjectionController.instance.inject(event);
     };
     _controlSession.addListener(_onRemoteControlConnectionChanged);
+    _shareSession.onScreenCaptureStateChanged =
+        _handleScreenCaptureStateChanged;
+    _screenMedia.onLocalCaptureStopped = () {
+      _shareSession.sendScreenCaptureState(
+        active: false,
+        reason: '被控端已停止屏幕采集',
+      );
+    };
     _shareSession.onPeerConnected = (peer, {required incoming}) {
       unawaited(
         ConnectionHistoryStore.instance.record(
@@ -731,9 +739,10 @@ class _HomePageState extends State<HomePage>
       await _screenMedia.startCapture(
         width: 1280,
         height: 720,
-        fps: 30,
-        bitrate: 4000000,
+        fps: 120,
+        bitrate: 8000000,
       );
+      _shareSession.sendScreenCaptureState(active: true);
       if (mounted) setState(() {});
     } catch (error) {
       BugReportController.instance.log('屏幕采集启动失败：$error');
@@ -748,7 +757,52 @@ class _HomePageState extends State<HomePage>
 
   Future<void> _stopScreenCapture() async {
     await _screenMedia.stopCapture();
+    _shareSession.sendScreenCaptureState(
+      active: false,
+      reason: '被控端已停止屏幕采集',
+    );
     if (mounted) setState(() {});
+  }
+
+  Future<void> _handleScreenCaptureStateChanged(
+    bool active,
+    String reason,
+  ) async {
+    if (!mounted) return;
+    if (active) {
+      _screenMedia.markRemoteCaptureStarted();
+      if (_remoteConnected &&
+          _controlSession.isAccepted &&
+          !_screenMedia.decoderActive) {
+        await _screenMedia.prepareDecoder(width: 1280, height: 720);
+      }
+      if (mounted) setState(() {});
+      return;
+    }
+
+    await _screenMedia.markRemoteCaptureStopped(reason);
+    if (_controlSession.isConnected) {
+      await _controlSession.stop();
+    }
+    if (!mounted) return;
+    setState(() {
+      _remoteConnected = false;
+      _status = reason.trim().isEmpty
+          ? '被控端已停止屏幕采集，已断开操控连接'
+          : reason;
+    });
+  }
+
+  void _openProjectionPage() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ProjectionPage(
+          screenMedia: _screenMedia,
+          controlSession: _controlSession,
+          onClose: () => Navigator.of(context).maybePop(),
+        ),
+      ),
+    );
   }
 
   @override
@@ -966,13 +1020,12 @@ class _HomePageState extends State<HomePage>
                                 connected: _remoteConnected &&
                                     _controlSession.isConnected,
                                 decoderActive: _screenMedia.decoderActive,
-                                decodedFrameCount:
-                                    _screenMedia.decodedFrameCount,
+                                screenMedia: _screenMedia,
                                 onConnect: _connectRemote,
                                 onDisconnect: _disconnectRemote,
                                 onOpenSettings:
                                     _permissions.openSettingsIfNeeded,
-                                textureId: _screenMedia.textureId,
+                                onOpenFullscreen: _openProjectionPage,
                                 onToggleDecoder: _toggleScreenDecoder,
                                 onControlEvent: (event) =>
                                     _controlSession.sendControlEvent(event),
@@ -1950,7 +2003,15 @@ class _PeerCard extends StatelessWidget {
           if (connected)
             const _PeerTag(text: '已连接', neutral: false)
           else
-            MiuixTextButton('连接', onPressed: onConnect),
+            MiuixTextButton(
+            '连接',
+            minHeight: 32,
+            insideMargin: const EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: 5,
+            ),
+            onPressed: onConnect,
+          ),
         ],
       ),
     );
@@ -2315,13 +2376,13 @@ class MasterTab extends StatelessWidget {
   final bool permissionsReady;
   final bool connected;
   final bool decoderActive;
-  final ValueListenable<int> decodedFrameCount;
+  final ScreenMediaController screenMedia;
   final String status;
   final TextEditingController codeController;
   final VoidCallback onConnect;
   final VoidCallback onDisconnect;
   final VoidCallback onOpenSettings;
-  final int? textureId;
+  final VoidCallback onOpenFullscreen;
   final VoidCallback onToggleDecoder;
   final void Function(ControlEvent event) onControlEvent;
 
@@ -2330,13 +2391,13 @@ class MasterTab extends StatelessWidget {
     required this.permissionsReady,
     required this.connected,
     required this.decoderActive,
-    required this.decodedFrameCount,
+    required this.screenMedia,
     required this.status,
     required this.codeController,
     required this.onConnect,
     required this.onDisconnect,
     required this.onOpenSettings,
-    this.textureId,
+    required this.onOpenFullscreen,
     required this.onToggleDecoder,
     required this.onControlEvent,
   });
@@ -2415,12 +2476,12 @@ class MasterTab extends StatelessWidget {
                 title: '被控端画面操控',
                 subtitle: '需要连接到被控端后才可开启接收投屏。',
               ),
-              if (decoderActive) ...[
+              if (decoderActive ||
+                  (connected && screenMedia.captureStatus.value != null)) ...[
                 const SizedBox(height: EchoUiSpec.spaceMd),
                 _ControlPreview(
-                  textureId: textureId,
-                  decodedFrameCount: decodedFrameCount,
-                  connected: connected,
+                  media: screenMedia,
+                  onExpand: onOpenFullscreen,
                   onControlEvent: onControlEvent,
                 ),
               ],
@@ -2472,46 +2533,74 @@ class MasterTab extends StatelessWidget {
   }
 }
 
-class _ControlPreview extends StatefulWidget {
-  final int? textureId;
-  final ValueListenable<int> decodedFrameCount;
-  final bool connected;
+class _ControlPreview extends StatelessWidget {
+  final ScreenMediaController media;
+  final VoidCallback onExpand;
   final void Function(ControlEvent event) onControlEvent;
 
   const _ControlPreview({
-    required this.textureId,
-    required this.decodedFrameCount,
-    required this.connected,
+    required this.media,
+    required this.onExpand,
     required this.onControlEvent,
   });
 
   @override
-  State<_ControlPreview> createState() => _ControlPreviewState();
+  Widget build(BuildContext context) {
+    return _ScreenTextureView(
+      media: media,
+      touchEnabled: false,
+      onExpand: onExpand,
+      onControlEvent: onControlEvent,
+    );
+  }
 }
 
-class _ControlPreviewState extends State<_ControlPreview> {
+class _ScreenTextureView extends StatefulWidget {
+  final ScreenMediaController media;
+  final bool touchEnabled;
+  final bool controlReady;
+  final VoidCallback? onExpand;
+  final void Function(ControlEvent event)? onControlEvent;
+
+  const _ScreenTextureView({
+    required this.media,
+    required this.touchEnabled,
+    this.controlReady = false,
+    this.onExpand,
+    this.onControlEvent,
+  });
+
+  @override
+  State<_ScreenTextureView> createState() => _ScreenTextureViewState();
+}
+
+class _ScreenTextureViewState extends State<_ScreenTextureView> {
   Offset? _lastLocal;
 
-  void _emit(Offset local, Size size, ControlAction action,
-      {Offset? previous}) {
-    if (!widget.connected) return;
-    final x = size.width <= 0 ? 0.0 : (local.dx / size.width).clamp(0.0, 1.0);
-    final y = size.height <= 0 ? 0.0 : (local.dy / size.height).clamp(0.0, 1.0);
-    widget.onControlEvent(
+  void _emit(
+    Offset local,
+    Size imageSize,
+    ControlAction action, {
+    Offset? previous,
+  }) {
+    if (!widget.touchEnabled ||
+        !widget.controlReady ||
+        widget.onControlEvent == null) {
+      return;
+    }
+    final width = imageSize.width <= 0 ? 1.0 : imageSize.width;
+    final height = imageSize.height <= 0 ? 1.0 : imageSize.height;
+    widget.onControlEvent!(
       ControlEvent(
         action: action,
-        x: x,
-        y: y,
+        x: (local.dx / width).clamp(0.0, 1.0),
+        y: (local.dy / height).clamp(0.0, 1.0),
         timestampMs: DateTime.now().millisecondsSinceEpoch,
         previous: previous == null
             ? null
             : ControlPoint(
-                x: size.width <= 0
-                    ? 0.0
-                    : (previous.dx / size.width).clamp(0.0, 1.0),
-                y: size.height <= 0
-                    ? 0.0
-                    : (previous.dy / size.height).clamp(0.0, 1.0),
+                x: (previous.dx / width).clamp(0.0, 1.0),
+                y: (previous.dy / height).clamp(0.0, 1.0),
               ),
       ),
     );
@@ -2520,87 +2609,171 @@ class _ControlPreviewState extends State<_ControlPreview> {
   @override
   Widget build(BuildContext context) {
     final colors = MiuixTheme.of(context).colors;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final size = Size(constraints.maxWidth, constraints.maxHeight);
-        return ValueListenableBuilder<int>(
-          valueListenable: widget.decodedFrameCount,
-          builder: (context, decodedFrames, _) {
-            final textureId = widget.textureId;
-            final ready = textureId != null && decodedFrames > 0;
-            return GestureDetector(
-              onTapUp: ready
-                  ? (details) =>
-                      _emit(details.localPosition, size, ControlAction.tap)
-                  : null,
-              onPanStart: ready
-                  ? (details) {
-                      _lastLocal = details.localPosition;
-                      _emit(details.localPosition, size, ControlAction.down);
-                    }
-                  : null,
-              onPanUpdate: ready
-                  ? (details) {
-                      final previous = _lastLocal;
-                      _lastLocal = details.localPosition;
-                      _emit(
-                        details.localPosition,
-                        size,
-                        ControlAction.move,
-                        previous: previous,
-                      );
-                    }
-                  : null,
-              onPanEnd: ready
-                  ? (details) {
-                      _emit(details.localPosition, size, ControlAction.up);
-                      _lastLocal = null;
-                    }
-                  : null,
-              onTap: ready
-                  ? () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (context) => ProjectionPage(
-                            textureId: textureId,
-                            onClose: () => Navigator.of(context).pop(),
-                            onControlEvent: widget.onControlEvent,
-                            connected: widget.connected,
-                          ),
-                        ),
-                      )
-                  : null,
-              child: AspectRatio(
-                aspectRatio: 16 / 9,
-                child: ClipRRect(
-                  borderRadius:
-                      BorderRadius.circular(EchoUiSpec.controlCornerRadius),
-                  child: ready
-                      ? Texture(textureId: textureId)
-                      : Container(
-                          color: colors.surfaceContainerHigh,
-                          alignment: Alignment.center,
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              SizedBox(
-                                width: 22,
-                                height: 22,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2.4,
-                                  color: colors.primary,
+    return ValueListenableBuilder<int?>(
+      valueListenable: widget.media.textureIdNotifier,
+      builder: (context, textureId, _) {
+        return ValueListenableBuilder<Size?>(
+          valueListenable: widget.media.videoSize,
+          builder: (context, videoSize, _) {
+            return ValueListenableBuilder<int>(
+              valueListenable: widget.media.decodedFrameCount,
+              builder: (context, decodedFrames, _) {
+                return ValueListenableBuilder<String?>(
+                  valueListenable: widget.media.captureStatus,
+                  builder: (context, captureStatus, _) {
+                    return ValueListenableBuilder<bool>(
+                      valueListenable: widget.media.remoteCaptureActive,
+                      builder: (context, captureActive, _) {
+                        final statusText = captureStatus?.trim() ?? '';
+                        final stopped = statusText.isNotEmpty;
+                        final ready = textureId != null &&
+                            decodedFrames > 0 &&
+                            !stopped;
+                        final videoWidth = videoSize?.width ?? 0;
+                        final videoHeight = videoSize?.height ?? 0;
+                        final aspectRatio = videoWidth > 0 &&
+                                videoHeight > 0
+                            ? videoWidth / videoHeight
+                            : 16 / 9;
+
+                        Widget content;
+                        if (ready) {
+                          content = Texture(textureId: textureId);
+                        } else {
+                          content = Container(
+                            color: colors.surfaceContainerHigh,
+                            alignment: Alignment.center,
+                            padding: const EdgeInsets.all(24),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                if (!stopped)
+                                  SizedBox(
+                                    width: 22,
+                                    height: 22,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2.4,
+                                      color: colors.primary,
+                                    ),
+                                  )
+                                else
+                                  Icon(
+                                    Icons.screen_share_outlined,
+                                    size: 30,
+                                    color: colors.onSurfaceVariantSummary,
+                                  ),
+                                const SizedBox(height: EchoUiSpec.spaceSm),
+                                EchoText(
+                                  stopped
+                                      ? statusText
+                                      : '正在等待被控端画面…',
+                                  textAlign: TextAlign.center,
+                                  color: colors.onSurfaceVariantSummary,
+                                  fontSize: EchoUiSpec.fontSizeCaption,
                                 ),
-                              ),
-                              const SizedBox(height: EchoUiSpec.spaceSm),
-                              EchoText(
-                                '正在等待被控端画面…',
-                                color: colors.onSurfaceVariantSummary,
-                                fontSize: EchoUiSpec.fontSizeCaption,
-                              ),
-                            ],
+                              ],
+                            ),
+                          );
+                        }
+
+                        final image = AspectRatio(
+                          aspectRatio: aspectRatio,
+                          child: LayoutBuilder(
+                            builder: (context, constraints) {
+                              final imageSize = constraints.biggest;
+                              final stack = Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  content,
+                                  if (widget.onExpand != null)
+                                    Positioned(
+                                      top: 8,
+                                      right: 8,
+                                      child: Material(
+                                        color: Colors.black54,
+                                        shape: const CircleBorder(),
+                                        child: IconButton(
+                                          visualDensity:
+                                              VisualDensity.compact,
+                                          iconSize: 20,
+                                          color: Colors.white,
+                                          tooltip: '全屏',
+                                          onPressed: widget.onExpand,
+                                          icon: const Icon(
+                                              Icons.fullscreen_outlined),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              );
+
+                              if (widget.touchEnabled &&
+                                  widget.controlReady &&
+                                  captureActive &&
+                                  ready) {
+                                return GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTapUp: (details) => _emit(
+                                    details.localPosition,
+                                    imageSize,
+                                    ControlAction.tap,
+                                  ),
+                                  onPanStart: (details) {
+                                    _lastLocal = details.localPosition;
+                                    _emit(
+                                      details.localPosition,
+                                      imageSize,
+                                      ControlAction.down,
+                                    );
+                                  },
+                                  onPanUpdate: (details) {
+                                    final previous = _lastLocal;
+                                    _lastLocal = details.localPosition;
+                                    _emit(
+                                      details.localPosition,
+                                      imageSize,
+                                      ControlAction.move,
+                                      previous: previous,
+                                    );
+                                  },
+                                  onPanEnd: (details) {
+                                    _emit(
+                                      details.localPosition,
+                                      imageSize,
+                                      ControlAction.up,
+                                    );
+                                    _lastLocal = null;
+                                  },
+                                  child: stack,
+                                );
+                              }
+
+                              if (widget.onExpand != null) {
+                                return GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: widget.onExpand,
+                                  child: stack,
+                                );
+                              }
+                              return stack;
+                            },
                           ),
-                        ),
-                ),
-              ),
+                        );
+
+                        return ClipRRect(
+                          borderRadius: BorderRadius.circular(
+                            EchoUiSpec.controlCornerRadius,
+                          ),
+                          child: Container(
+                            color: Colors.black,
+                            child: Center(child: image),
+                          ),
+                        );
+                      },
+                    );
+                  },
+                );
+              },
             );
           },
         );
@@ -2610,17 +2783,15 @@ class _ControlPreviewState extends State<_ControlPreview> {
 }
 
 class ProjectionPage extends StatefulWidget {
-  final int textureId;
+  final ScreenMediaController screenMedia;
+  final ControlSession controlSession;
   final VoidCallback onClose;
-  final void Function(ControlEvent event) onControlEvent;
-  final bool connected;
 
   const ProjectionPage({
     super.key,
-    required this.textureId,
+    required this.screenMedia,
+    required this.controlSession,
     required this.onClose,
-    required this.onControlEvent,
-    required this.connected,
   });
 
   @override
@@ -2628,95 +2799,89 @@ class ProjectionPage extends StatefulWidget {
 }
 
 class _ProjectionPageState extends State<ProjectionPage> {
-  Offset? _lastLocal;
+  @override
+  void initState() {
+    super.initState();
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  }
 
-  void _emit(Offset local, Size size, ControlAction action,
-      {Offset? previous}) {
-    if (!widget.connected) return;
-    final x = size.width <= 0 ? 0.0 : (local.dx / size.width).clamp(0.0, 1.0);
-    final y = size.height <= 0 ? 0.0 : (local.dy / size.height).clamp(0.0, 1.0);
-    widget.onControlEvent(
-      ControlEvent(
-        action: action,
-        x: x,
-        y: y,
-        timestampMs: DateTime.now().millisecondsSinceEpoch,
-        previous: previous == null
-            ? null
-            : ControlPoint(
-                x: size.width <= 0
-                    ? 0.0
-                    : (previous.dx / size.width).clamp(0.0, 1.0),
-                y: size.height <= 0
-                    ? 0.0
-                    : (previous.dy / size.height).clamp(0.0, 1.0),
-              ),
-      ),
-    );
+  @override
+  void dispose() {
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const EchoText('投屏画面'),
-        actions: [
-          IconButton(
-            onPressed: widget.onClose,
-            icon: const Icon(Icons.close),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final size =
-                      Size(constraints.maxWidth, constraints.maxHeight);
-                  return GestureDetector(
-                    onTapUp: (details) =>
-                        _emit(details.localPosition, size, ControlAction.tap),
-                    onPanStart: (details) {
-                      _lastLocal = details.localPosition;
-                      _emit(details.localPosition, size, ControlAction.down);
-                    },
-                    onPanUpdate: (details) {
-                      final previous = _lastLocal;
-                      _lastLocal = details.localPosition;
-                      _emit(
-                        details.localPosition,
-                        size,
-                        ControlAction.move,
-                        previous: previous,
-                      );
-                    },
-                    onPanEnd: (details) {
-                      _emit(details.localPosition, size, ControlAction.up);
-                      _lastLocal = null;
-                    },
-                    child: ClipRRect(
-                      borderRadius:
-                          BorderRadius.circular(EchoUiSpec.controlCornerRadius),
-                      child: Texture(textureId: widget.textureId),
+    return ListenableBuilder(
+      listenable: widget.controlSession,
+      builder: (context, _) {
+        final controlReady = widget.controlSession.isConnected &&
+            widget.controlSession.isAccepted;
+        return Scaffold(
+          backgroundColor: Colors.black,
+          body: SafeArea(
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: _ScreenTextureView(
+                      media: widget.screenMedia,
+                      touchEnabled: true,
+                      controlReady: controlReady,
+                      onControlEvent: (event) =>
+                          widget.controlSession.sendControlEvent(event),
                     ),
-                  );
-                },
-              ),
+                  ),
+                ),
+                Positioned(
+                  top: 8,
+                  right: 8,
+                  child: Material(
+                    color: Colors.black54,
+                    shape: const CircleBorder(),
+                    child: IconButton(
+                      color: Colors.white,
+                      tooltip: '关闭全屏',
+                      onPressed: widget.onClose,
+                      icon: const Icon(Icons.close),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: 20,
+                  right: 20,
+                  bottom: 14,
+                  child: IgnorePointer(
+                    child: Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.black54,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          controlReady
+                              ? '全屏模式下可直接点击或滑动画面进行操控'
+                              : '连接已断开或等待被控端确认，暂不可操控',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
-            Padding(
-              padding: const EdgeInsets.all(EchoUiSpec.spaceLg),
-              child: EchoText(
-                widget.connected ? '直接点击或滑动画面，触控将发送到被控端' : '连接建立后即可操控被控端',
-                color: MiuixTheme.of(context).colors.onSurfaceVariantSummary,
-                fontSize: EchoUiSpec.fontSizeCaption,
-              ),
-            ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 }

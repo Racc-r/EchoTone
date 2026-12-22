@@ -18,6 +18,13 @@ import '../remote/screen_media_controller.dart';
 import 'lan_endpoint.dart';
 import 'share_message.dart';
 
+/// 被控端屏幕采集状态；用于主控端在停止采集后释放解码器并禁用操控。
+enum ScreenCaptureState {
+  unknown,
+  active,
+  stopped,
+}
+
 /// 局域网聊天与文件传输会话。
 ///
 /// 同一 Wi-Fi 下：一方启动 TCP 监听并通过 UDP 广播端点；另一方发现端点后直连。
@@ -54,6 +61,12 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
 
   /// 分享通道完成对端身份登记并建立连接后通知上层，用于本地连接历史。
   void Function(LanEndpoint peer, {required bool incoming})? onPeerConnected;
+
+  /// 收到对端屏幕采集开始/停止状态时通知上层。
+  void Function(bool active, String reason)? onScreenCaptureStateChanged;
+
+  final ValueNotifier<ScreenCaptureState> captureState =
+      ValueNotifier<ScreenCaptureState>(ScreenCaptureState.unknown);
 
   /// 控制配对已完成时，自动接受同机控制通道配套的视频/文件通道，
   /// 避免主控端连接后还要再到分享页确认一次。
@@ -339,6 +352,8 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     _sender?.close();
     _sender = null;
     _resetConnectionFlags();
+    captureState.value = ScreenCaptureState.unknown;
+    clearScreenFrames();
     peers.clear();
     _peerSeenAt.clear();
     _nativeQueue.clearPeers();
@@ -366,6 +381,8 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     await _closeSocket(socket, subscription);
     _clearReceiveBuffer();
     _resetConnectionFlags();
+    captureState.value = ScreenCaptureState.unknown;
+    clearScreenFrames();
     status = '连接已断开';
     notifyListeners();
   }
@@ -451,6 +468,38 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       _socket?.add(packet.payload);
     }
     await _socket?.flush();
+  }
+
+  /// 通知对端屏幕采集已开始/停止。停止后主控端应释放解码器并禁用触控。
+  bool sendScreenCaptureState({
+    required bool active,
+    String reason = 'capture_stopped',
+  }) {
+    final socket = _socket;
+    if (socket == null || !_authenticated) return false;
+    try {
+      socket.add(utf8.encode(
+        '${jsonEncode(<String, dynamic>{
+          'type': 'screen_capture_state',
+          'active': active,
+          'reason': reason,
+        })}\n',
+      ));
+      return true;
+    } catch (error) {
+      BugReportController.instance.log('屏幕采集状态发送失败：$error');
+      return false;
+    }
+  }
+
+  /// 清空尚未解码的画面分片，避免停止采集后旧帧继续出画。
+  void clearScreenFrames() {
+    screenFrames.clear();
+    _frameReassembler.reset();
+    _nativeQueue.resetReassembler();
+    _nativeQueue.clearFrameQueue();
+    _pendingFrameHeader = null;
+    _pendingFramePayload.clear();
   }
 
   /// 绑定投屏编解码控制器；收到重组完成的远端帧后交给解码器输出到纹理 Surface。
@@ -628,6 +677,12 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
         );
         _appendMessage(placeholder);
         appended = true;
+      } else if (header['type'] == 'screen_capture_state') {
+        final active = header['active'] == true;
+        final reason = header['reason']?.toString() ?? '';
+        captureState.value =
+            active ? ScreenCaptureState.active : ScreenCaptureState.stopped;
+        onScreenCaptureStateChanged?.call(active, reason);
       } else if (header['type'] == 'frame') {
         final payloadSize = (header['payloadSize'] as num? ?? 0).toInt();
         if (payloadSize == 0) {
@@ -787,6 +842,8 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     _socketSubscription = null;
     unawaited(_closeSocket(socket, subscription));
     _clearReceiveBuffer();
+    captureState.value = ScreenCaptureState.unknown;
+    clearScreenFrames();
     if (disconnectedHost != null) {
       _removePeerByHost(disconnectedHost);
     }

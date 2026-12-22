@@ -5,11 +5,13 @@ import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.projection.MediaProjection
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.view.Surface
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import java.util.ArrayDeque
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -23,6 +25,10 @@ class ScreenMediaCodecController(private val context: Context) {
         fun onFrame(frame: EncodedFrame)
     }
 
+    interface CaptureCallback {
+        fun onCaptureStopped()
+    }
+
     data class EncodedFrame(
         val bytes: ByteArray,
         val width: Int,
@@ -31,6 +37,7 @@ class ScreenMediaCodecController(private val context: Context) {
     )
 
     var frameCallback: FrameCallback? = null
+    var captureCallback: CaptureCallback? = null
 
     private var encoder: MediaCodec? = null
     private var decoder: MediaCodec? = null
@@ -48,6 +55,25 @@ class ScreenMediaCodecController(private val context: Context) {
     private var frameWidth = 0
     private var frameHeight = 0
     private var frameSequence = 0
+    private var actualFrameRate = 30
+
+    // 解码输入缓冲短时不可用时先在解码线程内排队，避免直接丢弃 P 帧造成花屏/闪烁。
+    private val pendingDecoderInputs = ArrayDeque<ByteArray>()
+    private var droppedDecoderInputs = 0
+    private val maxPendingDecoderInputs = 8
+
+    fun requestSyncFrame() {
+        val handler = encoderHandler ?: return
+        handler.post {
+            runCatching {
+                encoder?.setParameters(
+                    android.os.Bundle().apply {
+                        putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0)
+                    },
+                )
+            }
+        }
+    }
 
     fun prepareEncoder(
         width: Int,
@@ -59,20 +85,28 @@ class ScreenMediaCodecController(private val context: Context) {
         frameWidth = width
         frameHeight = height
 
+        val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+        val resolvedFps = resolveSupportedFrameRate(codec, fps)
+        actualFrameRate = resolvedFps
         val format = MediaFormat.createVideoFormat(
             MediaFormat.MIMETYPE_VIDEO_AVC,
             width,
             height,
         ).apply {
-            setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+            setInteger(MediaFormat.KEY_FRAME_RATE, resolvedFps)
             setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
             setInteger(
                 MediaFormat.KEY_COLOR_FORMAT,
                 MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface,
             )
+            setInteger(MediaFormat.KEY_PRIORITY, 0)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
+            }
+            runCatching { setInteger("low-latency", 1) }
+            runCatching { setInteger("max-b-frames", 0) }
         }
-        val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
         codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         captureSurface = codec.createInputSurface()
         codec.start()
@@ -83,12 +117,26 @@ class ScreenMediaCodecController(private val context: Context) {
         encoderHandler?.post { drainEncoder() }
     }
 
+    private fun resolveSupportedFrameRate(codec: MediaCodec, requested: Int): Int {
+        val target = requested.coerceIn(1, 120)
+        return runCatching {
+            val capabilities = codec.codecInfo.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            val range = capabilities.videoCapabilities.supportedFrameRates
+            when {
+                range == null -> target
+                range.upper >= target.toDouble() -> target
+                else -> range.upper.toInt().coerceAtLeast(1)
+            }
+        }.getOrDefault(target)
+    }
+
     fun attachProjection(projection: MediaProjection) {
         val surface = captureSurface ?: return
         this.projection = projection
         val callback = object : MediaProjection.Callback() {
             override fun onStop() {
                 stopEncoder()
+                captureCallback?.onCaptureStopped()
             }
         }
         projectionCallback = callback
@@ -181,14 +229,18 @@ class ScreenMediaCodecController(private val context: Context) {
             width,
             height,
         ).apply {
-            setInteger(MediaFormat.KEY_FRAME_RATE, 30)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
+            setInteger(MediaFormat.KEY_FRAME_RATE, actualFrameRate)
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+            setInteger(MediaFormat.KEY_PRIORITY, 0)
+            runCatching { setInteger("low-latency", 1) }
         }
         val codec = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
         codec.configure(format, surface, null, 0)
         codec.start()
         decoder = codec
         decoderSurface = surface
+        pendingDecoderInputs.clear()
+        droppedDecoderInputs = 0
 
         decoderThread = HandlerThread("echotone-decoder").apply { start() }
         decoderHandler = Handler(decoderThread!!.looper)
@@ -199,20 +251,35 @@ class ScreenMediaCodecController(private val context: Context) {
         val handler = decoderHandler ?: return
         handler.post {
             val codec = decoder ?: return@post
-            runCatching {
-                val inputIndex = codec.dequeueInputBuffer(10_000)
-                if (inputIndex < 0) return@post
-                val inputBuffer = codec.getInputBuffer(inputIndex) ?: return@post
-                inputBuffer.clear()
-                inputBuffer.put(bytes)
-                codec.queueInputBuffer(
-                    inputIndex,
-                    0,
-                    bytes.size,
-                    System.nanoTime() / 1000,
-                    0,
-                )
+            pendingDecoderInputs.addLast(bytes)
+            while (pendingDecoderInputs.size > maxPendingDecoderInputs) {
+                pendingDecoderInputs.removeFirst()
+                droppedDecoderInputs++
             }
+            pumpDecoderInputs(codec)
+        }
+    }
+
+    private fun pumpDecoderInputs(codec: MediaCodec) {
+        while (pendingDecoderInputs.isNotEmpty()) {
+            val inputIndex = codec.dequeueInputBuffer(0)
+            if (inputIndex < 0) break
+            val bytes = pendingDecoderInputs.first()
+            val inputBuffer = codec.getInputBuffer(inputIndex)
+            if (inputBuffer == null) {
+                pendingDecoderInputs.removeFirst()
+                continue
+            }
+            inputBuffer.clear()
+            inputBuffer.put(bytes)
+            codec.queueInputBuffer(
+                inputIndex,
+                0,
+                bytes.size,
+                System.nanoTime() / 1000,
+                0,
+            )
+            pendingDecoderInputs.removeFirst()
         }
     }
 
@@ -254,6 +321,8 @@ class ScreenMediaCodecController(private val context: Context) {
         runCatching { decoder?.stop() }
         runCatching { decoder?.release() }
         decoder = null
+        pendingDecoderInputs.clear()
+        droppedDecoderInputs = 0
 
         runCatching { decoderSurface?.release() }
         decoderSurface = null
@@ -288,12 +357,13 @@ class ScreenMediaCodecController(private val context: Context) {
 
     private fun drainDecoder() {
         val codec = decoder ?: return
+        pumpDecoderInputs(codec)
         val info = MediaCodec.BufferInfo()
         val index = codec.dequeueOutputBuffer(info, 1_000)
 
         when {
             index == MediaCodec.INFO_TRY_AGAIN_LATER -> {
-                decoderHandler?.postDelayed({ drainDecoder() }, 10)
+                decoderHandler?.postDelayed({ drainDecoder() }, 2)
             }
             index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                 decoderHandler?.post { drainDecoder() }
