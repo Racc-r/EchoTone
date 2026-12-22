@@ -444,6 +444,7 @@ class _HomePageState extends State<HomePage>
     _lan.confirmIncoming = (socket, remote) async {
       final allowed = await _confirmControlIncoming(socket, remote);
       if (allowed) {
+        _shareSession.autoAcceptIncoming = true;
         _shareSession.trustedIncomingHost = remote.host;
         _controlSession.attachSocket(socket, remote);
       }
@@ -512,6 +513,9 @@ class _HomePageState extends State<HomePage>
     // _remoteConnected，否则被控端页面会错误显示“作为主控端已连接”。
     if (_isControlHost) {
       if (!connected && _hostConnected) {
+        _shareSession.autoAcceptIncoming = false;
+        _shareSession.trustedIncomingHost = null;
+        unawaited(_shareSession.disconnect());
         setState(() {
           _hostConnected = false;
           _hostConnectionEnded = true;
@@ -748,6 +752,7 @@ class _HomePageState extends State<HomePage>
     _lan.stop();
     _controlSession.removeListener(_onRemoteControlConnectionChanged);
     _controlSession.dispose();
+    _shareSession.dispose();
     _screenMedia.dispose();
     _codeController.dispose();
     _navBackdrop.dispose();
@@ -1275,9 +1280,9 @@ class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
   @override
   void dispose() {
     _entryMotionFallback?.cancel();
+    // ShareSession 由 HomePage 持有，离开分享页不能关闭后台投屏/文件通道。
     _session.removeListener(_onSessionChanged);
     _sharePanelController.dispose();
-    _session.dispose();
     super.dispose();
   }
 
@@ -1375,6 +1380,11 @@ class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
 
   Future<void> _stopShare() async {
     if (_shareActionBusy || _entryAnimating) return;
+    if (_session.autoAcceptIncoming &&
+        _session.trustedIncomingHost != null) {
+      _showMessage(context, '主控连接期间投屏与文件通道需保持开启，请先断开主控连接');
+      return;
+    }
     setState(() => _shareActionBusy = true);
     try {
       await _session.stopHost();
