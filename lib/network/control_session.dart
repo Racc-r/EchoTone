@@ -113,9 +113,11 @@ class ControlSession extends ChangeNotifier {
 
   Future<void> stop() async {
     _cancelReconnect();
-    _subscription?.cancel();
-    _subscription = null;
+    final socket = _socket;
+    final subscription = _subscription;
     _socket = null;
+    _subscription = null;
+    await _closeSocket(socket, subscription);
     _buffer.clear();
     _connected = false;
     _peer = null;
@@ -124,9 +126,35 @@ class ControlSession extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> _closeSocket(
+    Socket? socket,
+    StreamSubscription<List<int>>? subscription,
+  ) async {
+    if (subscription != null) {
+      try {
+        await subscription.cancel();
+      } catch (_) {}
+    }
+    if (socket == null) return;
+    try {
+      await socket.close();
+    } catch (_) {
+      try {
+        socket.destroy();
+      } catch (_) {}
+    }
+  }
+
+  void _detachCurrentSocket() {
+    final socket = _socket;
+    final subscription = _subscription;
+    _socket = null;
+    _subscription = null;
+    unawaited(_closeSocket(socket, subscription));
+  }
+
   void _attachSocket(Socket socket, LanEndpoint endpoint) {
-    _subscription?.cancel();
-    unawaited(_socket?.close());
+    _detachCurrentSocket();
     _socket = socket;
     _peer = endpoint;
     _buffer.clear();
@@ -187,10 +215,7 @@ class ControlSession extends ChangeNotifier {
     if (_disposed) return;
     _rejectionReason = reason;
     _connected = false;
-    _subscription?.cancel();
-    _subscription = null;
-    unawaited(_socket?.close());
-    _socket = null;
+    _detachCurrentSocket();
     _peer = null;
     _buffer.clear();
     _reconnectTimer?.cancel();
@@ -201,10 +226,7 @@ class ControlSession extends ChangeNotifier {
   void _handleDisconnect() {
     if (!_connected) return;
     _connected = false;
-    _subscription?.cancel();
-    _subscription = null;
-    unawaited(_socket?.close());
-    _socket = null;
+    _detachCurrentSocket();
     _peer = null;
     _buffer.clear();
 
@@ -265,9 +287,7 @@ class ControlSession extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _cancelReconnect();
-    _subscription?.cancel();
-    _subscription = null;
-    _socket = null;
+    _detachCurrentSocket();
     _buffer.clear();
     _connected = false;
     _peer = null;

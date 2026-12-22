@@ -65,6 +65,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   AppLifecycleState? _lifecycleState;
 
   bool _authenticated = false;
+  bool _disconnectHandled = false;
   bool _disposed = false;
   String? _pendingMessageId;
   LanEndpoint? _reconnectPeer;
@@ -323,10 +324,11 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     _reconnectTimer = null;
     _peerExpiryTimer?.cancel();
     _peerExpiryTimer = null;
-    _socketSubscription?.cancel();
-    _socketSubscription = null;
-    await _socket?.close();
+    final socket = _socket;
+    final subscription = _socketSubscription;
     _socket = null;
+    _socketSubscription = null;
+    await _closeSocket(socket, subscription);
     await _server?.close();
     _server = null;
     _datagram?.close();
@@ -354,10 +356,11 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     _reconnectTimer = null;
     _reconnectAttempts = 0;
     _reconnectPeer = null;
-    _socketSubscription?.cancel();
-    _socketSubscription = null;
-    await _socket?.close();
+    final socket = _socket;
+    final subscription = _socketSubscription;
     _socket = null;
+    _socketSubscription = null;
+    await _closeSocket(socket, subscription);
     _clearReceiveBuffer();
     _resetConnectionFlags();
     status = '连接已断开';
@@ -481,14 +484,17 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       return;
     }
     if (matched != null) _upsertDiscoveredPeer(matched);
-    _attachHostSocket(socket);
+    await _attachHostSocket(socket);
     status = '对端已接入 ${socket.remoteAddress.address}';
     notifyListeners();
   }
 
   Future<void> _attachClientSocket(Socket socket, LanEndpoint peer) async {
-    _socketSubscription?.cancel();
-    await _socket?.close();
+    final oldSocket = _socket;
+    final oldSubscription = _socketSubscription;
+    _socket = null;
+    _socketSubscription = null;
+    await _closeSocket(oldSocket, oldSubscription);
     _socket = socket;
     _resetConnectionFlags();
     _reconnectPeer = peer;
@@ -502,9 +508,12 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     _reconnectAttempts = 0;
   }
 
-  void _attachHostSocket(Socket socket) {
-    _socketSubscription?.cancel();
-    unawaited(_socket?.close());
+  Future<void> _attachHostSocket(Socket socket) async {
+    final oldSocket = _socket;
+    final oldSubscription = _socketSubscription;
+    _socket = null;
+    _socketSubscription = null;
+    await _closeSocket(oldSocket, oldSubscription);
     _socket = socket;
     _resetConnectionFlags();
     _authenticated = true;
@@ -738,12 +747,39 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
+  Future<void> _closeSocket(
+    Socket? socket,
+    StreamSubscription<List<int>>? subscription,
+  ) async {
+    if (subscription != null) {
+      try {
+        await subscription.cancel();
+      } catch (_) {
+        // 订阅可能已因错误事件关闭，忽略取消异常。
+      }
+    }
+    if (socket == null) return;
+    try {
+      await socket.close();
+    } catch (_) {
+      // 错误事件回调中直接 close 可能遇到 StreamSink 仍绑定；强制销毁兜底。
+      try {
+        socket.destroy();
+      } catch (_) {}
+    }
+  }
+
   void _handleDisconnect() {
+    if (_disconnectHandled) return;
+    _disconnectHandled = true;
+
     final wasAuthenticated = _authenticated;
     final disconnectedHost = _socket?.remoteAddress.address;
-    _socketSubscription?.cancel();
-    unawaited(_socket?.close());
+    final socket = _socket;
+    final subscription = _socketSubscription;
     _socket = null;
+    _socketSubscription = null;
+    unawaited(_closeSocket(socket, subscription));
     _clearReceiveBuffer();
     if (disconnectedHost != null) {
       _removePeerByHost(disconnectedHost);
@@ -786,6 +822,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
 
   void _resetConnectionFlags() {
     _authenticated = false;
+    _disconnectHandled = false;
   }
 
   void _clearReceiveBuffer() {
