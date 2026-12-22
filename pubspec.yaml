@@ -32,6 +32,9 @@ flutter:
     - backend/client-sdk/lib/network/relay_tunnel.dart
     - backend/client-sdk/lib/network/share_session.relay.dart
     - backend/server/
+    - backend/branches/account-relay/
+    - backend/branches/real-endpoint/
+    - backend/branches/v2-new-domain/
   fonts:
     - family: MiSans
       fonts:
