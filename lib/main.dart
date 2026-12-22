@@ -684,15 +684,12 @@ class _HomePageState extends State<HomePage>
         final navDark = navTheme.colors.background.computeLuminance() < .5;
         final navFill =
             navDark ? const Color(0xFF2C2C2C) : const Color(0xFFFFFFFF);
-        // 底栏保留玻璃结构与原柔光模糊半径；浅色模式使用完全不透明纯白层，
-        // 避免采样背景把白色压成灰调，同时仍保留玻璃材质节点。
-        final navMaterial = MiuixGlassMaterial(
-          blurRadius: 26,
-          first: MiuixGlassColorLayer(
-            navDark ? const Color(0xF52C2C2C) : const Color(0xFFFFFFFF),
-            MiuixGlassColorBlendMode.srcOver,
-          ),
-        );
+        // 底栏使用整面薄玻璃反射材质：白色混色层压住背景灰调，
+        // softLight/hardLight 提供整体镜面反光，不使用边缘描边或轮廓光。
+        final navMaterial = (navDark
+                ? MiuixGlassMaterials.puredThinGlassDark
+                : MiuixGlassMaterials.puredThinGlassLight)
+            .copyWith(blurRadius: 26);
 
         final Widget legacyNavigation = NavigationBar(
           selectedIndex: _bottomIndex,
@@ -727,106 +724,54 @@ class _HomePageState extends State<HomePage>
 
         final Widget highNavigation = Padding(
           padding: AdaptiveLayout.bottomBarPadding(constraints),
-          child: Container(
-            decoration: ShapeDecoration(
-              color: navFill,
-              shape: StadiumBorder(
-                side: BorderSide(
-                  color: navDark
-                      ? const Color(0x26FFFFFF)
-                      : const Color(0x14000000),
-                  width: 0.8,
-                ),
+          child: ClipPath(
+            clipper: const ShapeBorderClipper(shape: StadiumBorder()),
+            child: DecoratedBox(
+              decoration: ShapeDecoration(
+                color: navFill,
+                shape: const StadiumBorder(),
               ),
-              shadows: [
-                BoxShadow(
-                  color: navDark
-                      ? const Color(0x66000000)
-                      : const Color(0x1F000000),
-                  blurRadius: 26,
-                  offset: const Offset(0, 10),
-                  spreadRadius: -8,
-                ),
-                BoxShadow(
-                  color: navDark
-                      ? const Color(0x33000000)
-                      : const Color(0x10000000),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                  spreadRadius: -2,
-                ),
-              ],
-            ),
-            foregroundDecoration: ShapeDecoration(
-              shape: const StadiumBorder(),
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                stops: const [0, 0.38, 1],
-                colors: navDark
-                    ? const [
-                        Color(0x24FFFFFF),
-                        Color(0x0AFFFFFF),
-                        Color(0x00FFFFFF),
-                      ]
-                    : const [
-                        Color(0x10000000),
-                        Color(0x04000000),
-                        Color(0x00000000),
-                      ],
-              ),
-            ),
-            child: ClipPath(
-              clipper: const ShapeBorderClipper(shape: StadiumBorder()),
-              child: DecoratedBox(
-                decoration: ShapeDecoration(
-                  color: navFill,
-                  shape: const StadiumBorder(),
-                ),
-                child: MiuixGlassNavigationBar(
-                  // 二级页进场/停留期间底栏被路由覆盖，不再保留玻璃采样纹理，
-                  // 避免转场帧继续绘制不可见的模糊层。
-                  backdrop: (!_secondaryRouteActive && _glassBackdropActive)
-                      ? _navBackdrop
-                      : null,
-                  material: navMaterial,
-                  showStroke: false,
-                  shadow: null,
-                  items: [
-                    MiuixGlassNavigationItem(
-                      icon: EchoIcon(
-                        icon: Icons.touch_app_outlined,
-                        size: EchoUiSpec.iconSizeNav,
-                        selected: _bottomIndex == 0,
-                        label: '控制',
-                      ),
+              child: MiuixGlassNavigationBar(
+                // 二级页进场/停留期间底栏被路由覆盖，不再保留玻璃采样纹理，
+                // 避免转场帧继续绘制不可见的模糊层。
+                backdrop: (!_secondaryRouteActive && _glassBackdropActive)
+                    ? _navBackdrop
+                    : null,
+                material: navMaterial,
+                items: [
+                  MiuixGlassNavigationItem(
+                    icon: EchoIcon(
+                      icon: Icons.touch_app_outlined,
+                      size: EchoUiSpec.iconSizeNav,
+                      selected: _bottomIndex == 0,
                       label: '控制',
-                      contentDescription: '控制',
                     ),
-                    MiuixGlassNavigationItem(
-                      icon: EchoIcon(
-                        icon: Icons.screen_share_outlined,
-                        size: EchoUiSpec.iconSizeNav,
-                        selected: _bottomIndex == 1,
-                        label: '分享',
-                      ),
+                    label: '控制',
+                    contentDescription: '控制',
+                  ),
+                  MiuixGlassNavigationItem(
+                    icon: EchoIcon(
+                      icon: Icons.screen_share_outlined,
+                      size: EchoUiSpec.iconSizeNav,
+                      selected: _bottomIndex == 1,
                       label: '分享',
-                      contentDescription: '分享',
                     ),
-                    MiuixGlassNavigationItem(
-                      icon: EchoIcon(
-                        icon: Icons.person_outline,
-                        size: EchoUiSpec.iconSizeNav,
-                        selected: _bottomIndex == 2,
-                        label: '我的',
-                      ),
+                    label: '分享',
+                    contentDescription: '分享',
+                  ),
+                  MiuixGlassNavigationItem(
+                    icon: EchoIcon(
+                      icon: Icons.person_outline,
+                      size: EchoUiSpec.iconSizeNav,
+                      selected: _bottomIndex == 2,
                       label: '我的',
-                      contentDescription: '我的',
                     ),
-                  ],
-                  selectedIndex: _bottomIndex,
-                  onSelect: _selectTab,
-                ),
+                    label: '我的',
+                    contentDescription: '我的',
+                  ),
+                ],
+                selectedIndex: _bottomIndex,
+                onSelect: _selectTab,
               ),
             ),
           ),
