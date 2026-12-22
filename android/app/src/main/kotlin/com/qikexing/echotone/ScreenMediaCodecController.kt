@@ -299,7 +299,9 @@ class ScreenMediaCodecController(private val context: Context) {
                 decoderHandler?.post { drainDecoder() }
             }
             index >= 0 -> {
-                codec.releaseOutputBuffer(index, false)
+                // 解码后的帧必须渲染到 decoderSurface；false 只会释放缓冲区，
+                // 纹理侧会一直保持黑屏，表现为开启后闪一下但没有画面。
+                codec.releaseOutputBuffer(index, true)
                 decoderHandler?.post { drainDecoder() }
             }
         }

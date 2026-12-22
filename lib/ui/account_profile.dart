@@ -1494,7 +1494,7 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
               const EchoCardHeader(
                 icon: Icons.gavel_outlined,
                 title: '注销账号',
-                subtitle: '注销后将退出登录；服务端注销接口待后端提供，本机演示数据会被清除。',
+                subtitle: '注销后将一并退出登录。账号注销后将无法恢复，请再三确认是否进行注销账号操作。',
               ),
               const SizedBox(height: EchoUiSpec.spaceLg),
               SizedBox(

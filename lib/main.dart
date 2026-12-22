@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -294,6 +295,7 @@ class _HomePageState extends State<HomePage>
     _controlSession.onControlEvent = (event) {
       ControlInjectionController.instance.inject(event);
     };
+    _controlSession.addListener(_onRemoteControlConnectionChanged);
     _ble.advertised.listen((ad) => _pair.acceptPeerCode(ad.code));
     _lan.found.listen((endpoint) {
       if (endpoint.pairingCode != null) {
@@ -455,6 +457,22 @@ class _HomePageState extends State<HomePage>
     return result ?? false;
   }
 
+  void _onRemoteControlConnectionChanged() {
+    if (!mounted) return;
+    if (!_controlSession.isConnected && _remoteConnected) {
+      setState(() {
+        _remoteConnected = false;
+        _status = '被控端连接已断开';
+      });
+      unawaited(_screenMedia.releaseDecoder());
+    } else if (_controlSession.isConnected && !_remoteConnected) {
+      setState(() {
+        _remoteConnected = true;
+        _status = '局域网连接已建立';
+      });
+    }
+  }
+
   Future<void> _connectRemote() async {
     if (!_requireAccount()) return;
     await _ensureDiscovery();
@@ -512,6 +530,7 @@ class _HomePageState extends State<HomePage>
   Future<void> _disconnectRemote() async {
     await _discovered?.close();
     await _controlSession.stop();
+    await _screenMedia.releaseDecoder();
     _session.reset();
     _discovered = null;
     if (mounted) {
@@ -535,6 +554,7 @@ class _HomePageState extends State<HomePage>
       return;
     }
     if (!granted) {
+      if (mounted) setState(() {});
       return;
     }
     try {
@@ -544,6 +564,11 @@ class _HomePageState extends State<HomePage>
         fps: 30,
         bitrate: 4000000,
       );
+      if (mounted) {
+        setState(() {
+          _status = '屏幕采集已开启';
+        });
+      }
     } catch (error) {
       if (mounted) {
         setState(() {
@@ -554,6 +579,7 @@ class _HomePageState extends State<HomePage>
   }
 
   Future<void> _toggleScreenDecoder() async {
+    if (!_remoteConnected || !_controlSession.isConnected) return;
     await _screenMedia.toggleDecoder(width: 1280, height: 720);
     if (mounted) setState(() {});
   }
@@ -589,6 +615,7 @@ class _HomePageState extends State<HomePage>
     _uiRefreshTimer?.cancel();
     _ble.dispose();
     _lan.stop();
+    _controlSession.removeListener(_onRemoteControlConnectionChanged);
     _controlSession.dispose();
     _screenMedia.dispose();
     _codeController.dispose();
@@ -772,8 +799,11 @@ class _HomePageState extends State<HomePage>
                                 permissionsReady: _discoveryReady,
                                 status: _status,
                                 codeController: _codeController,
-                                connected: _remoteConnected,
+                                connected: _remoteConnected &&
+                                    _controlSession.isConnected,
                                 decoderActive: _screenMedia.decoderActive,
+                                decodedFrameCount:
+                                    _screenMedia.decodedFrameCount,
                                 onConnect: _connectRemote,
                                 onDisconnect: _disconnectRemote,
                                 onOpenSettings:
@@ -1889,7 +1919,8 @@ class _MessagePanelState extends State<_MessagePanel> {
                   ? const EchoEmptyState(
                       icon: Icons.chat_bubble_outline,
                       title: '暂无消息',
-                      subtitle: '连接同一 Wi-Fi 下的设备后，可在此收发消息与文件。',
+                      subtitle:
+                          '开启本机分享后，可连接同一Wi-Fi下的设备并收发消息、分享文件，或远程连接好友设备收发消息。',
                     )
                   : ListView.separated(
                       controller: _scrollController,
@@ -2063,6 +2094,7 @@ class MasterTab extends StatelessWidget {
   final bool permissionsReady;
   final bool connected;
   final bool decoderActive;
+  final ValueListenable<int> decodedFrameCount;
   final String status;
   final TextEditingController codeController;
   final VoidCallback onConnect;
@@ -2077,6 +2109,7 @@ class MasterTab extends StatelessWidget {
     required this.permissionsReady,
     required this.connected,
     required this.decoderActive,
+    required this.decodedFrameCount,
     required this.status,
     required this.codeController,
     required this.onConnect,
@@ -2156,12 +2189,14 @@ class MasterTab extends StatelessWidget {
             children: [
               const EchoCardHeader(
                 icon: Icons.screen_share_outlined,
-                title: '投屏预览',
+                title: '被控端画面操控',
+                subtitle: '需要连接到被控端后才可开启接收投屏。',
               ),
-              if (textureId != null) ...[
+              if (decoderActive) ...[
                 const SizedBox(height: EchoUiSpec.spaceMd),
                 _ControlPreview(
-                  textureId: textureId!,
+                  textureId: textureId,
+                  decodedFrameCount: decodedFrameCount,
                   connected: connected,
                   onControlEvent: onControlEvent,
                 ),
@@ -2170,7 +2205,7 @@ class MasterTab extends StatelessWidget {
               SizedBox(
                 width: double.infinity,
                 child: EchoButton(
-                  onPressed: onToggleDecoder,
+                  onPressed: connected ? onToggleDecoder : null,
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -2181,7 +2216,7 @@ class MasterTab extends StatelessWidget {
                         size: EchoUiSpec.iconSizeButton,
                       ),
                       const SizedBox(width: EchoUiSpec.spaceSm),
-                      EchoText(decoderActive ? '停止接收投屏' : '准备接收投屏'),
+                      EchoText(decoderActive ? '停止接收画面' : '接收被控端画面'),
                     ],
                   ),
                 ),
@@ -2215,12 +2250,14 @@ class MasterTab extends StatelessWidget {
 }
 
 class _ControlPreview extends StatefulWidget {
-  final int textureId;
+  final int? textureId;
+  final ValueListenable<int> decodedFrameCount;
   final bool connected;
   final void Function(ControlEvent event) onControlEvent;
 
   const _ControlPreview({
     required this.textureId,
+    required this.decodedFrameCount,
     required this.connected,
     required this.onControlEvent,
   });
@@ -2259,48 +2296,90 @@ class _ControlPreviewState extends State<_ControlPreview> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = MiuixTheme.of(context).colors;
     return LayoutBuilder(
       builder: (context, constraints) {
         final size = Size(constraints.maxWidth, constraints.maxHeight);
-        return GestureDetector(
-          onTapUp: (details) =>
-              _emit(details.localPosition, size, ControlAction.tap),
-          onPanStart: (details) {
-            _lastLocal = details.localPosition;
-            _emit(details.localPosition, size, ControlAction.down);
-          },
-          onPanUpdate: (details) {
-            final previous = _lastLocal;
-            _lastLocal = details.localPosition;
-            _emit(
-              details.localPosition,
-              size,
-              ControlAction.move,
-              previous: previous,
+        return ValueListenableBuilder<int>(
+          valueListenable: widget.decodedFrameCount,
+          builder: (context, decodedFrames, _) {
+            final textureId = widget.textureId;
+            final ready = textureId != null && decodedFrames > 0;
+            return GestureDetector(
+              onTapUp: ready
+                  ? (details) =>
+                      _emit(details.localPosition, size, ControlAction.tap)
+                  : null,
+              onPanStart: ready
+                  ? (details) {
+                      _lastLocal = details.localPosition;
+                      _emit(details.localPosition, size, ControlAction.down);
+                    }
+                  : null,
+              onPanUpdate: ready
+                  ? (details) {
+                      final previous = _lastLocal;
+                      _lastLocal = details.localPosition;
+                      _emit(
+                        details.localPosition,
+                        size,
+                        ControlAction.move,
+                        previous: previous,
+                      );
+                    }
+                  : null,
+              onPanEnd: ready
+                  ? (details) {
+                      _emit(details.localPosition, size, ControlAction.up);
+                      _lastLocal = null;
+                    }
+                  : null,
+              onTap: ready
+                  ? () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (context) => ProjectionPage(
+                            textureId: textureId,
+                            onClose: () => Navigator.of(context).pop(),
+                            onControlEvent: widget.onControlEvent,
+                            connected: widget.connected,
+                          ),
+                        ),
+                      )
+                  : null,
+              child: AspectRatio(
+                aspectRatio: 16 / 9,
+                child: ClipRRect(
+                  borderRadius:
+                      BorderRadius.circular(EchoUiSpec.controlCornerRadius),
+                  child: ready
+                      ? Texture(textureId: textureId)
+                      : Container(
+                          color: colors.surfaceContainerHigh,
+                          alignment: Alignment.center,
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              SizedBox(
+                                width: 22,
+                                height: 22,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.4,
+                                  color: colors.primary,
+                                ),
+                              ),
+                              const SizedBox(height: EchoUiSpec.spaceSm),
+                              EchoText(
+                                '正在等待被控端画面…',
+                                color: colors.onSurfaceVariantSummary,
+                                fontSize: EchoUiSpec.fontSizeCaption,
+                              ),
+                            ],
+                          ),
+                        ),
+                ),
+              ),
             );
           },
-          onPanEnd: (details) {
-            _emit(details.localPosition, size, ControlAction.up);
-            _lastLocal = null;
-          },
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (context) => ProjectionPage(
-                textureId: widget.textureId,
-                onClose: () => Navigator.of(context).pop(),
-                onControlEvent: widget.onControlEvent,
-                connected: widget.connected,
-              ),
-            ),
-          ),
-          child: AspectRatio(
-            aspectRatio: 16 / 9,
-            child: ClipRRect(
-              borderRadius:
-                  BorderRadius.circular(EchoUiSpec.controlCornerRadius),
-              child: Texture(textureId: widget.textureId),
-            ),
-          ),
         );
       },
     );

@@ -16,13 +16,13 @@ class RemoteSharePanel extends StatelessWidget {
           EchoCardHeader(
             icon: Icons.cloud_outlined,
             title: '好友远程连接',
-            subtitle: '远程连接仅允许已添加的好友；中继转发与连接验证由后端服务处理。',
+            subtitle: '远程连接仅允许已添加的好友。',
           ),
           SizedBox(height: EchoUiSpec.spaceLg),
           EchoEmptyState(
             icon: Icons.group_outlined,
             title: '暂无远程设备',
-            subtitle: '添加好友并通过后端验证后，可在这里发起远程分享。',
+            subtitle: '可在此处与添加的好友连接，连接后支持与TA聊天。',
           ),
         ],
       ),

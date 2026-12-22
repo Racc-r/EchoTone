@@ -26,6 +26,9 @@ class ScreenMediaController extends ChangeNotifier {
   bool _preparingDecoder = false;
   String? _error;
 
+  /// 已成功送入原生解码器的远端帧数。仅驱动预览占位切换，避免每帧重建整页。
+  final ValueNotifier<int> decodedFrameCount = ValueNotifier<int>(0);
+
   ScreenMediaController() {
     _channel.setMethodCallHandler(_handleNativeCall);
   }
@@ -142,6 +145,7 @@ class ScreenMediaController extends ChangeNotifier {
       'codec': frame.codec.wireName,
       'payload': base64Encode(frame.payload),
     });
+    decodedFrameCount.value += 1;
     reportFrame(frame.payload.length);
   }
 
@@ -154,7 +158,14 @@ class ScreenMediaController extends ChangeNotifier {
     }
     _decoderActive = false;
     _textureId = null;
+    decodedFrameCount.value = 0;
     notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    decodedFrameCount.dispose();
+    super.dispose();
   }
 
   /// 原生编码器输出帧回调；Base64 解码后交给现有已认证 Socket 会话发送。
