@@ -237,7 +237,7 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage>
-    with TickerProviderStateMixin, RouteAware {
+    with TickerProviderStateMixin, RouteAware, WidgetsBindingObserver {
   final PairController _pair = PairController();
   final ConnectionSession _session = ConnectionSession();
   final ControlSession _controlSession = ControlSession();
@@ -264,6 +264,8 @@ class _HomePageState extends State<HomePage>
   final GlobalKey _bodyKey = GlobalKey();
   int _pageSlide = 1;
   late final AnimationController _pageTransition;
+  Timer? _permissionRefreshTimer;
+  bool _permissionCheckInFlight = false;
 
   /// 切页变换期间暂停底部玻璃的整树像素快照；导航继续使用上一帧模糊结果，
   /// 避免每帧 toImageSync 与页面透明度/位移同时抢占 GPU。
@@ -320,6 +322,11 @@ class _HomePageState extends State<HomePage>
       setState(() => _bottomIndex = 1);
     }));
     unawaited(_checkInitialPermissions());
+    WidgetsBinding.instance.addObserver(this);
+    _permissionRefreshTimer = Timer.periodic(
+      const Duration(seconds: 2),
+      (_) => _refreshPermissions(),
+    );
     WidgetsBinding.instance
         .addPostFrameCallback((_) => _evaluateGlassBackdrop());
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -337,17 +344,29 @@ class _HomePageState extends State<HomePage>
     });
   }
 
-  Future<void> _checkInitialPermissions() async {
-    final discoveryReady = await _permissions.checkDiscovery();
-    final notificationReady = await _permissions.checkNotifications();
-    if (discoveryReady) {
-      await _lan.startDiscovery();
+  Future<void> _checkInitialPermissions() => _refreshPermissions();
+
+  Future<void> _refreshPermissions() async {
+    if (_permissionCheckInFlight) return;
+    _permissionCheckInFlight = true;
+    try {
+      final discoveryReady = await _permissions.checkDiscovery();
+      final notificationReady = await _permissions.checkNotifications();
+      if (!mounted) return;
+
+      final becameReady = discoveryReady && !_discoveryReady;
+      setState(() {
+        _discoveryReady = discoveryReady;
+        _notificationReady = notificationReady;
+      });
+      if (becameReady) {
+        await _lan.startDiscovery();
+      }
+    } catch (_) {
+      // 权限状态查询失败时保留当前 UI 状态，下一轮继续检测。
+    } finally {
+      _permissionCheckInFlight = false;
     }
-    if (!mounted) return;
-    setState(() {
-      _discoveryReady = discoveryReady;
-      _notificationReady = notificationReady;
-    });
   }
 
   Future<void> _ensureDiscovery() async {
@@ -546,11 +565,7 @@ class _HomePageState extends State<HomePage>
     try {
       granted = await _screenMedia.requestProjection();
     } catch (error) {
-      if (mounted) {
-        setState(() {
-          _status = '无法发起屏幕采集授权：$error';
-        });
-      }
+      BugReportController.instance.log('无法发起屏幕采集授权：$error');
       return;
     }
     if (!granted) {
@@ -564,17 +579,8 @@ class _HomePageState extends State<HomePage>
         fps: 30,
         bitrate: 4000000,
       );
-      if (mounted) {
-        setState(() {
-          _status = '屏幕采集已开启';
-        });
-      }
     } catch (error) {
-      if (mounted) {
-        setState(() {
-          _status = '屏幕采集启动失败：$error';
-        });
-      }
+      BugReportController.instance.log('屏幕采集启动失败：$error');
     }
   }
 
@@ -599,6 +605,13 @@ class _HomePageState extends State<HomePage>
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_refreshPermissions());
+    }
+  }
+
+  @override
   void didPushNext() {
     if (mounted) setState(() => _secondaryRouteActive = true);
   }
@@ -610,9 +623,11 @@ class _HomePageState extends State<HomePage>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     appRouteObserver.unsubscribe(this);
     _pageTransition.dispose();
     _uiRefreshTimer?.cancel();
+    _permissionRefreshTimer?.cancel();
     _ble.dispose();
     _lan.stop();
     _controlSession.removeListener(_onRemoteControlConnectionChanged);
@@ -2123,6 +2138,8 @@ class MasterTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = MiuixTheme.of(context).colors;
+    // 屏幕采集状态只用于内部日志和按钮态，不在主控页展示提示。
+    final visibleStatus = status.contains('屏幕采集') ? '' : status;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -2171,10 +2188,10 @@ class MasterTab extends StatelessWidget {
                   ),
                 ),
               ),
-              if (status.isNotEmpty) ...[
+              if (visibleStatus.isNotEmpty) ...[
                 const SizedBox(height: EchoUiSpec.spaceMd),
                 EchoText(
-                  status,
+                  visibleStatus,
                   color: colors.onSurfaceVariantSummary,
                   fontSize: EchoUiSpec.fontSizeCaption,
                 ),
@@ -2605,7 +2622,6 @@ class _HostTabState extends State<HostTab> with WidgetsBindingObserver {
                 _AccessibilityGuide(
                   enabled: _accessibilityEnabled,
                   onOpenSettings: widget.onOpenAccessibility,
-                  onRefresh: _refreshAccessibility,
                 )
               else
                 SizedBox(
@@ -2657,12 +2673,10 @@ class _HostTabState extends State<HostTab> with WidgetsBindingObserver {
 class _AccessibilityGuide extends StatelessWidget {
   final bool enabled;
   final VoidCallback onOpenSettings;
-  final VoidCallback onRefresh;
 
   const _AccessibilityGuide({
     required this.enabled,
     required this.onOpenSettings,
-    required this.onRefresh,
   });
 
   @override
@@ -2671,9 +2685,18 @@ class _AccessibilityGuide extends StatelessWidget {
     return SizedBox(
       width: double.infinity,
       child: EchoButton(
-        onPressed: () {
+        onPressed: () async {
+          final confirmed = await showEchoConfirmDialog(
+            context,
+            title: '无障碍权限说明',
+            message:
+                '由于局域网内的主控端屏幕操控需要使用无障碍权限，但无障碍权限属于敏感权限，因此请您务必再三确认主控端连接是否无误后，再前往获取权限，避免隐私及其他损失。我们承诺，软件本身并不会获取您的任何信息，请您放心授权并使用。',
+            confirmText: '确认并前往设置',
+            cancelText: '取消',
+            icon: Icons.settings_accessibility_outlined,
+          );
+          if (confirmed != true) return;
           onOpenSettings();
-          onRefresh();
         },
         child: const Row(
           mainAxisSize: MainAxisSize.min,
@@ -3041,7 +3064,6 @@ class _ProfileTabState extends State<ProfileTab> {
                         icon: Icons.person_outline,
                         title: '账号登录',
                         subtitle: 'EchoTone功能需登录后使用',
-                        largeTitle: true,
                         titleHeight: 1.12,
                         subtitleGap: 2,
                       ),

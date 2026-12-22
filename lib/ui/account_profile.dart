@@ -350,14 +350,24 @@ class _AccountLoginPageState extends State<AccountLoginPage>
   Widget build(BuildContext context) {
     return MiuixScaffold(
       snackbarHost: NativeFallback.buildSnackbarHost(),
-      topBar: MiuixSmallTopAppBar(
-        title: '账号登录',
-        navigationIcon: IconButton(
-          tooltip: '返回',
-          onPressed: () => Navigator.of(context).maybePop(),
-          icon: const EchoIcon(
-            icon: Icons.arrow_back_outlined,
-            size: EchoUiSpec.iconSizeCard,
+      topBar: MiuixTheme(
+        data: MiuixTheme.of(context).copyWith(
+          textStyles: MiuixTheme.of(context).textStyles.copy(
+                title3: MiuixTheme.of(context).textStyles.title3.copyWith(
+                      fontSize: EchoUiSpec.fontSizeBody,
+                      fontWeight: EchoUiSpec.fontWeightTitle,
+                    ),
+              ),
+        ),
+        child: MiuixSmallTopAppBar(
+          title: '账号登录',
+          navigationIcon: IconButton(
+            tooltip: '返回',
+            onPressed: () => Navigator.of(context).maybePop(),
+            icon: const EchoIcon(
+              icon: Icons.arrow_back_outlined,
+              size: EchoUiSpec.iconSizeCard,
+            ),
           ),
         ),
       ),
@@ -406,7 +416,7 @@ class _AccountLoginPageState extends State<AccountLoginPage>
                               children: [
                                 const EchoText(
                                   '登录 EchoTone 账号',
-                                  fontSize: EchoUiSpec.fontSizeTitle,
+                                  fontSize: EchoUiSpec.fontSizeBody,
                                   fontWeight: EchoUiSpec.fontWeightTitle,
                                 ),
                                 const SizedBox(height: EchoUiSpec.spaceXs),
@@ -926,7 +936,6 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
                         ? Icons.lock_outline
                         : Icons.person_add_outlined,
                     title: _isChangePassword ? '设置新密码' : '创建 EchoTone 账号',
-                    largeTitle: true,
                   ),
                 ),
                 const SizedBox(height: EchoUiSpec.spaceLg),
