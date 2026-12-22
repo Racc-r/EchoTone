@@ -53,7 +53,9 @@ class LanEndpoint {
 
   Future<void> connect() async {
     if (!isValid) throw StateError('局域网端点地址不合法');
+    final oldSocket = _socket;
     _socket = await Socket.connect(host, port);
+    await oldSocket?.close();
   }
 
   Socket? get socket => _socket;

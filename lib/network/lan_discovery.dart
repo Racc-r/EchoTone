@@ -22,6 +22,8 @@ class LanDiscovery with WidgetsBindingObserver {
   RawDatagramSocket? _datagram;
   RawDatagramSocket? _sender;
   List<InternetAddress>? _cachedBroadcastAddresses;
+  final Set<String> _localHosts = <String>{};
+  String? _localDeviceId;
   Timer? _advertiseTimer;
   final StreamController<LanEndpoint> _found =
       StreamController<LanEndpoint>.broadcast();
@@ -55,8 +57,13 @@ class LanDiscovery with WidgetsBindingObserver {
     int port = defaultServicePort,
   }) async {
     _server = await ServerSocket.bind(InternetAddress.anyIPv4, port);
-    final localIp = await _localIPv4();
+    final localAddresses = await _localIPv4Addresses();
+    final localIp = localAddresses.isEmpty ? null : localAddresses.first;
+    _localHosts
+      ..clear()
+      ..addAll(localAddresses);
     final identity = await DeviceInfoController.instance.getIdentity();
+    _localDeviceId = identity.deviceId;
     final endpoint = LanEndpoint(
       host: localIp ?? '0.0.0.0',
       port: _server!.port,
@@ -143,6 +150,7 @@ class LanDiscovery with WidgetsBindingObserver {
     }
     if (_datagram == null) return;
     _datagram!.broadcastEnabled = true;
+    await _refreshLocalIdentity();
     try {
       _sender ??= await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
       _sender!.broadcastEnabled = true;
@@ -159,7 +167,9 @@ class LanDiscovery with WidgetsBindingObserver {
       try {
         final map =
             jsonDecode(utf8.decode(datagram.data)) as Map<String, dynamic>;
-        _found.add(LanEndpoint.fromMap(map));
+        final endpoint = LanEndpoint.fromMap(map);
+        if (_isSelfAnnouncement(endpoint)) return;
+        _found.add(endpoint);
       } catch (_) {
         // 忽略损坏的发现广播包。
       }
@@ -215,16 +225,43 @@ class LanDiscovery with WidgetsBindingObserver {
     return addresses;
   }
 
-  Future<String?> _localIPv4() async {
-    final interfaces = await NetworkInterface.list();
-    for (final interface in interfaces) {
-      for (final address in interface.addresses) {
-        if (address.type == InternetAddressType.IPv4 && !address.isLoopback) {
-          return address.address;
+  Future<List<String>> _localIPv4Addresses() async {
+    final addresses = <String>[];
+    try {
+      final interfaces = await NetworkInterface.list();
+      for (final interface in interfaces) {
+        for (final address in interface.addresses) {
+          if (address.type == InternetAddressType.IPv4 &&
+              !address.isLoopback &&
+              !addresses.contains(address.address)) {
+            addresses.add(address.address);
+          }
         }
       }
+    } catch (_) {
+      // 枚举失败时保留空列表，不影响已绑定的监听 socket。
     }
-    return null;
+    return addresses;
+  }
+
+  Future<void> _refreshLocalIdentity() async {
+    if (_localHosts.isEmpty) {
+      _localHosts.addAll(await _localIPv4Addresses());
+    }
+    final deviceId = _localDeviceId;
+    if (deviceId != null && deviceId.isNotEmpty) return;
+    try {
+      final identity = await DeviceInfoController.instance.getIdentity();
+      _localDeviceId = identity.deviceId;
+    } catch (_) {
+      // 设备标识不可用时仅按本机 IP 过滤。
+    }
+  }
+
+  bool _isSelfAnnouncement(LanEndpoint endpoint) {
+    if (_localHosts.contains(endpoint.host)) return true;
+    final deviceId = endpoint.deviceId?.trim() ?? '';
+    return deviceId.isNotEmpty && deviceId == _localDeviceId;
   }
 
   @override
@@ -248,6 +285,8 @@ class LanDiscovery with WidgetsBindingObserver {
     _sender?.close();
     _sender = null;
     _cachedBroadcastAddresses = null;
+    _localHosts.clear();
+    _localDeviceId = null;
     unawaited(_multicast.release());
     await _found.close();
   }

@@ -386,10 +386,25 @@ class _HomePageState extends State<HomePage>
       if (!mounted) return;
 
       final becameReady = discoveryReady && !_discoveryReady;
-      setState(() {
-        _discoveryReady = discoveryReady;
-        _notificationReady = notificationReady;
-      });
+      if (!discoveryReady &&
+          mounted &&
+          !_remoteConnected &&
+          !_hostConnected) {
+        final localNetworkGranted =
+            await _permissions.isLocalNetworkGranted();
+        setState(() {
+          _discoveryReady = false;
+          _notificationReady = notificationReady;
+          _status = localNetworkGranted
+              ? '需要授权附近设备、位置和蓝牙权限后，才能发现同一局域网设备'
+              : '需要允许“本地网络”权限，才能发现并连接局域网设备';
+        });
+      } else if (mounted) {
+        setState(() {
+          _discoveryReady = true;
+          _notificationReady = notificationReady;
+        });
+      }
       if (becameReady) {
         await _lan.startDiscovery();
       }
@@ -411,9 +426,19 @@ class _HomePageState extends State<HomePage>
       await _lan.startDiscovery();
     }
     if (!mounted) return;
+    if (ready) {
+      setState(() {
+        _discoveryReady = true;
+        if (_status.contains('权限')) _status = '';
+      });
+      return;
+    }
+    final localNetworkGranted = await _permissions.isLocalNetworkGranted();
     setState(() {
-      _discoveryReady = ready;
-      _status = ready ? '' : '需要授权定位与蓝牙权限后，才能发现并配对同一局域网设备';
+      _discoveryReady = false;
+      _status = localNetworkGranted
+          ? '需要授权附近设备、位置和蓝牙权限后，才能发现同一局域网设备'
+          : '需要允许“本地网络”权限，才能发现并连接局域网设备';
     });
   }
 
@@ -650,6 +675,7 @@ class _HomePageState extends State<HomePage>
       await endpoint.connect();
       _isControlHost = false;
       await _controlSession.connect(endpoint);
+      _lan.clearOutgoingAttempt();
       _session.attach(video: false, control: true, remote: endpoint);
       setState(() {
         _remoteConnected = true;
@@ -657,9 +683,11 @@ class _HomePageState extends State<HomePage>
       });
       unawaited(_connectScreenChannel(endpoint));
     } catch (error) {
-      _lan.clearOutgoingAttempt();
       final rejection = _controlSession.rejectionReason;
       final errorText = error.toString();
+      _lan.clearOutgoingAttempt();
+      unawaited(_controlSession.stop());
+      if (!mounted) return;
       setState(() {
         _remoteConnected = false;
         _status = rejection != null

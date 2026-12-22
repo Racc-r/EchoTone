@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import 'device_info.dart';
+
 /// 按业务场景拆分权限申请。
 ///
 /// 发现设备所需的定位、蓝牙权限只在用户进入配对/分享操作时申请；
@@ -34,8 +36,29 @@ class PermissionGuard {
   Future<Map<Permission, PermissionStatus>> requestNotifications() =>
       _serialize(() => <Permission>[Permission.notification].request());
 
-  Future<bool> _localNetworkGranted() async {
-    if (!Platform.isAndroid) return true;
+  int? _androidSdkInt;
+
+  Future<int> _androidSdkVersion() async {
+    if (!Platform.isAndroid) return 0;
+    final cached = _androidSdkInt;
+    if (cached != null) return cached;
+    try {
+      final info = await DeviceInfoController.instance.getPlatformInfo();
+      _androidSdkInt = info.sdkInt;
+      return info.sdkInt;
+    } catch (_) {
+      _androidSdkInt = 0;
+      return 0;
+    }
+  }
+
+  /// Android 17（API 37）起才强制使用 ACCESS_LOCAL_NETWORK。旧系统上该权限
+  /// 不存在，且 targetSdk 37 的应用在旧系统仍由 INTERNET 隐式获得局域网访问。
+  Future<bool> get _localNetworkRequired async =>
+      Platform.isAndroid && await _androidSdkVersion() >= 37;
+
+  Future<bool> isLocalNetworkGranted() async {
+    if (!await _localNetworkRequired) return true;
     try {
       return await _localNetworkChannel.invokeMethod<bool>('checkPermission') ??
           false;
@@ -44,8 +67,10 @@ class PermissionGuard {
     }
   }
 
+  Future<bool> _localNetworkGranted() => isLocalNetworkGranted();
+
   Future<bool> ensureLocalNetwork() async {
-    if (!Platform.isAndroid) return true;
+    if (!await _localNetworkRequired) return true;
     if (await _localNetworkGranted()) return true;
     try {
       return await _localNetworkChannel
