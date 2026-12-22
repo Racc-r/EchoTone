@@ -36,6 +36,18 @@ class LanDiscovery with WidgetsBindingObserver {
 
   Stream<LanEndpoint> get found => _found.stream;
 
+  /// 主控端发起连接前登记本机主动连接，供被控端判断是否属于双方同时互连。
+  void markOutgoingAttempt(LanEndpoint endpoint) {
+    _connectionGate?.markOutgoingAttempt(
+      endpoint.host,
+      endpoint.deviceId,
+    );
+  }
+
+  void clearOutgoingAttempt() {
+    _connectionGate?.clearOutgoingAttempt();
+  }
+
   /// 被控端启动 TCP 监听并开始 UDP 端点广播。
   Future<LanEndpoint> startHost({
     required String pairingCode,

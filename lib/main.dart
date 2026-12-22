@@ -461,6 +461,7 @@ class _HomePageState extends State<HomePage>
         _shareSession.autoAcceptIncoming = true;
         _shareSession.trustedIncomingHost = remote.host;
         _controlSession.attachSocket(socket, remote);
+        unawaited(_controlSession.sendConnectionAccepted());
       }
       return allowed;
     };
@@ -481,10 +482,10 @@ class _HomePageState extends State<HomePage>
     await _controlSession.startHost();
 
     // 控制配对成功后，主控端会复用同一局域网地址连接独立的投屏/文件通道。
-    // 这里提前启动 ShareSession，并自动接受已通过控制确认的同机连接，避免
-    // 用户还要切到分享页手动开启和再次确认。
-    _shareSession.autoAcceptIncoming = true;
+    // 控制确认回调会把来源 IP 加入信任；在此之前不得对所有分享连接自动放行。
+    _shareSession.autoAcceptIncoming = false;
     _shareSession.trustedIncomingHost = null;
+    _shareSession.confirmIncoming = _confirmShareIncoming;
     _shareSession.attachMediaController(_screenMedia);
     try {
       await _shareSession.startHost(nickname: localAccountNickname());
@@ -502,6 +503,17 @@ class _HomePageState extends State<HomePage>
       context,
       title: '连接请求',
       message: '${peer.displayName}（${endpoint.host}）正在与你发生连接，是否允许？',
+      confirmText: '允许',
+      cancelText: '拒绝',
+    );
+    return result ?? false;
+  }
+
+  Future<bool> _confirmShareIncoming(LanEndpoint peer) async {
+    final result = await showEchoConfirmDialog(
+      context,
+      title: '连接请求',
+      message: '${peer.displayName}（${peer.host}）正在与你分享连接，是否允许？',
       confirmText: '允许',
       cancelText: '拒绝',
     );
@@ -562,7 +574,9 @@ class _HomePageState extends State<HomePage>
         });
         unawaited(_screenMedia.releaseDecoder());
       }
-    } else if (connected && !_remoteConnected) {
+    } else if (connected &&
+        _controlSession.isAccepted &&
+        !_remoteConnected) {
       setState(() {
         _remoteConnected = true;
         _status = '局域网连接已建立';
@@ -624,6 +638,7 @@ class _HomePageState extends State<HomePage>
       }
       final confirmed = await _confirmOutgoing(endpoint);
       if (!mounted || !confirmed) return;
+      _lan.markOutgoingAttempt(endpoint);
       await endpoint.connect();
       _isControlHost = false;
       await _controlSession.connect(endpoint);
@@ -634,10 +649,16 @@ class _HomePageState extends State<HomePage>
       });
       unawaited(_connectScreenChannel(endpoint));
     } catch (error) {
+      _lan.clearOutgoingAttempt();
+      final rejection = _controlSession.rejectionReason;
       final errorText = error.toString();
       setState(() {
         _remoteConnected = false;
-        _status = errorText.contains('不能连接自己') ? '无法与自己进行连接' : '局域网连接失败：$error';
+        _status = rejection != null
+            ? _connectionRejectionText(rejection)
+            : errorText.contains('不能连接自己')
+                ? '无法与自己进行连接'
+                : '局域网连接失败：$error';
       });
     }
   }
@@ -676,6 +697,7 @@ class _HomePageState extends State<HomePage>
 
   Future<void> _disconnectRemote() async {
     await _discovered?.close();
+    _lan.clearOutgoingAttempt();
     await _controlSession.stop();
     await _shareSession.disconnect();
     _shareSession.autoAcceptIncoming = false;

@@ -33,9 +33,11 @@ class ControlSession extends ChangeNotifier {
   LanEndpoint? _localEndpoint;
   LanEndpoint? _peer;
   bool _connected = false;
+  bool _accepted = false;
   bool _disposed = false;
   bool _clientSide = false;
   String? _rejectionReason;
+  Completer<void>? _acceptedCompleter;
   Timer? _reconnectTimer;
   LanEndpoint? _reconnectEndpoint;
   int _reconnectAttempts = 0;
@@ -51,6 +53,24 @@ class ControlSession extends ChangeNotifier {
 
   /// 服务端在关闭连接前给出的明确拒绝原因；客户端不应自动重连。
   String? get rejectionReason => _rejectionReason;
+
+  /// 主控端是否已收到被控端的用户确认。TCP 连接建立只代表网络可达。
+  bool get isAccepted => _accepted;
+
+  /// 被控端用户允许连接后发送给主控端的确认帧。
+  Future<void> sendConnectionAccepted() async {
+    final socket = _socket;
+    if (socket == null || !_connected || _disposed) return;
+    try {
+      socket.add(utf8.encode(jsonEncode({
+        'type': 'connection_accepted',
+      })));
+      await socket.flush();
+    } catch (error) {
+      BugReportController.instance.log('连接确认发送失败：$error');
+      _handleDisconnect();
+    }
+  }
 
   LanEndpoint? get localEndpoint => _localEndpoint;
   LanEndpoint? get peer => _peer;
@@ -76,6 +96,8 @@ class ControlSession extends ChangeNotifier {
   void attachSocket(Socket socket, LanEndpoint endpoint) {
     _cancelReconnect();
     _rejectionReason = null;
+    _accepted = true;
+    _acceptedCompleter = null;
     _clientSide = false;
     _attachSocket(socket, endpoint);
     _connected = true;
@@ -91,11 +113,17 @@ class ControlSession extends ChangeNotifier {
     _reconnectEndpoint = endpoint;
     _reconnectAttempts = 0;
     _rejectionReason = null;
+    _accepted = false;
+    _acceptedCompleter = Completer<void>();
     final socket = endpoint.socket ??
         await Socket.connect(endpoint.host, endpoint.port);
     _attachSocket(socket, endpoint);
     _connected = true;
     notifyListeners();
+    await _acceptedCompleter!.future.timeout(
+      const Duration(seconds: 60),
+      onTimeout: () => throw TimeoutException('等待被控端确认连接超时'),
+    );
   }
 
   /// 主控端发送一条触控事件；未连接或已断开时静默丢弃。
@@ -113,6 +141,11 @@ class ControlSession extends ChangeNotifier {
 
   Future<void> stop() async {
     _cancelReconnect();
+    final completer = _acceptedCompleter;
+    if (completer != null && !completer.isCompleted) {
+      completer.completeError(StateError('连接已取消'));
+    }
+    _acceptedCompleter = null;
     final socket = _socket;
     final subscription = _subscription;
     _socket = null;
@@ -195,6 +228,13 @@ class ControlSession extends ChangeNotifier {
         return;
       }
 
+      if (header['type'] == 'connection_accepted') {
+        _accepted = true;
+        final completer = _acceptedCompleter;
+        if (completer != null && !completer.isCompleted) completer.complete();
+        continue;
+      }
+
       if (header['type'] != 'control') continue;
 
       try {
@@ -215,6 +255,11 @@ class ControlSession extends ChangeNotifier {
     if (_disposed) return;
     _rejectionReason = reason;
     _connected = false;
+    final completer = _acceptedCompleter;
+    if (completer != null && !completer.isCompleted) {
+      completer.completeError(StateError(reason));
+    }
+    _acceptedCompleter = null;
     _detachCurrentSocket();
     _peer = null;
     _buffer.clear();
@@ -225,6 +270,13 @@ class ControlSession extends ChangeNotifier {
 
   void _handleDisconnect() {
     if (!_connected) return;
+    if (!_accepted) {
+      final completer = _acceptedCompleter;
+      if (completer != null && !completer.isCompleted) {
+        completer.completeError(StateError('连接已断开'));
+      }
+      _acceptedCompleter = null;
+    }
     _connected = false;
     _detachCurrentSocket();
     _peer = null;
@@ -232,6 +284,7 @@ class ControlSession extends ChangeNotifier {
 
     final endpoint = _reconnectEndpoint;
     if (_clientSide &&
+        _accepted &&
         endpoint != null &&
         !_disposed &&
         _rejectionReason == null) {
@@ -287,6 +340,11 @@ class ControlSession extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _cancelReconnect();
+    final completer = _acceptedCompleter;
+    if (completer != null && !completer.isCompleted) {
+      completer.completeError(StateError('会话已释放'));
+    }
+    _acceptedCompleter = null;
     _detachCurrentSocket();
     _buffer.clear();
     _connected = false;

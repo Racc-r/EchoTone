@@ -36,9 +36,19 @@ void main() {
       expect(gate.evaluate(remoteHost: '192.168.1.30').accept, isTrue);
     });
 
+    test('普通主控端连入不因本机 IP 排序靠后被提前拒绝', () {
+      final higherLocalIp = IncomingConnectionGate(localHost: '192.168.1.30');
+
+      final offer = higherLocalIp.evaluate(remoteHost: '192.168.1.10');
+
+      expect(offer.accept, isTrue);
+    });
+
     test('双方同时互连时按稳定 IP 顺序只让一侧进入确认', () {
       final lowerIpWins = IncomingConnectionGate(localHost: '192.168.1.10');
       final higherIpLoses = IncomingConnectionGate(localHost: '192.168.1.30');
+      lowerIpWins.markOutgoingAttempt('192.168.1.30', null);
+      higherIpLoses.markOutgoingAttempt('192.168.1.10', null);
 
       expect(lowerIpWins.evaluate(remoteHost: '192.168.1.30').accept, isTrue);
       final losing = higherIpLoses.evaluate(remoteHost: '192.168.1.10');

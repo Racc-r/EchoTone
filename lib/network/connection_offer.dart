@@ -41,12 +41,23 @@ class IncomingConnectionGate {
   final Map<String, DateTime> _pendingSince = {};
   String? _activeKey;
   String? _activeHost;
+  String? _outgoingAttemptKey;
 
   IncomingConnectionGate({
     this.localDeviceId,
     this.localHost,
     this.pendingTimeout = const Duration(seconds: 30),
   });
+
+  /// 标记本机正在主动连接同一对端。只有双方同时发起连接时才需要 IP/ID
+  /// 胜负仲裁；普通主控端连入不应因为本机 IP 排序靠后而在弹窗前被拒绝。
+  void markOutgoingAttempt(String remoteHost, String? remoteDeviceId) {
+    _outgoingAttemptKey = _key(remoteHost, remoteDeviceId);
+  }
+
+  void clearOutgoingAttempt() {
+    _outgoingAttemptKey = null;
+  }
 
   String _key(String remoteHost, String? remoteDeviceId) {
     final id = remoteDeviceId?.trim() ?? '';
@@ -82,7 +93,9 @@ class IncomingConnectionGate {
       return ConnectionOfferDecision.reject(ConnectionOfferReasons.duplicate);
     }
 
-    if (!_localWins(remoteHost, remoteDeviceId)) {
+    final simultaneousOutgoing = _outgoingAttemptKey == key;
+    if (simultaneousOutgoing &&
+        !_localWins(remoteHost, remoteDeviceId)) {
       return ConnectionOfferDecision.reject(ConnectionOfferReasons.tieLost);
     }
 
@@ -93,17 +106,22 @@ class IncomingConnectionGate {
   void markAccepted(String remoteHost, String? remoteDeviceId) {
     final key = _key(remoteHost, remoteDeviceId);
     _pendingSince.remove(key);
+    if (_outgoingAttemptKey == key) _outgoingAttemptKey = null;
     _activeKey = key;
     _activeHost = remoteHost;
   }
 
   void markDeclined(String remoteHost, String? remoteDeviceId) {
-    _pendingSince.remove(_key(remoteHost, remoteDeviceId));
+    final key = _key(remoteHost, remoteDeviceId);
+    _pendingSince.remove(key);
+    if (_outgoingAttemptKey == key) _outgoingAttemptKey = null;
   }
 
   void markClosed({String? remoteHost, String? remoteDeviceId}) {
     final host = remoteHost?.trim();
     final id = remoteDeviceId?.trim();
+    final key = _key(host ?? '', id);
+    if (_outgoingAttemptKey == key) _outgoingAttemptKey = null;
     if (id != null && id.isNotEmpty) {
       if (_activeKey == 'id:$id') _clearActive();
       return;
@@ -117,6 +135,7 @@ class IncomingConnectionGate {
 
   void reset() {
     _pendingSince.clear();
+    _outgoingAttemptKey = null;
     _clearActive();
   }
 
