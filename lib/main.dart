@@ -641,12 +641,12 @@ class _HomePageState extends State<HomePage>
         final navDark = navTheme.colors.background.computeLuminance() < .5;
         final navFill =
             navDark ? const Color(0xFF2C2C2C) : const Color(0xFFFFFFFF);
-        // 底栏保留玻璃结构与原柔光模糊半径，并用近不透明的同色遮罩压住背景，
-        // 让开启玻璃后的底色仍接近关闭时的实色导航栏。
+        // 底栏保留玻璃结构与原柔光模糊半径；浅色模式使用完全不透明纯白层，
+        // 避免采样背景把白色压成灰调，同时仍保留玻璃材质节点。
         final navMaterial = MiuixGlassMaterial(
           blurRadius: 12,
           first: MiuixGlassColorLayer(
-            navDark ? const Color(0xF52C2C2C) : const Color(0xF5FFFFFF),
+            navDark ? const Color(0xF52C2C2C) : const Color(0xFFFFFFFF),
             MiuixGlassColorBlendMode.srcOver,
           ),
         );
@@ -1184,6 +1184,8 @@ class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
     final miuixTheme = MiuixTheme.of(context);
     final colors = miuixTheme.colors;
     final viewConstraints = BoxConstraints.tight(MediaQuery.sizeOf(context));
+    final entryVisible = _entryButtonVisible ||
+        (_session.isActive && _sharePanelController.value >= 0.999);
     final scrollPadding = AdaptiveLayout.floatingNavScrollPadding(
       context,
       viewConstraints,
@@ -1194,6 +1196,7 @@ class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
         return ListenableBuilder(
           listenable: _session,
           builder: (context, _) {
+            final shareActionBlocked = _entryAnimating || _shareActionBusy;
             return SingleChildScrollView(
               padding: scrollPadding,
               physics: const EchoFitContentScrollPhysics(),
@@ -1217,44 +1220,46 @@ class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
                         ),
                         const SizedBox(height: EchoUiSpec.spaceLg),
                         if (_session.isActive)
-                          SizedBox(
-                            width: double.infinity,
-                            child: EchoButton(
-                              onPressed: (_entryAnimating || _shareActionBusy)
-                                  ? null
-                                  : _stopShare,
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  EchoIcon(
-                                    icon: Icons.stop_circle_outlined,
-                                    size: EchoUiSpec.iconSizeButton,
-                                  ),
-                                  SizedBox(width: EchoUiSpec.spaceSm),
-                                  EchoText('关闭本机分享'),
-                                ],
+                          IgnorePointer(
+                            ignoring: shareActionBlocked,
+                            child: SizedBox(
+                              width: double.infinity,
+                              child: EchoButton(
+                                onPressed: _stopShare,
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    EchoIcon(
+                                      icon: Icons.stop_circle_outlined,
+                                      size: EchoUiSpec.iconSizeButton,
+                                    ),
+                                    SizedBox(width: EchoUiSpec.spaceSm),
+                                    EchoText('关闭本机分享'),
+                                  ],
+                                ),
                               ),
                             ),
                           )
                         else
-                          SizedBox(
-                            width: double.infinity,
-                            child: EchoButton(
-                              onPressed: (_entryAnimating || _shareActionBusy)
-                                  ? null
-                                  : _startShare,
-                              colors: MiuixButtonDefaults.buttonColorsPrimary(
-                                  context),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  EchoIcon(
-                                    icon: Icons.wifi_tethering_outlined,
-                                    size: EchoUiSpec.iconSizeButton,
-                                  ),
-                                  SizedBox(width: EchoUiSpec.spaceSm),
-                                  EchoText('开启本机分享'),
-                                ],
+                          IgnorePointer(
+                            ignoring: shareActionBlocked,
+                            child: SizedBox(
+                              width: double.infinity,
+                              child: EchoButton(
+                                onPressed: _startShare,
+                                colors: MiuixButtonDefaults.buttonColorsPrimary(
+                                    context),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    EchoIcon(
+                                      icon: Icons.wifi_tethering_outlined,
+                                      size: EchoUiSpec.iconSizeButton,
+                                    ),
+                                    SizedBox(width: EchoUiSpec.spaceSm),
+                                    EchoText('开启本机分享'),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -1262,7 +1267,7 @@ class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
                     ),
                   ),
                   const SizedBox(height: EchoUiSpec.spaceMd),
-                  if (_entryButtonVisible)
+                  if (entryVisible)
                     FadeTransition(
                       opacity: _buttonFade,
                       child: LayoutBuilder(
