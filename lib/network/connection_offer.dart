@@ -159,7 +159,7 @@ class ConnectionRejection {
   const ConnectionRejection._();
 
   static String encode(String reason) =>
-      jsonEncode({'type': type, 'reason': reason});
+      '${jsonEncode({'type': type, 'reason': reason})}\n';
 
   static String? reasonFromHeader(Map<String, dynamic> header) {
     final reason = header['reason'];
