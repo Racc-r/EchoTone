@@ -811,7 +811,7 @@ class EchoDialogSpec {
   /// 弹窗操作按钮字重。
   static const FontWeight actionFontWeight = FontWeight.w400;
 
-  /// 双按钮场景下的紧凑方块宽度。
+  /// 双按钮场景下的最小紧凑宽度；长文案会按内容自适应加宽，避免文字被裁切。
   static const double compactActionWidth = 88;
 
   /// 双按钮场景下的紧凑方块高度。
@@ -953,7 +953,7 @@ class EchoDialogScaffold extends StatelessWidget {
     );
   }
 
-  /// 双按钮场景使用的靠右紧凑方块。
+  /// 双按钮场景使用的靠右紧凑方块；宽度随文案增长，但保留统一最小尺寸。
   static Widget compactAction(
     BuildContext context, {
     required String label,
@@ -961,15 +961,24 @@ class EchoDialogScaffold extends StatelessWidget {
     bool primary = true,
     bool hapticFeedback = true,
   }) {
-    return SizedBox(
-      width: EchoDialogSpec.compactActionWidth,
-      height: EchoDialogSpec.compactActionHeight,
-      child: fullWidthAction(
-        context,
-        label: label,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(
+        minWidth: EchoDialogSpec.compactActionWidth,
+        minHeight: EchoDialogSpec.compactActionHeight,
+      ),
+      child: EchoButton(
         onPressed: onPressed,
-        primary: primary,
         hapticFeedback: hapticFeedback,
+        colors:
+            primary ? MiuixButtonDefaults.buttonColorsPrimary(context) : null,
+        child: Center(
+          child: EchoText(
+            label,
+            textAlign: TextAlign.center,
+            fontSize: EchoDialogSpec.actionFontSize,
+            fontWeight: EchoDialogSpec.actionFontWeight,
+          ),
+        ),
       ),
     );
   }

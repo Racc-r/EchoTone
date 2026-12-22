@@ -2884,7 +2884,7 @@ class _AccessibilityGuide extends StatelessWidget {
             title: '无障碍权限说明',
             message:
                 '由于局域网内的主控端屏幕操控需要使用无障碍权限，但无障碍权限属于敏感权限，因此请您务必再三确认主控端连接是否无误后，再前往获取权限，避免隐私及其他损失。我们承诺，软件本身并不会获取您的任何信息，请您放心授权并使用。',
-            confirmText: '确认并前往设置',
+            confirmText: '确认并前往',
             cancelText: '取消',
             icon: Icons.settings_accessibility_outlined,
           );
