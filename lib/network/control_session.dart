@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 import '../core/bug_report.dart';
 import '../core/device_info.dart';
 import '../remote/control_event.dart';
+import 'connection_offer.dart';
 import 'lan_endpoint.dart';
 
 /// 主控/被控之间的控制事件会话。
@@ -34,6 +35,7 @@ class ControlSession extends ChangeNotifier {
   bool _connected = false;
   bool _disposed = false;
   bool _clientSide = false;
+  String? _rejectionReason;
   Timer? _reconnectTimer;
   LanEndpoint? _reconnectEndpoint;
   int _reconnectAttempts = 0;
@@ -46,6 +48,10 @@ class ControlSession extends ChangeNotifier {
   bool get isConnected => _socket != null && _connected;
   bool get isHosting => false;
   bool get isActive => isConnected;
+
+  /// 服务端在关闭连接前给出的明确拒绝原因；客户端不应自动重连。
+  String? get rejectionReason => _rejectionReason;
+
   LanEndpoint? get localEndpoint => _localEndpoint;
   LanEndpoint? get peer => _peer;
 
@@ -69,6 +75,7 @@ class ControlSession extends ChangeNotifier {
   /// 接入配对阶段已建立的 Socket；被控端由配对监听回调转交，主控端为直连复用。
   void attachSocket(Socket socket, LanEndpoint endpoint) {
     _cancelReconnect();
+    _rejectionReason = null;
     _clientSide = false;
     _attachSocket(socket, endpoint);
     _connected = true;
@@ -83,6 +90,7 @@ class ControlSession extends ChangeNotifier {
     _clientSide = true;
     _reconnectEndpoint = endpoint;
     _reconnectAttempts = 0;
+    _rejectionReason = null;
     final socket = endpoint.socket ??
         await Socket.connect(endpoint.host, endpoint.port);
     _attachSocket(socket, endpoint);
@@ -112,6 +120,7 @@ class ControlSession extends ChangeNotifier {
     _connected = false;
     _peer = null;
     _clientSide = false;
+    _rejectionReason = null;
     notifyListeners();
   }
 
@@ -151,6 +160,13 @@ class ControlSession extends ChangeNotifier {
       } catch (_) {
         continue;
       }
+      if (header['type'] == ConnectionRejection.type) {
+        final reason = ConnectionRejection.reasonFromHeader(header) ??
+            ConnectionOfferReasons.rejected;
+        _handleExplicitRejection(reason);
+        return;
+      }
+
       if (header['type'] != 'control') continue;
 
       try {
@@ -167,6 +183,21 @@ class ControlSession extends ChangeNotifier {
     }
   }
 
+  void _handleExplicitRejection(String reason) {
+    if (_disposed) return;
+    _rejectionReason = reason;
+    _connected = false;
+    _subscription?.cancel();
+    _subscription = null;
+    unawaited(_socket?.close());
+    _socket = null;
+    _peer = null;
+    _buffer.clear();
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    notifyListeners();
+  }
+
   void _handleDisconnect() {
     if (!_connected) return;
     _connected = false;
@@ -178,7 +209,10 @@ class ControlSession extends ChangeNotifier {
     _buffer.clear();
 
     final endpoint = _reconnectEndpoint;
-    if (_clientSide && endpoint != null && !_disposed) {
+    if (_clientSide &&
+        endpoint != null &&
+        !_disposed &&
+        _rejectionReason == null) {
       _scheduleReconnect(endpoint);
     }
     notifyListeners();
@@ -237,6 +271,7 @@ class ControlSession extends ChangeNotifier {
     _buffer.clear();
     _connected = false;
     _peer = null;
+    _rejectionReason = null;
     super.dispose();
   }
 }

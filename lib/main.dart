@@ -18,6 +18,7 @@ import 'core/received_file_service.dart';
 import 'core/update_checker.dart';
 import 'core/platform_compatibility.dart';
 import 'pair/pair_controller.dart';
+import 'network/connection_offer.dart';
 import 'network/connection_session.dart';
 import 'network/control_session.dart';
 import 'network/lan_discovery.dart';
@@ -439,6 +440,16 @@ class _HomePageState extends State<HomePage>
   }
 
   Future<void> _startLanHost(String code) async {
+    // 必须在 TCP 监听启动前注册，避免首个入站连接早于回调赋值而被默认放行。
+    _lan.confirmIncoming = (socket, remote) async {
+      final allowed = await _confirmControlIncoming(socket, remote);
+      if (allowed) {
+        _shareSession.trustedIncomingHost = remote.host;
+        _controlSession.attachSocket(socket, remote);
+      }
+      return allowed;
+    };
+
     LanEndpoint? endpoint;
     try {
       endpoint = await _lan.startHost(
@@ -466,14 +477,6 @@ class _HomePageState extends State<HomePage>
       BugReportController.instance.log('投屏通道启动失败：$error');
     }
 
-    _lan.confirmIncoming = (socket, remote) async {
-      final allowed = await _confirmControlIncoming(socket, remote);
-      if (allowed) {
-        _shareSession.trustedIncomingHost = remote.host;
-        _controlSession.attachSocket(socket, remote);
-      }
-      return allowed;
-    };
     _ble.emitHostAdvertisement(code: code, endpoint: endpoint);
   }
 
@@ -524,17 +527,44 @@ class _HomePageState extends State<HomePage>
       return;
     }
 
-    if (!connected && _remoteConnected) {
-      setState(() {
-        _remoteConnected = false;
-        _status = '被控端连接已断开';
-      });
-      unawaited(_screenMedia.releaseDecoder());
+    if (!connected) {
+      final rejection = _controlSession.rejectionReason;
+      if (rejection != null) {
+        setState(() {
+          _remoteConnected = false;
+          _status = _connectionRejectionText(rejection);
+        });
+        unawaited(_screenMedia.releaseDecoder());
+        return;
+      }
+      if (_remoteConnected) {
+        setState(() {
+          _remoteConnected = false;
+          _status = '被控端连接已断开';
+        });
+        unawaited(_screenMedia.releaseDecoder());
+      }
     } else if (connected && !_remoteConnected) {
       setState(() {
         _remoteConnected = true;
         _status = '局域网连接已建立';
       });
+    }
+  }
+
+  String _connectionRejectionText(String reason) {
+    switch (reason) {
+      case ConnectionOfferReasons.userDenied:
+        return '对方已拒绝本次连接，不会自动重复请求';
+      case ConnectionOfferReasons.duplicate:
+        return '连接请求正在处理中，请等待对方确认';
+      case ConnectionOfferReasons.busy:
+      case ConnectionOfferReasons.alreadyConnected:
+        return '对方已有设备连接，重复请求已自动屏蔽';
+      case ConnectionOfferReasons.tieLost:
+        return '两台设备同时发起连接，本次由另一侧受理';
+      default:
+        return '连接已被对方拒绝，不会自动重复请求';
     }
   }
 

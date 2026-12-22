@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import '../core/bug_report.dart';
 import '../core/device_info.dart';
 import '../core/wifi_multicast_controller.dart';
+import 'connection_offer.dart';
 import 'lan_endpoint.dart';
 
 /// 局域网发现与 TCP 服务端点。
@@ -26,6 +27,7 @@ class LanDiscovery with WidgetsBindingObserver {
       StreamController<LanEndpoint>.broadcast();
   Future<bool> Function(Socket socket, LanEndpoint endpoint)? confirmIncoming;
   void Function(LanEndpoint endpoint)? onPeerClosed;
+  IncomingConnectionGate? _connectionGate;
   final WifiMulticastController _multicast = WifiMulticastController.instance;
 
   LanDiscovery() {
@@ -54,21 +56,47 @@ class LanDiscovery with WidgetsBindingObserver {
       imei: identity.imei,
       isLocal: true,
     );
+    _connectionGate = IncomingConnectionGate(
+      localDeviceId: identity.deviceId,
+      localHost: localIp,
+    );
     _server!.listen((socket) async {
       final remote = LanEndpoint(
         host: socket.remoteAddress.address,
         port: socket.remotePort,
         pairingCode: pairingCode,
       );
-      final allowed = await confirmIncoming?.call(socket, remote) ?? true;
-      if (!allowed) {
-        unawaited(socket.close());
+      final gate = _connectionGate;
+      final offer = gate?.evaluate(remoteHost: remote.host) ??
+          ConnectionOfferDecision.accept();
+      if (!offer.accept) {
+        await ConnectionRejection.rejectSocket(socket, offer.reason);
         return;
       }
+
+      bool allowed;
+      try {
+        allowed = await confirmIncoming?.call(socket, remote) ?? true;
+      } catch (_) {
+        allowed = false;
+      }
+      if (!allowed) {
+        gate?.markDeclined(remote.host, remote.deviceId);
+        await ConnectionRejection.rejectSocket(
+          socket,
+          ConnectionOfferReasons.userDenied,
+        );
+        return;
+      }
+      gate?.markAccepted(remote.host, remote.deviceId);
       var closed = false;
       void notifyClosed() {
         if (closed) return;
         closed = true;
+        gate?.markClosed(
+          remoteHost: remote.host,
+          remoteDeviceId: remote.deviceId,
+        );
         onPeerClosed?.call(remote);
       }
 
@@ -201,6 +229,8 @@ class LanDiscovery with WidgetsBindingObserver {
     _advertiseTimer = null;
     await _server?.close();
     _server = null;
+    _connectionGate?.reset();
+    _connectionGate = null;
     _datagram?.close();
     _datagram = null;
     _sender?.close();
