@@ -264,6 +264,7 @@ class _HomePageState extends State<HomePage>
   bool _hostConnectionEnded = false;
   bool _remoteConnected = false;
   bool _isControlHost = false;
+  bool _hostLanStarting = false;
   LanEndpoint? _discovered;
   int _bottomIndex = 0;
   int _roleIndex = 0;
@@ -490,7 +491,15 @@ class _HomePageState extends State<HomePage>
     unawaited(_startLanHost(code));
   }
 
-  Future<void> _startLanHost(String code) async {
+  Future<void> _startLanHost(String code) {
+    if (_hostLanStarting) return Future<void>.value();
+    _hostLanStarting = true;
+    return _startLanHostRun(code).whenComplete(() {
+      _hostLanStarting = false;
+    });
+  }
+
+  Future<void> _startLanHostRun(String code) async {
     // 必须在 TCP 监听启动前注册，避免首个入站连接早于回调赋值而被默认放行。
     _lan.confirmIncoming = (socket, remote) async {
       final allowed = await _confirmControlIncoming(socket, remote);
@@ -510,8 +519,14 @@ class _HomePageState extends State<HomePage>
         nickname: localAccountNickname(),
       );
     } catch (error) {
+      unawaited(_controlSession.stop());
       if (mounted) {
-        setState(() => _status = '局域网监听启动失败：$error');
+        setState(() {
+          _isControlHost = false;
+          _hostConnected = false;
+          _hostConnectionEnded = false;
+          _status = '局域网监听启动失败：$error';
+        });
       }
       return;
     }
@@ -1068,6 +1083,8 @@ class _HomePageState extends State<HomePage>
                                 codeExpired: _pair.codeExpired,
                                 connected: _hostConnected,
                                 connectionEnded: _hostConnectionEnded,
+                                starting: _hostLanStarting,
+                                errorStatus: _status,
                                 captureActive: _screenMedia.captureActive,
                                 onStart: _startHost,
                                 onToggleCapture: _screenMedia.captureActive
@@ -2918,12 +2935,22 @@ class _ProjectionPageState extends State<ProjectionPage> {
   }
 }
 
+String _hostErrorStatus(String status) {
+  if (status.contains('局域网监听启动失败') ||
+      status.contains('局域网连接失败')) {
+    return status;
+  }
+  return '';
+}
+
 class HostTab extends StatefulWidget {
   final bool permissionsReady;
   final String? pairingCode;
   final bool codeExpired;
   final bool connected;
   final bool connectionEnded;
+  final bool starting;
+  final String errorStatus;
   final bool captureActive;
   final VoidCallback onStart;
   final VoidCallback onToggleCapture;
@@ -2936,6 +2963,8 @@ class HostTab extends StatefulWidget {
     required this.codeExpired,
     required this.connected,
     this.connectionEnded = false,
+    this.starting = false,
+    this.errorStatus = '',
     required this.captureActive,
     required this.onStart,
     required this.onToggleCapture,
@@ -3006,6 +3035,14 @@ class _HostTabState extends State<HostTab> with WidgetsBindingObserver {
                     ? widget.pairingCode!
                     : '******',
               ),
+              if (_hostErrorStatus(widget.errorStatus).isNotEmpty) ...[
+                const SizedBox(height: EchoUiSpec.spaceSm),
+                EchoText(
+                  _hostErrorStatus(widget.errorStatus),
+                  color: Theme.of(context).colorScheme.error,
+                  fontSize: EchoUiSpec.fontSizeCaption,
+                ),
+              ],
               if (widget.connected) ...[
                 const SizedBox(height: EchoUiSpec.spaceSm),
                 EchoText(
@@ -3039,17 +3076,24 @@ class _HostTabState extends State<HostTab> with WidgetsBindingObserver {
                 SizedBox(
                   width: double.infinity,
                   child: EchoButton(
-                    onPressed: widget.onStart,
+                    onPressed: widget.starting ? null : widget.onStart,
                     colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                    child: const Row(
+                    child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        EchoIcon(
-                          icon: Icons.qr_code_2_outlined,
-                          size: EchoUiSpec.iconSizeButton,
-                        ),
-                        SizedBox(width: EchoUiSpec.spaceSm),
-                        EchoText('生成验证码'),
+                        if (widget.starting)
+                          const SizedBox(
+                            width: EchoUiSpec.iconSizeButton,
+                            height: EchoUiSpec.iconSizeButton,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        else
+                          const EchoIcon(
+                            icon: Icons.qr_code_2_outlined,
+                            size: EchoUiSpec.iconSizeButton,
+                          ),
+                        const SizedBox(width: EchoUiSpec.spaceSm),
+                        EchoText(widget.starting ? '正在启动监听…' : '生成验证码'),
                       ],
                     ),
                   ),

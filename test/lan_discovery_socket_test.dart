@@ -43,4 +43,31 @@ void main() {
     await closed.future.timeout(const Duration(seconds: 2));
     await lan.stop();
   });
+
+  test('重复启动被控端监听时先释放旧 TCP 端口，并发启动复用同一结果', () async {
+    const deviceChannel = MethodChannel(
+      'com.qikexing.echotone/device_info',
+    );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(deviceChannel, (call) async {
+      return <String, dynamic>{};
+    });
+
+    final lan = LanDiscovery();
+    final first = await lan.startHost(pairingCode: '123456', port: 0);
+
+    final restarted = await lan.startHost(
+      pairingCode: '654321',
+      port: first.port,
+    );
+    expect(restarted.port, first.port);
+
+    final concurrent = await Future.wait([
+      lan.startHost(pairingCode: '111111', port: 0),
+      lan.startHost(pairingCode: '222222', port: 0),
+    ]);
+    expect(concurrent.first.port, concurrent.last.port);
+
+    await lan.stop();
+  });
 }

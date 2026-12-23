@@ -25,6 +25,7 @@ class LanDiscovery with WidgetsBindingObserver {
   final Set<String> _localHosts = <String>{};
   String? _localDeviceId;
   Timer? _advertiseTimer;
+  Future<LanEndpoint>? _startHostFuture;
   final StreamController<LanEndpoint> _found =
       StreamController<LanEndpoint>.broadcast();
   Future<bool> Function(Socket socket, LanEndpoint endpoint)? confirmIncoming;
@@ -55,7 +56,31 @@ class LanDiscovery with WidgetsBindingObserver {
     required String pairingCode,
     String? nickname,
     int port = defaultServicePort,
+  }) {
+    final ongoing = _startHostFuture;
+    if (ongoing != null) return ongoing;
+
+    final future = _startHostInternal(
+      pairingCode: pairingCode,
+      nickname: nickname,
+      port: port,
+    );
+    _startHostFuture = future;
+    future.then(
+      (_) => _startHostFuture = null,
+      onError: (_) => _startHostFuture = null,
+    );
+    return future;
+  }
+
+  Future<LanEndpoint> _startHostInternal({
+    required String pairingCode,
+    String? nickname,
+    int port = defaultServicePort,
   }) async {
+    // 重新生成验证码或异常重试时，旧监听可能仍在；先释放旧 TCP Server，
+    // 避免同一进程重复 bind 47821 触发 shared flag 错误。
+    await _closeHostListener();
     _server = await ServerSocket.bind(InternetAddress.anyIPv4, port);
     final localAddresses = await _localIPv4Addresses();
     final localIp = localAddresses.isEmpty ? null : localAddresses.first;
@@ -130,6 +155,16 @@ class LanDiscovery with WidgetsBindingObserver {
     });
     await _startAdvertiser(endpoint);
     return endpoint;
+  }
+
+  Future<void> _closeHostListener() async {
+    _advertiseTimer?.cancel();
+    _advertiseTimer = null;
+    _connectionGate?.reset();
+    _connectionGate = null;
+    final server = _server;
+    _server = null;
+    await server?.close();
   }
 
   /// 主控端启动 UDP 端点监听。
@@ -274,12 +309,7 @@ class LanDiscovery with WidgetsBindingObserver {
 
   Future<void> stop() async {
     WidgetsBinding.instance.removeObserver(this);
-    _advertiseTimer?.cancel();
-    _advertiseTimer = null;
-    await _server?.close();
-    _server = null;
-    _connectionGate?.reset();
-    _connectionGate = null;
+    await _closeHostListener();
     _datagram?.close();
     _datagram = null;
     _sender?.close();

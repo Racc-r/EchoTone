@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 /// 局域网设备端点：配对成功后主控端按 IP:端口连接被控端。
@@ -54,7 +55,12 @@ class LanEndpoint {
   Future<void> connect() async {
     if (!isValid) throw StateError('局域网端点地址不合法');
     final oldSocket = _socket;
-    _socket = await Socket.connect(host, port);
+    _socket = await Socket.connect(host, port).timeout(
+      const Duration(seconds: 8),
+      onTimeout: () => throw const SocketException(
+        '连接被控端超时，请确认两台设备处于同一 Wi-Fi，且被控端监听已启动',
+      ),
+    );
     await oldSocket?.close();
   }
 
