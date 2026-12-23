@@ -45,8 +45,8 @@ android {
         minSdk = 24
         targetSdk = 37
         // versionCode 必须为纯整数；25 对应用户口头的 025。
-        versionCode = if (buildingDebug) debugVersionCode else 101
-        versionName = if (buildingDebug) debugVersionName ?: "BETA-0.1.0.0-68.0.1" else "BETA-0.1.0.1-261223.0.1"
+        versionCode = if (buildingDebug) debugVersionCode else 102
+        versionName = if (buildingDebug) debugVersionName ?: "BETA-0.1.0.0-68.0.1" else "BETA-0.1.0.2-261223.0.1"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
