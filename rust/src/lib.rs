@@ -2,6 +2,8 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
+pub mod control;
+
 /// 输出帧队列上限：解码前缓冲满时丢弃最旧帧，避免生产者积压导致内存持续增长。
 const MAX_FRAMES: usize = 30;
 /// 重组器允许同时等待的分片帧序号上限；超出后淘汰最旧的未完成帧。
@@ -45,11 +47,7 @@ pub extern "C" fn rc_nav_push_position(x: f64) -> f64 {
 }
 
 #[no_mangle]
-pub extern "C" fn rc_peer_seen(
-    host_ptr: *const u8,
-    host_len: usize,
-    port: u16,
-) -> i32 {
+pub extern "C" fn rc_peer_seen(host_ptr: *const u8, host_len: usize, port: u16) -> i32 {
     if host_ptr.is_null() || host_len == 0 {
         return 0;
     }
@@ -162,12 +160,7 @@ pub extern "C" fn rc_push_frame_meta(
     push_frame_inner(data, len, sequence, timestamp_ms)
 }
 
-fn push_frame_inner(
-    data: *const u8,
-    len: usize,
-    sequence: u64,
-    timestamp_ms: u64,
-) -> i32 {
+fn push_frame_inner(data: *const u8, len: usize, sequence: u64, timestamp_ms: u64) -> i32 {
     if data.is_null() || len == 0 {
         return 0;
     }
@@ -218,10 +211,7 @@ pub extern "C" fn rc_next_frame_info(
 /// 移除队首帧并拷贝载荷到 `payload_out`。返回载荷长度；队列为空返回 -1，
 /// 缓冲区容量不足返回 -2（帧仍保留在队首，调用方可扩容后重试）。
 #[no_mangle]
-pub extern "C" fn rc_dispatch_frame(
-    payload_out: *mut u8,
-    capacity: usize,
-) -> i32 {
+pub extern "C" fn rc_dispatch_frame(payload_out: *mut u8, capacity: usize) -> i32 {
     let mut guard = frame_queue().lock().unwrap();
     let Some(frame) = guard.as_mut().and_then(|q| q.pop()) else {
         return -1;
@@ -410,13 +400,7 @@ pub extern "C" fn rc_reassembler_add(
     let mut guard = reassembler().lock().unwrap();
     let state = guard.get_or_insert_with(FrameReassembler::new);
     match state.add(
-        sequence,
-        part_index,
-        part_count,
-        width,
-        height,
-        codec,
-        payload,
+        sequence, part_index, part_count, width, height, codec, payload,
     ) {
         AddResult::Incomplete => 0,
         AddResult::Ready => 1,
@@ -461,10 +445,7 @@ pub extern "C" fn rc_reassembler_next(
 
 /// 取出队首已就绪帧并拷贝载荷。返回载荷长度；无帧返回 -1，缓冲区不足返回 -2。
 #[no_mangle]
-pub extern "C" fn rc_reassembler_dispatch(
-    payload_out: *mut u8,
-    payload_capacity: usize,
-) -> i32 {
+pub extern "C" fn rc_reassembler_dispatch(payload_out: *mut u8, payload_capacity: usize) -> i32 {
     let mut guard = reassembler().lock().unwrap();
     let Some(frame) = guard.as_mut().and_then(|state| state.pop()) else {
         return -1;
@@ -476,8 +457,7 @@ pub extern "C" fn rc_reassembler_dispatch(
         return -2;
     }
     if !payload_out.is_null() && !frame.payload.is_empty() {
-        let destination =
-            unsafe { std::slice::from_raw_parts_mut(payload_out, payload_capacity) };
+        let destination = unsafe { std::slice::from_raw_parts_mut(payload_out, payload_capacity) };
         destination[..frame.payload.len()].copy_from_slice(&frame.payload);
     }
     frame.payload.len() as i32
@@ -520,11 +500,7 @@ pub extern "C" fn rc_touch_count() -> i32 {
 
 /// 取出队首触控事件；无事件返回 0，成功返回 1。
 #[no_mangle]
-pub extern "C" fn rc_pop_touch(
-    action_out: *mut i32,
-    x_out: *mut f64,
-    y_out: *mut f64,
-) -> i32 {
+pub extern "C" fn rc_pop_touch(action_out: *mut i32, x_out: *mut f64, y_out: *mut f64) -> i32 {
     let mut guard = TOUCH_EVENTS.lock().unwrap();
     let Some(event) = guard.pop_front() else {
         return 0;
@@ -643,28 +619,12 @@ mod tests {
     fn missing_part_keeps_frame_pending_until_reset() {
         let mut reassembler = FrameReassembler::new();
         let _ = reassembler.add(1, 0, 3, 320, 240, "h264".to_string(), vec![1]);
-        let second = reassembler.add(
-            1,
-            1,
-            3,
-            320,
-            240,
-            "h264".to_string(),
-            vec![2],
-        );
+        let second = reassembler.add(1, 1, 3, 320, 240, "h264".to_string(), vec![2]);
         assert!(matches!(second, AddResult::Incomplete));
         assert!(reassembler.pop().is_none());
 
         reassembler.reset();
-        let after_reset = reassembler.add(
-            2,
-            0,
-            1,
-            320,
-            240,
-            "h264".to_string(),
-            vec![9],
-        );
+        let after_reset = reassembler.add(2, 0, 1, 320, 240, "h264".to_string(), vec![9]);
         assert!(matches!(after_reset, AddResult::Ready));
         assert!(reassembler.pop().is_some());
     }
@@ -672,15 +632,7 @@ mod tests {
     #[test]
     fn reassembler_rejects_invalid_part_index() {
         let mut reassembler = FrameReassembler::new();
-        let result = reassembler.add(
-            1,
-            3,
-            2,
-            320,
-            240,
-            "h264".to_string(),
-            vec![1],
-        );
+        let result = reassembler.add(1, 3, 2, 320, 240, "h264".to_string(), vec![1]);
         assert!(matches!(result, AddResult::Invalid));
     }
 
@@ -706,10 +658,7 @@ mod tests {
     fn capture_gate_drops_late_frames_after_stop() {
         rc_set_capture_active(0);
         let payload = [1_u8, 2, 3];
-        assert_eq!(
-            push_frame_inner(payload.as_ptr(), payload.len(), 1, 1),
-            0
-        );
+        assert_eq!(push_frame_inner(payload.as_ptr(), payload.len(), 1, 1), 0);
 
         rc_set_capture_active(1);
         assert!(push_frame_inner(payload.as_ptr(), payload.len(), 2, 2) > 0);
