@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -362,7 +364,9 @@ class _HomePageState extends State<HomePage>
         .addPostFrameCallback((_) => _evaluateGlassBackdrop());
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      final shouldShow = await AnnouncementStore.shouldShow();
+      final shouldShow = await AnnouncementStore.shouldShow(
+        UpdateAnnouncementDialog.announcementContentKey,
+      );
       if (!mounted || !shouldShow) return;
       await showUpdateAnnouncement(context);
     });
@@ -3125,16 +3129,63 @@ class _AccessibilityGuide extends StatelessWidget {
 
 class UpdateAnnouncementDialog extends StatefulWidget {
   static const String announcementBody = '''
-【更新公告】BETA-0.1.0.0-62.0.1版本现已发布，感谢大家的耐心等待，同时欢迎大家安装体验新版本内容。
+【更新公告】EchoTone BETA测试首版BETA-0.1.0.1-261223.0.1版本现已发布，感谢大家的等待，欢迎大家安装体验新版本内容，BETA测试现已同步开启。
+在本次BETA测试版本更新中，我们为大家带来了多项功能升级与体验优化，并修复了多个ALPHA版本中的遗留问题，大家可直接在新版本中体验，感谢大家的支持，也感谢大家愿意参与本次测试。
 
 更新日志：
-• 新增 白色剪影通知小图标
-• 优化 应用通知优先级策略
-• 优化 旋转连续性，提升使用体验
-• 优化 外设适配，支持更多设备使用
-• 优化 分屏功能适配，支持拖拽切换分屏
-• 优化 平板端适配，改善字体显示及触控密度
-• 优化 挖孔屏适配，支持横屏场景避让挖孔区域''';
+【美学升级】
+•美学全面调整，视觉效果更舒适。
+•新增 切换至不同页面时的横滑动画效果
+•新增 分享页启用及关闭分享时的功能入口按钮展开动画
+•新增 系统厂商识别，非MIUI或小米澎湃OS设备将启用新版液态玻璃设计
+•优化 部分场景下的弹窗动画效果
+•优化 底栏支持柔光玻璃材质效果
+•优化 进入二级页时的动画显示效果
+•优化 部分页面排版与内容字体样式
+•优化 平板端横屏场景适配，支持横屏侧边导航栏
+•优化 应用UI全面重写，提升设计美观性，样式更规范
+•优化 页面适配逻辑，不同场景下的二级页显示效果更统一
+•修复 我的页标题可异常随页面滑动的问题
+•修复 我的页内容在底部区域异常截断的问题
+•修复 较低的系统版本中，应用界面显示异常的问题
+•修复 我的页顶部标题区域异常出现额外的卡片样式的问题
+
+【功能升级】
+•功能全新升级，使用感受更新颖。
+•新增 文件传输进度显示
+•新增 赞赏功能及相关服务
+•新增 用户账号注册及登录
+•新增 手机号及邮箱绑定功能
+•新增 个人资料编辑及注销账号功能
+•新增 局域网屏幕共享及控制设备功能
+•新增 分享审核机制，防止传输违法违规内容
+•新增 好友功能，可与已添加的好友远程聊天
+•新增 断线重连策略，异常诱发断线时可自动恢复连接
+•优化 分享支持双机握手认证，提升连接稳定性
+
+【体验优化】
+•体验全链优化，应用体验更顺心。
+•新增 部分按钮点击触感反馈
+•新增 软件版本更新检测与提醒
+•优化 应用性能，精简冗余，提升流畅度
+•修复 切换不同页面时偶现卡顿的问题
+•修复 部分场景下应用启动时报错的问题
+•修复 进入二级页时动画异常卡顿的问题
+•修复 弹出输入法时动画异常卡顿及抖动的问题
+•修复 被控端屏幕采集权限启用功能异常的问题
+•修复 分享文件进度中断时双端反复报错的问题
+•修复 进入应用时更新公告偶现无法关闭的问题
+•修复 横屏场景切换至分享页时应用报错的问题
+•修复 被控端开启屏幕分享时应用闪退重启的问题
+•修复 主控端查看的被控端预览画面异常闪烁的问题
+
+注：
+1.由于设备及系统性能原因，自BETA版本起，在低Android版本（Android 14及以下版本）的小米设备上，将不再启用悬浮导航栏设计，改为默认使用标准导航栏设计。非小米设备不受影响。
+2.受相关法律法规限制，EchoTone将不会上线远程控制相关功能，感谢大家的理解。为给大家带来更优质的体验，经慎重考虑，我们将不会于后续任何版本中，上线会员及仅会员或付费可用的限定功能，原定的ALPHA测试勋章及BETA测试勋章将正常发放，感谢大家的理解。
+3.如您愿意支持我们，欢迎通过应用内“我的”页下方的「赞赏」功能，给予我们更多的鼓励，但无论您是否会通过实际的物质赞赏我们，您能愿意使用EchoTone就是对我们最大的鼓励和支持，谢谢大家。''';
+
+  static String get announcementContentKey =>
+      sha256.convert(utf8.encode(announcementBody)).toString();
 
   const UpdateAnnouncementDialog({super.key, this.enforceReading = true});
 
@@ -3172,7 +3223,11 @@ class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
   }
 
   Future<void> _confirm() async {
-    if (widget.enforceReading) await AnnouncementStore.markShown();
+    if (widget.enforceReading) {
+      await AnnouncementStore.markShown(
+        UpdateAnnouncementDialog.announcementContentKey,
+      );
+    }
     if (mounted) Navigator.of(context).pop();
   }
 

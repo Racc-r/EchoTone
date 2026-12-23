@@ -5,7 +5,8 @@ import 'package:path_provider/path_provider.dart';
 
 /// 更新公告首次启动提示的本地状态。
 ///
-/// 用户首次确认公告后写入本机；后续启动不再弹出。
+/// 状态按公告内容指纹保存；公告正文变化后，即使旧版本已确认过，
+/// 新版本也会再次展示。
 class AnnouncementStore {
   AnnouncementStore._();
 
@@ -14,24 +15,26 @@ class AnnouncementStore {
     return File('${dir.path}/announcement_state.json');
   }
 
-  static Future<bool> shouldShow() async {
+  static Future<bool> shouldShow(String contentKey) async {
     try {
       final file = await _stateFile();
       if (!file.existsSync()) return true;
       final raw = jsonDecode(utf8.decode(file.readAsBytesSync()))
           as Map<String, dynamic>;
-      return raw['shown'] != true;
+      if (raw['shown'] != true) return true;
+      return raw['contentKey'] != contentKey;
     } catch (_) {
       return true;
     }
   }
 
-  static Future<void> markShown() async {
+  static Future<void> markShown(String contentKey) async {
     final file = await _stateFile();
     await file.writeAsBytes(
       utf8.encode(
         jsonEncode({
           'shown': true,
+          'contentKey': contentKey,
           'shownAt': DateTime.now().toIso8601String(),
         }),
       ),

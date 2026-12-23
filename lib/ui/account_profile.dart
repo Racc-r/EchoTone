@@ -1229,30 +1229,25 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
     );
     if (confirmed != true || !mounted) return;
 
-    // 保留既有逻辑：先保存“未同意”状态（协议同意文件本身保留），再退出本机登录。
-    await AgreementConsentStore.saveConsent(false);
-    await AccountController.instance.logout();
-    if (!mounted) return;
-    // 注销流程正常完成后使用统一产品文案；服务端异常仍进入下方错误分支。
+    // 必须先完成服务端注销；只有成功后才能清除协议同意状态和本机会话。
+    // 否则网络失败时会出现“本地已退出、服务端账号仍存在”的假注销。
     try {
       await AccountController.instance.deleteAccount();
       if (!mounted) return;
+      await AgreementConsentStore.saveConsent(false);
+      if (!mounted) return;
       unawaited(NativeFallback.showMessage('您已成功注销，当前暂不支持账号恢复'));
+      if (!mounted) return;
+      Navigator.of(context).pop();
     } on ApiException catch (error) {
       if (mounted) {
-        unawaited(NativeFallback.showMessage(
-          '本机账号数据已清除；服务端账号删除需后端接口支持，当前未完成服务端注销：${error.message}',
-        ));
+        unawaited(NativeFallback.showMessage('注销失败：${error.message}'));
       }
     } catch (error) {
       if (mounted) {
-        unawaited(NativeFallback.showMessage(
-          '本机账号数据已清除；服务端账号删除需后端接口支持，当前未完成服务端注销：$error',
-        ));
+        unawaited(NativeFallback.showMessage('注销失败：$error'));
       }
     }
-    if (!mounted) return;
-    Navigator.of(context).pop();
   }
 
   void _openChangePassword() {

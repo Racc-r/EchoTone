@@ -25,17 +25,6 @@ flutter:
     - assets/fonts/MiSans-License.pdf
     - assets/fonts/LICENSE-MiSans.txt
     - assets/images/
-    - backend/certs/
-    - assets/certs/echotone_ca.pem
-    - backend/client-sdk/assets/certs/echotone_ca.pem
-    - backend/client-sdk/lib/account/account_controller.dart
-    - backend/client-sdk/lib/account/api_client.dart
-    - backend/client-sdk/lib/network/relay_tunnel.dart
-    - backend/client-sdk/lib/network/share_session.relay.dart
-    - backend/server/
-    - backend/branches/account-relay/
-    - backend/branches/real-endpoint/
-    - backend/branches/v2-new-domain/
   fonts:
     - family: MiSans
       fonts:

@@ -10,19 +10,33 @@ class AppReleaseInfo {
     required this.versionCode,
     required this.releaseUrl,
     required this.notes,
+    this.sizeBytes = 0,
+    this.sha256 = '',
   });
 
   final String versionName;
   final int versionCode;
   final String releaseUrl;
   final String notes;
+  final int sizeBytes;
+  final String sha256;
 
   factory AppReleaseInfo.fromMap(Map<String, dynamic> map) => AppReleaseInfo(
         versionName: map['versionName'] as String? ?? '',
         versionCode: (map['versionCode'] as num? ?? 0).toInt(),
         releaseUrl: map['releaseUrl'] as String? ?? '',
         notes: map['notes'] as String? ?? '',
+        sizeBytes: (map['sizeBytes'] as num? ?? 0).toInt(),
+        sha256: map['sha256'] as String? ?? '',
       );
+
+  bool get hasValidDownloadUrl {
+    final uri = Uri.tryParse(releaseUrl);
+    return uri != null &&
+        uri.scheme == 'https' &&
+        uri.host == 'echotone.xingchenwang.cn' &&
+        uri.path == '/api/v1/app/download';
+  }
 }
 
 enum UpdateCheckStatus {
@@ -43,19 +57,21 @@ class UpdateCheckResult {
 class UpdateChecker {
   UpdateChecker._();
 
-  /// 与 android/gradle.properties 中的 Debug versionCode / versionName 保持一致。
-  static const int currentVersionCode = 68;
-  static const String currentVersionName = 'BETA-0.1.0.0-68.0.1';
+  /// 与 android/app/build.gradle.kts 的 Release `versionCode` 保持一致。
+  /// 更新判断只比较整数 versionCode，不比较 versionName 或构建日期。
+  static const int currentVersionCode = 101;
+  static const String currentVersionName =
+      'BETA-0.1.0.1-261222.0.1';
 
   static const String _apiHost =
-      'https://echotone.local/echotone/api/v1/app/release';
+      'https://echotone.xingchenwang.cn/api/v1/app/release';
 
   static Future<UpdateCheckResult> checkWithStatus() async {
     final client = HttpClient();
     try {
-      final request = await client.getUrl(Uri.parse(_apiHost)).timeout(
-            const Duration(seconds: 8),
-          );
+      final request = await client
+          .getUrl(Uri.parse(_apiHost))
+          .timeout(const Duration(seconds: 8));
       final response = await request.close().timeout(
             const Duration(seconds: 8),
           );
@@ -65,7 +81,9 @@ class UpdateChecker {
       final text = await response.transform(utf8.decoder).join();
       final decoded = jsonDecode(text) as Map<String, dynamic>;
       final info = AppReleaseInfo.fromMap(decoded);
-      if (info.versionCode <= 0 || info.versionName.trim().isEmpty) {
+      if (info.versionCode <= 0 ||
+          info.versionName.trim().isEmpty ||
+          !info.hasValidDownloadUrl) {
         return const UpdateCheckResult(UpdateCheckStatus.unavailable);
       }
       if (info.versionCode <= currentVersionCode) {

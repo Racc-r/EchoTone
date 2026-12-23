@@ -278,7 +278,7 @@ class AccountController extends ChangeNotifier {
   }) async {
     await _run(() async {
       await ApiClient.instance.post(
-        '/api/v1/auth/verification-code',
+        '/auth/verification-code',
         body: {
           'identifier': identifier,
           'purpose': purpose,
@@ -298,7 +298,7 @@ class AccountController extends ChangeNotifier {
     await _run(() async {
       final payload = await _devicePayload();
       final result = await ApiClient.instance.post(
-        '/api/v1/auth/register',
+        '/auth/register',
         body: {
           'identifier': identifier,
           'verificationCode': verificationCode,
@@ -330,7 +330,7 @@ class AccountController extends ChangeNotifier {
       }
       final payload = await _devicePayload();
       final result = await ApiClient.instance.post(
-        '/api/v1/auth/login',
+        '/auth/login',
         body: {
           'identifier': identifier,
           'verificationCode': verificationCode,
@@ -425,7 +425,7 @@ class AccountController extends ChangeNotifier {
     await _clearLocalSession();
     if (current != null && !wasLocal) {
       try {
-        await ApiClient.instance.post('/api/v1/auth/logout', token: current);
+        await ApiClient.instance.post('/auth/logout', token: current);
       } catch (_) {
         // 本地已经退出，网络失败不阻塞。
       }
@@ -450,9 +450,9 @@ class AccountController extends ChangeNotifier {
   ///
   /// 本地演示账号不写入服务端：仅清除本机会话资料，返回
   /// [AccountDeletionResult.serverDeleted] 为 `false`、[AccountDeletionResult.localCleared]
-  /// 为 `true`。远程账号调用 `DELETE /api/v1/me/account`；后端当前未提供该端点
-  /// （404）或鉴权失败时抛出 [ApiException]，绝不返回“已注销”。本机会话的退出
-  /// 由调用方的 `logout()` 先行完成，本方法只负责服务端注销请求与结果判定。
+  /// 为 `true`。远程账号必须保留当前 token 并调用 `DELETE /me/account`；
+  /// 只有服务端明确返回成功后才清除本机会话。网络错误或鉴权失败时保留登录态，
+  /// 由调用方提示用户重试，不能先退出再注销。
   Future<AccountDeletionResult> deleteAccount() async {
     final current = token;
     if (current == null) {
@@ -470,19 +470,11 @@ class AccountController extends ChangeNotifier {
         note: '本地演示账号仅保存在本机，会话资料已清除',
       );
     }
-    try {
-      await ApiClient.instance.request(
-        'DELETE',
-        '/api/v1/me/account',
-        token: current,
-      );
-    } on ApiException catch (error) {
-      // 后端尚未提供注销端点时明确抛出 404 语义；其他错误原样上抛，不伪装成功。
-      if (error.statusCode == 404) {
-        throw ApiException(404, '服务端注销接口未提供（404），账号尚未在服务端删除');
-      }
-      rethrow;
-    }
+    await ApiClient.instance.request(
+      'DELETE',
+      '/me/account',
+      token: current,
+    );
     await _clearLocalSession();
     return const AccountDeletionResult(
       serverDeleted: true,
@@ -500,7 +492,7 @@ class AccountController extends ChangeNotifier {
     }
     try {
       final result =
-          await ApiClient.instance.get('/api/v1/devices', token: current);
+          await ApiClient.instance.get('/devices', token: current);
       final raw = result['devices'];
       if (raw is List) {
         devices = raw
@@ -525,10 +517,12 @@ class AccountController extends ChangeNotifier {
     final current = token;
     if (current == null) throw ApiException(401, '请先登录');
     await ApiClient.instance.post(
-      '/api/v1/me/password',
+      '/me/password',
       body: {'oldPassword': oldPassword, 'newPassword': newPassword},
       token: current,
     );
+    // 服务端修改密码后会撤销该账号的全部会话，包括当前 token。
+    await _clearLocalSession();
   }
 
   /// 验证码重置密码：手机号 / 邮箱 + 验证码 + 新密码。
@@ -538,7 +532,7 @@ class AccountController extends ChangeNotifier {
     required String newPassword,
   }) async {
     await ApiClient.instance.post(
-      '/api/v1/auth/reset-password',
+      '/auth/reset-password',
       body: {
         'identifier': identifier,
         'verificationCode': verificationCode,
@@ -551,7 +545,7 @@ class AccountController extends ChangeNotifier {
   Future<void> fetchCurrentUser() async {
     final current = token;
     if (current == null || _localSession) return;
-    final result = await ApiClient.instance.get('/api/v1/me', token: current);
+    final result = await ApiClient.instance.get('/me', token: current);
     final rawUser = result['user'];
     final map = rawUser is Map<String, dynamic> ? rawUser : result;
     user = AccountUser.fromMap(map);
@@ -584,7 +578,7 @@ class AccountController extends ChangeNotifier {
       return user;
     }
     await ApiClient.instance.post(
-      '/api/v1/me/profile',
+      '/me/profile',
       body: {
         'username': username,
         'nickname': nickname,
@@ -637,7 +631,7 @@ class AccountController extends ChangeNotifier {
     try {
       final payload = await _devicePayload();
       await ApiClient.instance.post(
-        '/api/v1/devices/heartbeat',
+        '/devices/heartbeat',
         body: {'device': payload},
         token: current,
       );
