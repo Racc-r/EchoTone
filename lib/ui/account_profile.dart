@@ -811,6 +811,7 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
       actionText: '确认手机号/邮箱绑定无误',
       icon: Icons.link_outlined,
       barrierDismissible: false,
+      result: true,
     );
   }
 

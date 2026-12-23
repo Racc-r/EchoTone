@@ -767,16 +767,18 @@ Future<T?> showEchoAlertDialog<T>(
   String actionText = '知道了',
   IconData icon = Icons.info_outline,
   bool barrierDismissible = true,
+  T? result,
 }) {
   return showDialog<T>(
     context: context,
     barrierDismissible: barrierDismissible,
     animationStyle: AnimationStyle.noAnimation,
-    builder: (context) => EchoAlertDialog(
+    builder: (context) => EchoAlertDialog<T>(
       icon: icon,
       title: title,
       message: message,
       actionText: actionText,
+      result: result,
     ),
   );
 }
@@ -1084,19 +1086,21 @@ class EchoConfirmDialog extends StatelessWidget {
   }
 }
 
-class EchoAlertDialog extends StatelessWidget {
+class EchoAlertDialog<T> extends StatelessWidget {
   const EchoAlertDialog({
     super.key,
     required this.title,
     required this.message,
     required this.actionText,
     this.icon = Icons.info_outline,
+    this.result,
   });
 
   final IconData icon;
   final String title;
   final String message;
   final String actionText;
+  final T? result;
 
   @override
   Widget build(BuildContext context) {
@@ -1107,7 +1111,7 @@ class EchoAlertDialog extends StatelessWidget {
       actions: EchoDialogScaffold.fullWidthAction(
         context,
         label: actionText,
-        onPressed: () => Navigator.of(context).pop(),
+        onPressed: () => Navigator.of(context).pop(result),
       ),
     );
   }

@@ -61,7 +61,7 @@ class UpdateChecker {
   /// 更新判断只比较整数 versionCode，不比较 versionName 或构建日期。
   static const int currentVersionCode = 101;
   static const String currentVersionName =
-      'BETA-0.1.0.1-261222.0.1';
+      'BETA-0.1.0.1-261223.0.1';
 
   static const String _apiHost =
       'https://echotone.xingchenwang.cn/api/v1/app/release';
