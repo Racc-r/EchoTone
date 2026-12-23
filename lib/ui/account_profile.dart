@@ -8,6 +8,7 @@ import '../account/account_controller.dart';
 import '../account/api_client.dart';
 import '../core/adaptive_layout.dart';
 import '../core/native_fallback.dart';
+import '../core/verification_code.dart';
 import 'agreement_page.dart';
 import 'echo_layout.dart';
 import 'echo_ui.dart';
@@ -243,7 +244,7 @@ class _AccountLoginPageState extends State<AccountLoginPage>
           !_busy;
     }
     return isValidAccountIdentifier(identifier) &&
-        _code.text.trim().isNotEmpty &&
+        normalizeVerificationCode(_code.text).isNotEmpty &&
         _consent &&
         !_busy;
   }
@@ -283,7 +284,7 @@ class _AccountLoginPageState extends State<AccountLoginPage>
 
   Future<void> _login() async {
     final identifier = _identifier.text.trim();
-    final code = _code.text.trim();
+    final code = normalizeVerificationCode(_code.text);
     String? password;
     if (_usePassword) {
       password = _password.text;
@@ -753,7 +754,7 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
 
   bool get _canSubmit =>
       isValidAccountIdentifier(_identifier.text.trim()) &&
-      _code.text.trim().isNotEmpty &&
+      normalizeVerificationCode(_code.text).isNotEmpty &&
       _password.text.isNotEmpty &&
       _confirmPassword.text == _password.text &&
       (!_isChangePassword && _consent) &&
@@ -817,7 +818,7 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
 
   Future<void> _submit() async {
     final identifier = _identifier.text.trim();
-    final code = _code.text.trim();
+    final code = normalizeVerificationCode(_code.text);
     final password = _password.text;
     final confirmPassword = _confirmPassword.text;
     if (!isValidAccountIdentifier(identifier)) {

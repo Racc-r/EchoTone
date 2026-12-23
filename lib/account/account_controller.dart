@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import '../core/bug_report.dart';
 import '../core/connection_history_store.dart';
 import '../core/device_info.dart';
+import '../core/verification_code.dart';
 import 'api_client.dart';
 import 'demo_account.dart';
 
@@ -295,6 +296,7 @@ class AccountController extends ChangeNotifier {
     required String nickname,
     required String bio,
   }) async {
+    verificationCode = normalizeVerificationCode(verificationCode);
     await _run(() async {
       final payload = await _devicePayload();
       final result = await ApiClient.instance.post(
@@ -318,6 +320,7 @@ class AccountController extends ChangeNotifier {
     required String verificationCode,
     String? password,
   }) async {
+    verificationCode = normalizeVerificationCode(verificationCode);
     await _run(() async {
       final demo = _matchDemoAccount(
         identifier: identifier,
@@ -531,6 +534,7 @@ class AccountController extends ChangeNotifier {
     required String verificationCode,
     required String newPassword,
   }) async {
+    verificationCode = normalizeVerificationCode(verificationCode);
     await ApiClient.instance.post(
       '/auth/reset-password',
       body: {
