@@ -417,9 +417,12 @@ class AccountController extends ChangeNotifier {
       user = AccountUser.fromMap(rawUser);
     }
     lastError = null;
+    // 先持久化并通知登录态，避免设备列表慢或失败时注册页拿不到 user、
+    // 已消费验证码却无法进入资料页。设备列表属于辅助信息，不阻塞注册完成。
     await _save();
+    _notify();
     _startHeartbeat();
-    await refreshDevices();
+    unawaited(refreshDevices());
   }
 
   Future<void> logout() async {

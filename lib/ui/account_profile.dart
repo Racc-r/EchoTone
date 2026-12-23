@@ -769,6 +769,20 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
   bool get _confirmFieldError =>
       _error != null && (_error!.contains('不一致') || _error!.contains('确认密码需'));
 
+  /// 未映射到具体输入框的服务端/网络错误，例如设备绑定、账号状态、资料读取等。
+  String? get _genericFormError {
+    final error = _error;
+    if (error == null || error.isEmpty) return null;
+    if (_identifierFieldError ||
+        _codeFieldError ||
+        _passwordFieldError ||
+        _confirmFieldError ||
+        error.contains('协议')) {
+      return null;
+    }
+    return error;
+  }
+
   void _startCountdown() {
     _countdown = 60;
     _codeTimer?.cancel();
@@ -871,13 +885,25 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
         nickname: '',
         bio: '',
       );
-      final user = AccountController.instance.user;
-      if (!mounted || user == null) return;
+      var user = AccountController.instance.user;
+      if (user == null && AccountController.instance.token != null) {
+        await AccountController.instance.fetchCurrentUser();
+        user = AccountController.instance.user;
+      }
+      if (!mounted) return;
+      if (user == null) {
+        setState(() {
+          _error = '注册请求已完成，但本地账号资料读取失败。请改用手机号/邮箱和密码登录，或稍后重试。';
+        });
+        return;
+      }
+      final registeredUser = user;
       await AgreementConsentStore.saveConsent(true);
+      if (!mounted) return;
       final edited = await Navigator.of(context).push<EchoAccountProfile>(
         MaterialPageRoute<EchoAccountProfile>(
           builder: (context) =>
-              ProfileDetailPage(profile: EchoAccountProfile.fromUser(user)),
+              ProfileDetailPage(profile: EchoAccountProfile.fromUser(registeredUser)),
         ),
       );
       if (!mounted) return;
@@ -1074,6 +1100,14 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
                       fontSize: EchoUiSpec.fontSizeCaption,
                     ),
                   ],
+                ],
+                if (_genericFormError != null) ...[
+                  const SizedBox(height: EchoUiSpec.spaceMd),
+                  EchoText(
+                    _genericFormError!,
+                    color: Theme.of(context).colorScheme.error,
+                    fontSize: EchoUiSpec.fontSizeCaption,
+                  ),
                 ],
                 const SizedBox(height: EchoUiSpec.spaceLg),
                 SizedBox(
