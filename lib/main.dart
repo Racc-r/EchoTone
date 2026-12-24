@@ -3572,12 +3572,14 @@ class _ProfileTabState extends State<ProfileTab> {
                                   fontSize: EchoUiSpec.fontSizeBody,
                                   fontWeight: EchoUiSpec.fontWeightTitle,
                                 ),
-                                const SizedBox(height: EchoUiSpec.spaceXs),
-                                EchoText(
-                                  profile.userId,
-                                  color: colors.onSurfaceVariantSummary,
-                                  fontSize: EchoUiSpec.fontSizeFootnote,
-                                ),
+                                if (profile.username.trim().isNotEmpty) ...[
+                                  const SizedBox(height: EchoUiSpec.spaceXs),
+                                  EchoText(
+                                    profile.username.trim(),
+                                    color: colors.onSurfaceVariantSummary,
+                                    fontSize: EchoUiSpec.fontSizeFootnote,
+                                  ),
+                                ],
                               ],
                             ),
                           ),
