@@ -86,6 +86,7 @@ class _FeedbackFormPageState extends State<FeedbackFormPage> {
   final TextEditingController _timeController = TextEditingController();
   final TextEditingController _logController = TextEditingController();
   bool _submitting = false;
+  bool _generatingLogs = false;
 
   @override
   void dispose() {
@@ -96,18 +97,23 @@ class _FeedbackFormPageState extends State<FeedbackFormPage> {
   }
 
   Future<void> _generateLogs() async {
-    final lines = widget.category == FeedbackCategory.popup
-        ? BugReportController.instance.logsForPopup()
-        : BugReportController.instance.logsMatching(widget.category.logPatterns);
-    final text = lines.join('\n').trim();
-    if (text.isEmpty) {
-      await NativeFallback.showMessage('未抓取到对应分类的日志，可手动粘贴日志内容');
-      return;
+    if (_generatingLogs) return;
+    setState(() => _generatingLogs = true);
+    try {
+      final lines = BugReportController.instance
+          .logsForCategory(widget.category.id);
+      final text = lines.join('\n').trim();
+      if (text.isEmpty) {
+        await NativeFallback.showMessage('未抓取到对应分类的日志，可手动粘贴日志内容');
+        return;
+      }
+      _logController.text = text;
+      _logController.selection = TextSelection.fromPosition(
+        TextPosition(offset: _logController.text.length),
+      );
+    } finally {
+      if (mounted) setState(() => _generatingLogs = false);
     }
-    _logController.text = text;
-    _logController.selection = TextSelection.fromPosition(
-      TextPosition(offset: _logController.text.length),
-    );
   }
 
   Future<void> _submit() async {
@@ -191,8 +197,6 @@ class _FeedbackFormPageState extends State<FeedbackFormPage> {
           : '请填写您在使用中遇到的详细问题（需包含出现问题的场景及问题现象）。',
       child: MiuixTextField(
         controller: _descriptionController,
-        label: isPopup ? '请描述您遇到的问题' : '请填写问题场景和现象',
-        useLabelAsPlaceholder: true,
         minLines: 4,
         maxLines: 6,
         textInputAction: TextInputAction.newline,
@@ -206,8 +210,6 @@ class _FeedbackFormPageState extends State<FeedbackFormPage> {
       subtitle: '请填写您遇到问题的时间。',
       child: MiuixTextField(
         controller: _timeController,
-        label: '例如：2026-12-25 23:30',
-        useLabelAsPlaceholder: true,
         singleLine: true,
         keyboardType: TextInputType.text,
       ),
@@ -221,11 +223,7 @@ class _FeedbackFormPageState extends State<FeedbackFormPage> {
         subtitle: '请填写您刚刚通过弹窗生成在剪贴板内的日志。',
         child: MiuixTextField(
           controller: _logController,
-          label: '请粘贴剪贴板中的日志',
-          useLabelAsPlaceholder: true,
-          minLines: 5,
-          maxLines: 8,
-          textInputAction: TextInputAction.newline,
+          singleLine: true,
         ),
       );
     }
@@ -237,22 +235,21 @@ class _FeedbackFormPageState extends State<FeedbackFormPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
-            child: SizedBox(
-              height: 132,
-              child: MiuixTextField(
-                controller: _logController,
-                label: '日志内容',
-                useLabelAsPlaceholder: true,
-                minLines: 4,
-                maxLines: 4,
-                textInputAction: TextInputAction.newline,
-              ),
+            child: MiuixTextField(
+              controller: _logController,
+              singleLine: true,
             ),
           ),
           const SizedBox(width: EchoUiSpec.spaceSm),
           EchoButton(
-            onPressed: _generateLogs,
-            child: const EchoText('生成日志'),
+            onPressed: _generatingLogs ? null : _generateLogs,
+            child: _generatingLogs
+                ? const SizedBox(
+                    width: EchoUiSpec.iconSizeButton,
+                    height: EchoUiSpec.iconSizeButton,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const EchoText('生成日志'),
           ),
         ],
       ),
