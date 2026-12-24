@@ -757,6 +757,8 @@ class _HomePageState extends State<HomePage>
     } catch (error) {
       final rejection = _controlSession.rejectionReason;
       final errorText = error.toString();
+      final acceptanceTimeout = error is TimeoutException ||
+          errorText.contains(ControlSession.acceptanceTimeoutMessage);
       _lan.clearOutgoingAttempt();
       unawaited(_controlSession.stop());
       if (!mounted) return;
@@ -764,9 +766,11 @@ class _HomePageState extends State<HomePage>
         _remoteConnected = false;
         _status = rejection != null
             ? _connectionRejectionText(rejection)
-            : errorText.contains('不能连接自己')
-                ? '无法与自己进行连接'
-                : '局域网连接失败：$error';
+            : acceptanceTimeout
+                ? '等待被控端确认连接超时，请确认被控端已允许连接，或两台设备处于同一 Wi-Fi 后重试'
+                : errorText.contains('不能连接自己')
+                    ? '无法与自己进行连接'
+                    : '局域网连接失败：$error';
       });
     }
   }
