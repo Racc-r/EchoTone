@@ -299,6 +299,7 @@ class _HomePageState extends State<HomePage>
   bool _isControlHost = false;
   bool _hostLanStarting = false;
   LanEndpoint? _discovered;
+  String? _lastDiscoveredKey;
   int _bottomIndex = 0;
   int _roleIndex = 0;
   // 玻璃导航默认开启；是否真正采样由切页动画和旧系统降级决定。
@@ -367,7 +368,20 @@ class _HomePageState extends State<HomePage>
       if (endpoint.pairingCode != null) {
         _pair.acceptPeerCode(endpoint.pairingCode!);
       }
+      final discoveryKey =
+          '${endpoint.host}:${endpoint.port}:${endpoint.deviceId ?? ''}';
+      final shouldRefreshStatus = mounted &&
+          discoveryKey != _lastDiscoveredKey &&
+          !_connectingRemote &&
+          !_remoteConnected;
       _discovered = endpoint;
+      _lastDiscoveredKey = discoveryKey;
+      if (shouldRefreshStatus) {
+        setState(() {
+          _status =
+              '已发现被控端：${endpoint.displayName}（${endpoint.host}）';
+        });
+      }
     });
     _lan.onPeerClosed = (endpoint) {
       _pair.markConnectionClosed();
@@ -465,9 +479,14 @@ class _HomePageState extends State<HomePage>
     }
     if (!mounted) return;
     if (ready) {
+      final discoveryError = _lan.discoveryError;
       setState(() {
         _discoveryReady = true;
-        if (_status.contains('权限')) _status = '';
+        if (discoveryError != null) {
+          _status = '局域网发现监听启动失败：$discoveryError';
+        } else if (_status.contains('权限')) {
+          _status = '';
+        }
       });
       return;
     }
@@ -704,7 +723,16 @@ class _HomePageState extends State<HomePage>
 
     final endpoint = _discovered;
     if (endpoint == null) {
-      setState(() => _status = '尚未发现局域网内的被控端设备');
+      final discoveryError = _lan.discoveryError;
+      setState(() {
+        if (discoveryError != null) {
+          _status = '局域网发现监听异常：$discoveryError';
+        } else if (!_lan.isDiscovering) {
+          _status = '局域网发现监听未启动，请重新进入主控页或检查本地网络权限';
+        } else {
+          _status = '尚未发现局域网内的被控端设备；请确认被控端已启动且与本机在同一可互通 Wi-Fi';
+        }
+      });
       return;
     }
     if (endpoint.pairingCode != null) {
@@ -817,6 +845,7 @@ class _HomePageState extends State<HomePage>
     await _screenMedia.releaseDecoder();
     _session.reset();
     _discovered = null;
+    _lastDiscoveredKey = null;
     if (mounted) {
       setState(() {
         _remoteConnected = false;
