@@ -263,6 +263,7 @@ class _HomePageState extends State<HomePage>
   bool _hostConnected = false;
   bool _hostConnectionEnded = false;
   bool _remoteConnected = false;
+  bool _connectingRemote = false;
   bool _isControlHost = false;
   bool _hostLanStarting = false;
   LanEndpoint? _discovered;
@@ -653,6 +654,18 @@ class _HomePageState extends State<HomePage>
   }
 
   Future<void> _connectRemote() async {
+    if (_connectingRemote) return;
+    _connectingRemote = true;
+    try {
+      await _connectRemoteInternal();
+    } finally {
+      if (mounted) {
+        setState(() => _connectingRemote = false);
+      }
+    }
+  }
+
+  Future<void> _connectRemoteInternal() async {
     if (!await _ensureAccount(context) || !mounted) return;
     await _ensureDiscovery();
     if (!_discoveryReady) return;
@@ -689,11 +702,19 @@ class _HomePageState extends State<HomePage>
         return;
       }
       final confirmed = await _confirmOutgoing(endpoint);
-      if (!mounted || !confirmed) return;
+      if (!mounted) return;
+      if (!confirmed) {
+        setState(() => _status = '已取消连接');
+        return;
+      }
       _lan.markOutgoingAttempt(endpoint);
+      BugReportController.instance.log(
+        '主控端开始连接控制通道：${endpoint.host}:${endpoint.port}',
+      );
       await endpoint.connect();
       _isControlHost = false;
       await _controlSession.connect(endpoint);
+      BugReportController.instance.log('主控端控制通道已确认建立');
       _lan.clearOutgoingAttempt();
       _session.attach(video: false, control: true, remote: endpoint);
       setState(() {
@@ -1066,6 +1087,7 @@ class _HomePageState extends State<HomePage>
                                 codeController: _codeController,
                                 connected: _remoteConnected &&
                                     _controlSession.isConnected,
+                                connecting: _connectingRemote,
                                 decoderActive: _screenMedia.decoderActive,
                                 screenMedia: _screenMedia,
                                 onConnect: _connectRemote,
@@ -2424,6 +2446,7 @@ class _ShareWorkspacePageState extends State<_ShareWorkspacePage> {
 class MasterTab extends StatelessWidget {
   final bool permissionsReady;
   final bool connected;
+  final bool connecting;
   final bool decoderActive;
   final ScreenMediaController screenMedia;
   final String status;
@@ -2439,6 +2462,7 @@ class MasterTab extends StatelessWidget {
     super.key,
     required this.permissionsReady,
     required this.connected,
+    this.connecting = false,
     required this.decoderActive,
     required this.screenMedia,
     required this.status,
@@ -2485,21 +2509,34 @@ class MasterTab extends StatelessWidget {
               SizedBox(
                 width: double.infinity,
                 child: EchoButton(
-                  onPressed: connected ? onDisconnect : onConnect,
+                  onPressed: connected
+                      ? onDisconnect
+                      : (connecting ? null : onConnect),
                   colors: connected
                       ? null
                       : MiuixButtonDefaults.buttonColorsPrimary(context),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      EchoIcon(
-                        icon: connected
-                            ? Icons.link_off_outlined
-                            : Icons.link_outlined,
-                        size: EchoUiSpec.iconSizeButton,
-                      ),
+                      if (connecting && !connected)
+                        const SizedBox(
+                          width: EchoUiSpec.iconSizeButton,
+                          height: EchoUiSpec.iconSizeButton,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      else
+                        EchoIcon(
+                          icon: connected
+                              ? Icons.link_off_outlined
+                              : Icons.link_outlined,
+                          size: EchoUiSpec.iconSizeButton,
+                        ),
                       const SizedBox(width: EchoUiSpec.spaceSm),
-                      EchoText(connected ? '结束连接' : '作为主控端，连接对端'),
+                      EchoText(connected
+                          ? '结束连接'
+                          : connecting
+                              ? '正在连接…'
+                              : '作为主控端，连接对端'),
                     ],
                   ),
                 ),
