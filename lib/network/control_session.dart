@@ -25,6 +25,8 @@ import 'lan_endpoint.dart';
 class ControlSession extends ChangeNotifier {
   static const int servicePort = 47821;
   static const int discoveryPort = 47822;
+  static const Duration acceptanceTimeout = Duration(seconds: 60);
+  static const String acceptanceTimeoutMessage = '等待被控端确认连接超时';
 
   Socket? _socket;
   StreamSubscription<List<int>>? _subscription;
@@ -62,10 +64,13 @@ class ControlSession extends ChangeNotifier {
     final socket = _socket;
     if (socket == null || !_connected || _disposed) return;
     try {
-      socket.add(utf8.encode(jsonEncode({
+      // 主控端按换行符切分 JSON 帧；确认帧缺少换行时会一直留在缓冲区，
+      // 表现为被控端已点允许、主控端仍等待确认直到超时。
+      socket.add(utf8.encode('${jsonEncode({
         'type': 'connection_accepted',
-      })));
+      })}\n'));
       await socket.flush();
+      BugReportController.instance.log('已发送控制连接确认');
     } catch (error) {
       BugReportController.instance.log('连接确认发送失败：$error');
       _handleDisconnect();
@@ -121,8 +126,13 @@ class ControlSession extends ChangeNotifier {
     _connected = true;
     notifyListeners();
     await _acceptedCompleter!.future.timeout(
-      const Duration(seconds: 60),
-      onTimeout: () => throw TimeoutException('等待被控端确认连接超时'),
+      acceptanceTimeout,
+      onTimeout: () {
+        _acceptedCompleter = null;
+        // 超时后释放当前 Socket 和订阅，避免底层连接残留到用户下次重试。
+        _handleDisconnect();
+        throw TimeoutException(acceptanceTimeoutMessage);
+      },
     );
   }
 
@@ -230,6 +240,7 @@ class ControlSession extends ChangeNotifier {
 
       if (header['type'] == 'connection_accepted') {
         _accepted = true;
+        BugReportController.instance.log('主控端收到控制连接确认');
         final completer = _acceptedCompleter;
         if (completer != null && !completer.isCompleted) completer.complete();
         continue;
