@@ -560,8 +560,34 @@ class AccountController extends ChangeNotifier {
     _notify();
   }
 
-  /// 保存昵称、用户名与简介到后端，保存完成后再次拉取当前账号记录。
+  /// 保存登录后个人资料页的昵称与简介。
   Future<AccountUser?> updateProfile({
+    required String username,
+    required String nickname,
+    required String bio,
+  }) {
+    return _saveProfile('/me/profile',
+      username: username,
+      nickname: nickname,
+      bio: bio,
+    );
+  }
+
+  /// 保存注册流程专属资料页中的用户名、昵称与简介。
+  Future<AccountUser?> completeRegistrationProfile({
+    required String username,
+    required String nickname,
+    required String bio,
+  }) {
+    return _saveProfile('/me/registration-profile',
+      username: username,
+      nickname: nickname,
+      bio: bio,
+    );
+  }
+
+  Future<AccountUser?> _saveProfile(
+    String path, {
     required String username,
     required String nickname,
     required String bio,
@@ -573,7 +599,7 @@ class AccountController extends ChangeNotifier {
       user = AccountUser(
         id: currentUser.id,
         username: username,
-        nickname: nickname,
+        nickname: nickname.isEmpty ? username : nickname,
         bio: bio,
         phone: currentUser.phone,
         email: currentUser.email,
@@ -585,7 +611,7 @@ class AccountController extends ChangeNotifier {
       return user;
     }
     await ApiClient.instance.post(
-      '/me/profile',
+      path,
       body: {
         'username': username,
         'nickname': nickname,

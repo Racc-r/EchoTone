@@ -4,6 +4,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:remote_control_app/core/account_username.dart';
 
 void main() {
+  group('validateRegistrationUsername', () {
+    test('接受合法用户名', () {
+      expect(validateRegistrationUsername('Echo_User-01'), isNull);
+    });
+
+    test('拒绝长度不足和非法字符', () {
+      expect(validateRegistrationUsername('ab'), '用户名需为 3–24 位');
+      expect(
+        validateRegistrationUsername('echo.user'),
+        '用户名只能包含字母、数字、下划线和短横线',
+      );
+    });
+  });
+
   group('buildTemporaryUsername', () {
     test('将邮箱中的非法字符替换为下划线', () {
       final username = buildTemporaryUsername(
