@@ -48,6 +48,9 @@ void main() {
       await report.initialize();
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       report.startPerformanceMonitoring();
+      WidgetsBinding.instance.pointerRouter.addGlobalRoute((event) {
+        report.recordPointerActivity(event);
+      });
 
       // 顶层异常兜底：权限插件或初始化异常不能直接把主流程拖成闪退。
       FlutterError.onError = (details) {
@@ -340,6 +343,7 @@ class _HomePageState extends State<HomePage>
         }
         if (_tabTransitioning && mounted) {
           setState(() => _tabTransitioning = false);
+          BugReportController.instance.setTabTransitioning(false);
         }
         WidgetsBinding.instance.addPostFrameCallback(
           (_) => _evaluateGlassBackdrop(),
@@ -407,6 +411,7 @@ class _HomePageState extends State<HomePage>
         NotificationController.instance.getInitialOpenShare().then((openShare) {
       if (!mounted || !openShare) return;
       setState(() => _bottomIndex = 1);
+      BugReportController.instance.setActiveTab('分享');
     }));
     unawaited(_checkInitialPermissions());
     WidgetsBinding.instance.addObserver(this);
@@ -1003,11 +1008,14 @@ class _HomePageState extends State<HomePage>
   void _selectTab(int index) {
     if (index == _bottomIndex) return;
     final forward = index > _bottomIndex;
+    const tabLabels = ['控制', '分享', '我的'];
+    BugReportController.instance.setActiveTab(tabLabels[index]);
     setState(() {
       _bottomIndex = index;
       _pageSlide = forward ? 1 : -1;
       _tabTransitioning = true;
     });
+    BugReportController.instance.setTabTransitioning(true);
     if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
       _pageTransition.value = 1;
     } else {
@@ -1150,8 +1158,12 @@ class _HomePageState extends State<HomePage>
                           children: [
                             _ControlPanel(
                               roleIndex: _roleIndex,
-                              onRoleChanged: (index) =>
-                                  setState(() => _roleIndex = index),
+                              onRoleChanged: (index) {
+                                BugReportController.instance.recordUserAction(
+                                  '控制页角色切换：${index == 0 ? '主控端' : '被控端'}',
+                                );
+                                setState(() => _roleIndex = index);
+                              },
                               master: MasterTab(
                                 permissionsReady: _discoveryReady,
                                 status: _status,

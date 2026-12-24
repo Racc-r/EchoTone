@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../ui/echo_ui.dart';
+import 'app_version.dart';
 import 'native_fallback.dart';
 
 class _LogEntry {
@@ -33,6 +35,39 @@ class _LogEntry {
       };
 }
 
+class _FrameSample {
+  const _FrameSample({
+    required this.time,
+    required this.frameNumber,
+    required this.totalMs,
+    required this.buildMs,
+    required this.rasterMs,
+    required this.vsyncMs,
+    required this.layerCacheMb,
+    required this.pictureCacheMb,
+  });
+
+  final DateTime time;
+  final int frameNumber;
+  final double totalMs;
+  final double buildMs;
+  final double rasterMs;
+  final double vsyncMs;
+  final double layerCacheMb;
+  final double pictureCacheMb;
+
+  String get bottleneck {
+    final phases = <MapEntry<String, double>>[
+      MapEntry<String, double>('vsync', vsyncMs),
+      MapEntry<String, double>('raster', rasterMs),
+      MapEntry<String, double>('build', buildMs),
+    ]..sort((a, b) => b.value.compareTo(a.value));
+    final dominant = phases.first;
+    if (dominant.value < 8) return 'balanced';
+    return '${dominant.key}Dominant';
+  }
+}
+
 /// 收集应用运行日志，并在发生未捕获异常时弹出统一的问题反馈引导。
 ///
 /// 日志同时保存在内存和应用私有目录的 JSONL 文件中。闪退发生后，用户下次
@@ -43,11 +78,12 @@ class BugReportController with WidgetsBindingObserver {
   static final BugReportController instance = BugReportController._();
 
   static const String _channelName = 'com.qikexing.echotone/bug_report';
-  static const int _maxLogs = 1000;
-  static const int _maxErrorLogs = 200;
-  static const int _maxPerformanceLogs = 300;
-  static const int _maxLanLogs = 500;
-  static const int _maxUiLogs = 400;
+  static const int _maxLogs = 1400;
+  static const int _maxErrorLogs = 260;
+  static const int _maxPerformanceLogs = 420;
+  static const int _maxLanLogs = 600;
+  static const int _maxUiLogs = 520;
+  static const int _maxFrameSamples = 7200;
   static const Duration _crashWindow = Duration(seconds: 15);
 
   final MethodChannel _channel = const MethodChannel(_channelName);
@@ -57,6 +93,7 @@ class BugReportController with WidgetsBindingObserver {
   final List<_LogEntry> _lanEntries = <_LogEntry>[];
   final List<_LogEntry> _uiEntries = <_LogEntry>[];
   final List<String> _nativeCrashReports = <String>[];
+  final List<_FrameSample> _frameSamples = <_FrameSample>[];
   List<_LogEntry> _pendingExitTail = <_LogEntry>[];
 
   bool _dialogShowing = false;
@@ -64,8 +101,20 @@ class BugReportController with WidgetsBindingObserver {
   IOSink? _sink;
   Timer? _flushTimer;
 
+  DateTime? _startedAt;
+  DateTime? _lastUserInputAt;
+  DateTime? _lastRssAt;
+  String _lastPointerKind = 'unknown';
+  String _activeTab = '控制';
+  String _currentRoute = '/';
+  String _previousRoute = 'unknown';
+  int _routeStackDepth = 0;
+  int _dialogDepth = 0;
+  int _rssMb = 0;
+  bool _tabTransitioning = false;
+
   static final RegExp _performancePattern = RegExp(
-    r'\[TRACE\]|性能 trace|帧总耗时|慢帧|掉帧|jank|FrameTiming|buildDuration|rasterDuration',
+    r'\[TRACE\]|性能 trace|帧总耗时|慢帧|掉帧|jank|FrameTiming|buildDuration|rasterDuration|FRAME|SUMMARY|vsync|raster|build',
     caseSensitive: false,
   );
   static final RegExp _lanPattern = RegExp(
@@ -76,9 +125,11 @@ class BugReportController with WidgetsBindingObserver {
   );
   static final RegExp _uiPattern = RegExp(
     r'FlutterError|RenderFlex|overflow|layout|布局|渲染|动画|UI|界面|页面跳转|'
-    r'帧总耗时|光栅|构建耗时|屏幕帧|解码|弹窗|转场|尺寸|溢出|painted|FrameTiming',
+    r'帧总耗时|光栅|构建耗时|屏幕帧|解码|弹窗|转场|尺寸|溢出|painted|FrameTiming|'
+    r'FRAME|SUMMARY|vsync|raster|build|TAB|ACTION|LIFECYCLE|MEMORY',
     caseSensitive: false,
   );
+  static final RegExp _frameLinePattern = RegExp(r'^\[TRACE\]\[FRAME\]');
 
   /// 最近日志文本，供复制、分享和反馈提交使用。
   String get logs => _formatEntries(_entries).join('\n');
@@ -92,6 +143,7 @@ class BugReportController with WidgetsBindingObserver {
   Future<void> initialize() async {
     if (_initialized) return;
     _initialized = true;
+    _startedAt = DateTime.now();
     WidgetsBinding.instance.addObserver(this);
 
     try {
@@ -132,6 +184,7 @@ class BugReportController with WidgetsBindingObserver {
 
       _sink = file.openWrite(mode: FileMode.append);
       _writeRaw(_LogEntry(DateTime.now(), '[SESSION] start'));
+      _logRuntimeContext('启动');
       await _sink?.flush();
 
       try {
@@ -157,9 +210,137 @@ class BugReportController with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    log('[LIFECYCLE] 应用生命周期切换：$state');
     if (state == AppLifecycleState.detached) {
       unawaited(markSessionEnd());
     }
+  }
+
+  @override
+  void didHaveMemoryPressure() {
+    log('[MEMORY] 系统报告内存压力，当前 RSS=${_readRssMb()}MB');
+  }
+
+  /// 记录底部页签切换，供卡顿和 UI 日志还原用户所在页面。
+  void setActiveTab(String tab) {
+    if (_activeTab == tab) return;
+    final previous = _activeTab;
+    _activeTab = tab;
+    log('[UI][TAB] 底部页签切换：$previous -> $tab');
+  }
+
+  void setTabTransitioning(bool active) {
+    if (_tabTransitioning == active) return;
+    _tabTransitioning = active;
+    log(active
+        ? '[UI][TAB] 底部页签转场开始：$_activeTab'
+        : '[UI][TAB] 底部页签转场结束：$_activeTab');
+  }
+
+  /// 记录全局指针活动时间和输入类型；不记录具体坐标，避免把屏幕内容带入日志。
+  void recordPointerActivity(PointerEvent event) {
+    if (event is! PointerDownEvent && event is! PointerUpEvent) return;
+    _lastUserInputAt = DateTime.now();
+    _lastPointerKind = event.kind.name;
+  }
+
+  void recordUserAction(String action) {
+    _lastUserInputAt = DateTime.now();
+    log('[UI][ACTION] $action');
+  }
+
+  void _logRuntimeContext(String stage) {
+    try {
+      log('[DEVICE] $stage $_runtimeContext');
+    } catch (_) {}
+  }
+
+  String get _deviceHeader => '[DEVICE] $_runtimeContext';
+
+  String get _runtimeContext {
+    final view = WidgetsBinding.instance.platformDispatcher.views.firstOrNull;
+    final physicalSize = view?.physicalSize ?? Size.zero;
+    final dpr = view?.devicePixelRatio ?? 1;
+    final orientation = physicalSize.width >= physicalSize.height
+        ? 'landscape'
+        : 'portrait';
+    final startedAt = _startedAt ??= DateTime.now();
+    final uptime = DateTime.now().difference(startedAt).inSeconds.toString();
+    return 'app=${AppVersion.versionName}(${AppVersion.versionCode}) '
+        'screen=${physicalSize.width.toStringAsFixed(0)}x'
+        '${physicalSize.height.toStringAsFixed(0)}px dpr=${dpr.toStringAsFixed(2)} '
+        'orientation=$orientation uptime=${uptime}s '
+        'rss=${_readRssMb()}MB currentRoute=$_currentRoute '
+        'tab=$_activeTab tabAnim=${_tabTransitioning ? 'active' : 'idle'} '
+        'stack=$_routeStackDepth dialogs=$_dialogDepth';
+  }
+
+  String _compactContext() {
+    final idleMs = _lastUserInputAt == null
+        ? -1
+        : DateTime.now().difference(_lastUserInputAt!).inMilliseconds;
+    return 'route=$_currentRoute tab=$_activeTab tabAnim=${_tabTransitioning ? 'active' : 'idle'} '
+        'stack=$_routeStackDepth dialogs=$_dialogDepth idle=${idleMs}ms '
+        'input=$_lastPointerKind rss=${_readRssMb()}MB';
+  }
+
+  int _readRssMb() {
+    final now = DateTime.now();
+    if (_lastRssAt != null &&
+        now.difference(_lastRssAt!).inMilliseconds < 2000) {
+      return _rssMb;
+    }
+    try {
+      _rssMb = ProcessInfo.currentRss ~/ 1024;
+    } catch (_) {
+      // 某些平台不支持 RSS 查询时保留上一次值。
+    }
+    _lastRssAt = now;
+    return _rssMb;
+  }
+
+  void _onRoutePushed(Route<dynamic>? route, Route<dynamic>? previous) {
+    final routeName = _routeName(route);
+    _previousRoute = _currentRoute;
+    _currentRoute = routeName;
+    _routeStackDepth += 1;
+    if (route is DialogRoute<dynamic> || route is RawDialogRoute<dynamic>) {
+      _dialogDepth += 1;
+    }
+    log(
+      '页面跳转：${_routeName(previous)} -> $routeName '
+      '[routeStack=$_routeStackDepth dialogs=$_dialogDepth]',
+    );
+  }
+
+  void _onRoutePopped(Route<dynamic>? route, Route<dynamic>? previous) {
+    final poppedName = _routeName(route);
+    if (route is DialogRoute<dynamic> || route is RawDialogRoute<dynamic>) {
+      _dialogDepth = math.max(0, _dialogDepth - 1);
+    }
+    _routeStackDepth = math.max(0, _routeStackDepth - 1);
+    _currentRoute = _routeName(previous);
+    log(
+      '页面返回：$poppedName -> $_currentRoute '
+      '[routeStack=$_routeStackDepth dialogs=$_dialogDepth]',
+    );
+  }
+
+  void _onRouteReplaced(Route<dynamic>? newRoute, Route<dynamic>? oldRoute) {
+    final newName = _routeName(newRoute);
+    _previousRoute = _routeName(oldRoute);
+    _currentRoute = newName;
+    log(
+      '页面替换：$_previousRoute -> $newName '
+      '[routeStack=$_routeStackDepth dialogs=$_dialogDepth]',
+    );
+  }
+
+  String _routeName(Route<dynamic>? route) {
+    if (route == null) return 'unknown';
+    final name = route.settings.name;
+    if (name != null && name.trim().isNotEmpty) return name;
+    return route.runtimeType.toString();
   }
 
   /// 开始记录 Flutter 帧耗时，作为卡顿/掉帧反馈的性能 trace 来源。
@@ -167,18 +348,90 @@ class BugReportController with WidgetsBindingObserver {
     WidgetsBinding.instance.addTimingsCallback((timings) {
       for (final timing in timings) {
         final totalMs = timing.totalSpan.inMicroseconds / 1000;
-        if (totalMs < 16) continue;
         final buildMs = timing.buildDuration.inMicroseconds / 1000;
         final rasterMs = timing.rasterDuration.inMicroseconds / 1000;
         final vsyncMs = timing.vsyncOverhead.inMicroseconds / 1000;
+        final sample = _FrameSample(
+          time: DateTime.now(),
+          frameNumber: timing.frameNumber,
+          totalMs: totalMs,
+          buildMs: buildMs,
+          rasterMs: rasterMs,
+          vsyncMs: vsyncMs,
+          layerCacheMb: timing.layerCacheMegabytes,
+          pictureCacheMb: timing.pictureCacheMegabytes,
+        );
+        _frameSamples.add(sample);
+        while (_frameSamples.length > _maxFrameSamples) {
+          _frameSamples.removeAt(0);
+        }
+
+        if (totalMs < 16) continue;
         log(
-          '[TRACE][FRAME] total=${totalMs.toStringAsFixed(1)}ms '
+          '[TRACE][FRAME] frame=${timing.frameNumber} '
+          'total=${totalMs.toStringAsFixed(1)}ms '
           'build=${buildMs.toStringAsFixed(1)}ms '
           'raster=${rasterMs.toStringAsFixed(1)}ms '
-          'vsyncOverhead=${vsyncMs.toStringAsFixed(1)}ms',
+          'vsyncOverhead=${vsyncMs.toStringAsFixed(1)}ms '
+          'bottleneck=${sample.bottleneck} '
+          'layerCache=${sample.layerCacheMb.toStringAsFixed(1)}MB '
+          'pictureCache=${sample.pictureCacheMb.toStringAsFixed(1)}MB '
+          '${_compactContext()}',
         );
       }
     });
+  }
+
+  String _frameSummary({Duration window = const Duration(seconds: 15)}) {
+    final cutoff = DateTime.now().subtract(window);
+    final samples =
+        _frameSamples.where((sample) => sample.time.isAfter(cutoff)).toList();
+    if (samples.isEmpty) {
+      return '[TRACE][SUMMARY] 近${window.inSeconds}秒没有帧采样；'
+          '若日志来自闪退前会话，帧统计只保留在当次运行内存中。';
+    }
+
+    double average(double Function(_FrameSample) value) {
+      return samples.map(value).reduce((a, b) => a + b) / samples.length;
+    }
+
+    List<double> sortedValues(double Function(_FrameSample) value) {
+      return samples.map(value).toList()..sort();
+    }
+
+    double percentile(List<double> sorted, double p) {
+      if (sorted.isEmpty) return 0;
+      final index = (p * (sorted.length - 1)).round().clamp(0, sorted.length - 1);
+      return sorted[index];
+    }
+
+    final totals = sortedValues((sample) => sample.totalMs);
+    final slow = samples.where((sample) => sample.totalMs >= 16).toList();
+    final dominantCounts = <String, int>{
+      'vsyncDominant': 0,
+      'rasterDominant': 0,
+      'buildDominant': 0,
+      'balanced': 0,
+    };
+    for (final sample in samples) {
+      dominantCounts[sample.bottleneck] =
+          (dominantCounts[sample.bottleneck] ?? 0) + 1;
+    }
+    final maxSample = samples.reduce(
+      (a, b) => a.totalMs >= b.totalMs ? a : b,
+    );
+
+    return '[TRACE][SUMMARY] window=${window.inSeconds}s '
+        'samples=${samples.length} slow=${slow.length} '
+        'avgTotal=${average((s) => s.totalMs).toStringAsFixed(1)}ms '
+        'p50=${percentile(totals, 0.50).toStringAsFixed(1)}ms '
+        'p95=${percentile(totals, 0.95).toStringAsFixed(1)}ms '
+        'p99=${percentile(totals, 0.99).toStringAsFixed(1)}ms '
+        'max=${maxSample.totalMs.toStringAsFixed(1)}ms@frame${maxSample.frameNumber} '
+        'avgBuild=${average((s) => s.buildMs).toStringAsFixed(1)}ms '
+        'avgRaster=${average((s) => s.rasterMs).toStringAsFixed(1)}ms '
+        'avgVsync=${average((s) => s.vsyncMs).toStringAsFixed(1)}ms '
+        'dominant=${dominantCounts.entries.map((e) => '${e.key}:${e.value}').join(',')}';
   }
 
   void log(String message) {
@@ -287,39 +540,72 @@ class BugReportController with WidgetsBindingObserver {
   List<String> _lagLogs() {
     final result = <String>[
       '# 卡顿性能 trace（慢帧阈值 16ms）',
+      _deviceHeader,
+      _frameSummary(window: const Duration(seconds: 15)),
+      _frameSummary(window: const Duration(seconds: 60)),
     ];
     if (_performanceEntries.isEmpty) {
       result.add('# 本次未捕获到慢帧 trace，以下为最近 15 秒运行日志。');
     } else {
-      result.addAll(_formatEntries(_performanceEntries));
+      result
+        ..add('# 慢帧明细（含当前路由、页签、弹窗数、输入空闲时间和内存）')
+        ..addAll(_formatEntries(_performanceEntries));
     }
     result
-      ..add('# 卡顿前后 15 秒操作与异常上下文')
-      ..addAll(_formatEntries(_recentEntries(_crashWindow, max: 120)));
-    return _capLines(result, 280);
+      ..add('# 卡顿前后 15 秒操作、页面跳转与异常上下文')
+      ..addAll(_formatEntries(
+        _recentEntries(
+          _crashWindow,
+          max: 260,
+          excludePattern: _frameLinePattern,
+        ),
+      ));
+    return _capLines(result, 700);
   }
 
   List<String> _uiLogs() {
     final result = <String>[
       '# 动画/UI/渲染/布局异常日志',
+      _deviceHeader,
+      _frameSummary(window: const Duration(seconds: 15)),
+      _frameSummary(window: const Duration(seconds: 60)),
     ];
     if (_uiEntries.isEmpty) {
       result.add('# 本次未捕获到明确的 UI/渲染异常，以下为最近 15 秒界面与帧日志。');
     } else {
-      result.addAll(_formatEntries(_uiEntries));
+      result
+        ..add('# UI、路由、页签、生命周期与帧明细')
+        ..addAll(_formatEntries(_uiEntries));
     }
     result
       ..add('# UI 问题前后 15 秒操作上下文')
-      ..addAll(_formatEntries(_recentEntries(_crashWindow, max: 120)));
-    return _capLines(result, 280);
+      ..addAll(_formatEntries(
+        _recentEntries(
+          _crashWindow,
+          max: 260,
+          excludePattern: _frameLinePattern,
+        ),
+      ));
+    return _capLines(result, 700);
   }
 
   List<String> _crashLogs() {
     final result = <String>[];
     if (_nativeCrashReports.isNotEmpty) {
       result
-        ..add('# 原生崩溃栈')
+        ..add('# 原生崩溃栈（保留原生来源日志）')
         ..addAll(_nativeCrashReports);
+    }
+
+    result
+      ..add('# 本次启动运行上下文')
+      ..add(_deviceHeader);
+
+    if (_pendingExitTail.isEmpty) {
+      result
+        ..add('# 最近帧统计')
+        ..add(_frameSummary(window: const Duration(seconds: 15)))
+        ..add(_frameSummary(window: const Duration(seconds: 60)));
     }
 
     result
@@ -328,7 +614,7 @@ class BugReportController with WidgetsBindingObserver {
 
     final exitTail = _pendingExitTail.isNotEmpty
         ? _pendingExitTail
-        : _recentEntries(_crashWindow, max: 160);
+        : _recentEntries(_crashWindow, max: 260);
     result
       ..add('# 退出前 15 秒操作、卡顿 trace 与连接状态')
       ..addAll(_formatEntries(exitTail));
@@ -340,28 +626,38 @@ class BugReportController with WidgetsBindingObserver {
         '以下为退出前可保留的运行日志。',
       );
     }
-    return _capLines(result, 320);
+    return _capLines(result, 760);
   }
 
   List<String> _lanLogs() {
     final result = <String>[
       '# 局域网发现、连接与控制通道日志',
+      _deviceHeader,
     ];
     if (_lanEntries.isEmpty) {
       result.add('# 本次未捕获到局域网专项日志，以下为最近 15 秒运行日志。');
     } else {
-      result.addAll(_formatEntries(_lanEntries));
+      result
+        ..add('# 局域网专项明细')
+        ..addAll(_formatEntries(_lanEntries));
     }
     result
-      ..add('# 局域网问题前后 15 秒上下文')
-      ..addAll(_formatEntries(_recentEntries(_crashWindow, max: 120)));
-    return _capLines(result, 300);
+      ..add('# 局域网问题前后 15 秒页面与操作上下文')
+      ..addAll(_formatEntries(
+        _recentEntries(
+          _crashWindow,
+          max: 220,
+          excludePattern: _frameLinePattern,
+        ),
+      ));
+    return _capLines(result, 700);
   }
 
   List<String> _recentContext() {
-    final entries = _recentEntries(const Duration(seconds: 30), max: 180);
+    final entries = _recentEntries(const Duration(seconds: 30), max: 260);
     return <String>[
       '# 最近运行日志',
+      _deviceHeader,
       ..._formatEntries(entries),
     ];
   }
@@ -369,12 +665,14 @@ class BugReportController with WidgetsBindingObserver {
   List<_LogEntry> _recentEntries(
     Duration window, {
     RegExp? pattern,
+    RegExp? excludePattern,
     int max = 160,
   }) {
     final cutoff = DateTime.now().subtract(window);
     final matched = _entries.where((entry) {
       if (entry.time.isBefore(cutoff)) return false;
-      return pattern == null || pattern.hasMatch(entry.message);
+      if (pattern != null && !pattern.hasMatch(entry.message)) return false;
+      return excludePattern == null || !excludePattern.hasMatch(entry.message);
     }).toList();
     if (matched.length <= max) return matched;
     return matched.sublist(matched.length - max);
@@ -463,28 +761,16 @@ class BugReportController with WidgetsBindingObserver {
 class BugReportNavigatorObserver extends NavigatorObserver {
   @override
   void didPush(Route<dynamic>? route, Route<dynamic>? previousRoute) {
-    BugReportController.instance.log(
-      '页面跳转：${_routeName(previousRoute)} -> ${_routeName(route)}',
-    );
+    BugReportController.instance._onRoutePushed(route, previousRoute);
   }
 
   @override
   void didPop(Route<dynamic>? route, Route<dynamic>? previousRoute) {
-    BugReportController.instance.log(
-      '页面返回：${_routeName(route)} -> ${_routeName(previousRoute)}',
-    );
+    BugReportController.instance._onRoutePopped(route, previousRoute);
   }
 
   @override
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
-    BugReportController.instance.log(
-      '页面替换：${_routeName(oldRoute)} -> ${_routeName(newRoute)}',
-    );
-  }
-
-  String _routeName(Route<dynamic>? route) {
-    final name = route?.settings.name;
-    if (name != null && name.trim().isNotEmpty) return name;
-    return route?.runtimeType.toString() ?? 'unknown';
+    BugReportController.instance._onRouteReplaced(newRoute, oldRoute);
   }
 }
