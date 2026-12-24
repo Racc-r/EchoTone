@@ -6,6 +6,7 @@ import 'package:flutter_miuix/miuix.dart';
 
 import '../account/account_controller.dart';
 import '../account/api_client.dart';
+import '../core/account_username.dart';
 import '../core/adaptive_layout.dart';
 import '../core/native_fallback.dart';
 import '../core/verification_code.dart';
@@ -881,7 +882,7 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
         identifier: identifier,
         verificationCode: code,
         password: password,
-        username: '',
+        username: buildTemporaryUsername(identifier),
         nickname: '',
         bio: '',
       );
