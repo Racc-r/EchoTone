@@ -21,8 +21,8 @@ class EchoUiSpec {
   // 间距 token：页面、卡片与列表统一复用，禁止各页面另起一套数值。
   // ---------------------------------------------------------------------------
 
-  /// 卡片外边距：配合页面骨架边距收窄，让卡片更宽、页面内容更饱满。
-  static const EdgeInsets cardMargin = EdgeInsets.fromLTRB(8, 0, 8, 8);
+  /// 卡片外边距：左右边距保持现状，纵向间距统一交给 [cardGap]。
+  static const EdgeInsets cardMargin = EdgeInsets.fromLTRB(8, 0, 8, 0);
 
   /// 分组卡片内边距。
   static const EdgeInsets cardPadding = EdgeInsets.all(18);
@@ -30,8 +30,8 @@ class EchoUiSpec {
   /// 页面标题到下方标签栏 / 卡片的间距。
   static const double sectionTitleGap = 12;
 
-  /// 相邻分组卡片之间的基础间距；卡片自身底部仍保留少量间隔。
-  static const double cardGap = 12;
+  /// 相邻分组卡片之间的基础间距；参考系统设置分组卡片的紧凑留白。
+  static const double cardGap = 10;
 
   /// 列表内相邻行之间的间距。
   static const double listRowGap = 12;
