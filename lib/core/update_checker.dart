@@ -59,9 +59,9 @@ class UpdateChecker {
 
   /// 与 android/app/build.gradle.kts 的 Release `versionCode` 保持一致。
   /// 更新判断只比较整数 versionCode，不比较 versionName 或构建日期。
-  static const int currentVersionCode = 102;
+  static const int currentVersionCode = 103;
   static const String currentVersionName =
-      'BETA-0.1.0.2-261224.0.1';
+      'BETA-0.1.0.3-261224.0.1';
 
   static const String _apiHost =
       'https://echotone.xingchenwang.cn/api/v1/app/release';
