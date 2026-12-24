@@ -64,6 +64,38 @@ void main() {
   );
 }
 
+/// 发现新版本时使用统一的双按钮弹窗；确认后交给系统浏览器下载 APK。
+Future<void> showUpdateAvailableDialog(
+  BuildContext context,
+  AppReleaseInfo release,
+) async {
+  final notes = release.notes.trim();
+  final message = notes.isEmpty
+      ? '新版本 ${release.versionName} 已发布。'
+      : '新版本 ${release.versionName}\n$notes';
+
+  final goUpdate = await showEchoConfirmDialog(
+    context,
+    title: '发现新版本',
+    message: message,
+    confirmText: '立即更新',
+    cancelText: '稍后再说',
+    icon: Icons.system_update_outlined,
+  );
+  if (goUpdate != true) return;
+
+  final opened = await UpdateChecker.openDownload(release);
+  if (!opened && context.mounted) {
+    await showEchoAlertDialog(
+      context,
+      title: '无法打开下载',
+      message: '请用手机浏览器访问：\n${release.releaseUrl}',
+      actionText: '知道了',
+      icon: Icons.cloud_off_outlined,
+    );
+  }
+}
+
 class _HyperOsPageTransitionsBuilder extends PageTransitionsBuilder {
   const _HyperOsPageTransitionsBuilder();
 
@@ -3435,12 +3467,7 @@ class _ProfileTabState extends State<ProfileTab> {
     if (!mounted || release == null) return;
     await Future<void>.delayed(const Duration(milliseconds: 350));
     if (!mounted) return;
-    await showEchoAlertDialog(
-      context,
-      title: '发现新版本',
-      message: '新版本 ${release.versionName}\n${release.notes}',
-      actionText: '知道了',
-    );
+    await showUpdateAvailableDialog(context, release);
   }
 
   @override
@@ -3780,15 +3807,9 @@ class _SettingsPageState extends State<_SettingsPage> {
     switch (result.status) {
       case UpdateCheckStatus.available:
         final release = result.release;
-        final notes = release?.notes.trim() ?? '';
-        await showEchoAlertDialog(
-          context,
-          title: '发现新版本',
-          message: notes.isEmpty
-              ? '新版本 ${release?.versionName ?? ''} 已发布。'
-              : '新版本 ${release?.versionName ?? ''}\n$notes',
-          actionText: '知道了',
-        );
+        if (release != null) {
+          await showUpdateAvailableDialog(context, release);
+        }
       case UpdateCheckStatus.upToDate:
         await showEchoAlertDialog(
           context,
