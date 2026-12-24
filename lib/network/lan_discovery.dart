@@ -32,12 +32,26 @@ class LanDiscovery with WidgetsBindingObserver {
   void Function(LanEndpoint endpoint)? onPeerClosed;
   IncomingConnectionGate? _connectionGate;
   final WifiMulticastController _multicast = WifiMulticastController.instance;
+  bool _discoveryWanted = false;
+  String? _lastDiscoveryError;
+  String? _lastBroadcastSendError;
+  DateTime? _lastBroadcastSendErrorAt;
+  int _receivedBroadcastCount = 0;
+  int _sentBroadcastCount = 0;
 
   LanDiscovery() {
     WidgetsBinding.instance.addObserver(this);
   }
 
   Stream<LanEndpoint> get found => _found.stream;
+
+  bool get isDiscovering => _datagram != null;
+
+  String? get discoveryError => _lastDiscoveryError;
+
+  int get receivedBroadcastCount => _receivedBroadcastCount;
+
+  int get sentBroadcastCount => _sentBroadcastCount;
 
   /// 主控端发起连接前登记本机主动连接，供被控端判断是否属于双方同时互连。
   void markOutgoingAttempt(LanEndpoint endpoint) {
@@ -169,9 +183,9 @@ class LanDiscovery with WidgetsBindingObserver {
 
   /// 主控端启动 UDP 端点监听。
   Future<void> startDiscovery({bool rebind = false}) async {
+    _discoveryWanted = true;
     if (rebind) {
-      _datagram?.close();
-      _datagram = null;
+      await _closeDatagram();
     }
     if (_datagram != null) return;
     try {
@@ -179,8 +193,12 @@ class LanDiscovery with WidgetsBindingObserver {
         InternetAddress.anyIPv4,
         discoveryPort,
       );
-    } catch (_) {
+    } catch (error) {
       _datagram = null;
+      _lastDiscoveryError = 'UDP $discoveryPort 监听失败：$error';
+      BugReportController.instance.log(
+        '局域网发现 UDP 监听失败：$error',
+      );
       return;
     }
     if (_datagram == null) return;
@@ -189,42 +207,76 @@ class LanDiscovery with WidgetsBindingObserver {
     try {
       _sender ??= await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
       _sender!.broadcastEnabled = true;
-    } catch (_) {
+    } catch (error) {
       _sender = null;
+      BugReportController.instance.log(
+        '局域网广播发送 Socket 初始化失败：$error',
+      );
     }
     if (_datagram == null) return;
     await _multicast.acquire();
     if (_datagram == null) return;
+    _lastDiscoveryError = null;
+    BugReportController.instance.log(
+      '局域网发现监听已启动：UDP $discoveryPort',
+    );
     _datagram!.listen((event) {
       if (event != RawSocketEvent.read) return;
       final datagram = _datagram?.receive();
       if (datagram == null) return;
+      _receivedBroadcastCount++;
       try {
         final map =
             jsonDecode(utf8.decode(datagram.data)) as Map<String, dynamic>;
         final endpoint = LanEndpoint.fromMap(map);
         if (_isSelfAnnouncement(endpoint)) return;
+        _lastDiscoveryError = null;
         _found.add(endpoint);
-      } catch (_) {
-        // 忽略损坏的发现广播包。
+      } catch (error) {
+        _lastDiscoveryError = 'UDP $discoveryPort 广播解析失败：$error';
+        BugReportController.instance.log(
+          '局域网发现广播解析失败：$error',
+        );
       }
     });
   }
 
+  Future<void> _closeDatagram() async {
+    final datagram = _datagram;
+    _datagram = null;
+    datagram?.close();
+  }
+
   Future<void> _startAdvertiser(LanEndpoint endpoint) async {
     await startDiscovery();
+    final targets = await _broadcastAddresses();
+    BugReportController.instance.log(
+      '被控端开始局域网广播：${endpoint.host}:${endpoint.port}，'
+      '目标 ${targets.map((address) => address.address).join(', ')}',
+    );
     _advertiseTimer ??= Timer.periodic(const Duration(seconds: 2), (_) async {
       final datagram = _datagram;
       if (datagram == null) return;
       final payload = utf8.encode(jsonEncode(endpoint.toMap()));
       final sender = _sender ?? _datagram;
       if (sender == null) return;
-      final targets = await _broadcastAddresses();
-      for (final target in targets) {
+      final broadcastTargets = await _broadcastAddresses();
+      for (final target in broadcastTargets) {
         try {
           sender.send(payload, target, discoveryPort);
+          _sentBroadcastCount++;
         } on SocketException catch (error) {
-          BugReportController.instance.log('配对 UDP 广播失败：$error');
+          final now = DateTime.now();
+          if (_lastBroadcastSendError != error.message ||
+              _lastBroadcastSendErrorAt == null ||
+              now.difference(_lastBroadcastSendErrorAt!) >
+                  const Duration(seconds: 10)) {
+            _lastBroadcastSendError = error.message;
+            _lastBroadcastSendErrorAt = now;
+            BugReportController.instance.log(
+              '局域网广播发送失败 ${target.address}：$error',
+            );
+          }
         }
       }
     });
@@ -253,8 +305,9 @@ class LanDiscovery with WidgetsBindingObserver {
     } catch (_) {
       // 无法枚举网卡时退回受限广播地址。
     }
-    if (addresses.isEmpty) {
-      addresses.add(InternetAddress('255.255.255.255'));
+    final limitedBroadcast = InternetAddress('255.255.255.255');
+    if (!addresses.contains(limitedBroadcast)) {
+      addresses.add(limitedBroadcast);
     }
     _cachedBroadcastAddresses = addresses;
     return addresses;
@@ -301,22 +354,28 @@ class LanDiscovery with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _server != null) {
-      _cachedBroadcastAddresses = null;
+    if (state != AppLifecycleState.resumed) return;
+    _cachedBroadcastAddresses = null;
+    if (_server != null) {
+      unawaited(startDiscovery(rebind: true));
+    } else if (_discoveryWanted) {
       unawaited(startDiscovery(rebind: true));
     }
   }
 
   Future<void> stop() async {
     WidgetsBinding.instance.removeObserver(this);
+    _discoveryWanted = false;
     await _closeHostListener();
-    _datagram?.close();
-    _datagram = null;
+    await _closeDatagram();
     _sender?.close();
     _sender = null;
     _cachedBroadcastAddresses = null;
     _localHosts.clear();
     _localDeviceId = null;
+    _lastDiscoveryError = null;
+    _lastBroadcastSendError = null;
+    _lastBroadcastSendErrorAt = null;
     unawaited(_multicast.release());
     await _found.close();
   }
