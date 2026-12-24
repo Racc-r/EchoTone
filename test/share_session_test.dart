@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:remote_control_app/network/lan_endpoint.dart';
 import 'package:remote_control_app/network/share_message.dart';
@@ -114,6 +116,19 @@ void main() {
     session.debugPruneStalePeers();
 
     expect(session.peers.map((peer) => peer.host), ['192.168.1.21']);
+  });
+
+  test('已关闭 Socket 读取远端地址时安全返回空值', () async {
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final socket = await Socket.connect(
+      InternetAddress.loopbackIPv4,
+      server.port,
+    );
+    await server.close();
+    await socket.close();
+
+    final session = ShareSession();
+    expect(session.debugSafeRemoteAddress(socket), isNull);
   });
 
   test('文件消息进度可更新且原消息保持不变', () {
