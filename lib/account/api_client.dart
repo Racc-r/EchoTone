@@ -76,7 +76,20 @@ class ApiClient {
             ? <String, dynamic>{}
             : jsonDecode(text) as Map<String, dynamic>;
       } catch (_) {
-        throw ApiException(response.statusCode, '服务器返回了无法解析的内容');
+        final preview = text.trim().replaceAll(RegExp(r'\s+'), ' ');
+        if (response.statusCode == HttpStatus.notFound) {
+          throw ApiException(
+            response.statusCode,
+            '接口不存在或当前服务器版本尚未支持该操作（HTTP 404）',
+          );
+        }
+        final detail = preview.isEmpty
+            ? ''
+            : '：${preview.length > 100 ? preview.substring(0, 100) : preview}';
+        throw ApiException(
+          response.statusCode,
+          '服务器返回了无法解析的内容（HTTP ${response.statusCode}$detail）',
+        );
       }
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
