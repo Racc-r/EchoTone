@@ -466,12 +466,14 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
 
   /// 发送一屏编码码流。分片头使用 JSON，分片载荷沿用文件帧的原始二进制格式。
   Future<void> sendScreenFrame(ScreenFrame frame) async {
-    if (!isConnected || !_authenticated) return;
+    final socket = _socket;
+    if (!isConnected || !_authenticated || socket == null) return;
     for (final packet in _framePacketizer.split(frame)) {
-      _socket?.add(utf8.encode('${jsonEncode(packet.toHeader())}\n'));
-      _socket?.add(packet.payload);
+      socket.add(utf8.encode('${jsonEncode(packet.toHeader())}\n'));
+      socket.add(packet.payload);
     }
-    await _socket?.flush();
+    // 实时帧不逐帧 flush：flush 会把 IOSink 切到绑定流状态，高频连续写帧时
+    // 下一帧 add 会触发 `StreamSink is bound to a stream`。TCP 自身缓冲即可。
   }
 
   /// 通知对端屏幕采集已开始/停止。停止后主控端应释放解码器并禁用触控。

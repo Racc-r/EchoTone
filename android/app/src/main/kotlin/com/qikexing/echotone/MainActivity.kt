@@ -23,12 +23,16 @@ import android.media.projection.MediaProjectionManager
 import android.provider.MediaStore
 import android.provider.Settings
 import android.telephony.TelephonyManager
+import android.graphics.Point
 import android.util.Base64
 import android.view.Surface
 import android.view.WindowManager
 import android.content.res.Configuration
 import android.webkit.MimeTypeMap
 import java.io.File
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 import androidx.core.app.ActivityCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -110,6 +114,11 @@ class MainActivity : FlutterActivity() {
                     val message = call.argument<String>("message").orEmpty()
                     val logs = call.argument<String>("logs").orEmpty()
                     runOnUiThread { showFeedbackDialog(title, message, logs) }
+                    result.success(true)
+                }
+                "copyLogs" -> {
+                    val logs = call.argument<String>("logs").orEmpty()
+                    runOnUiThread { copyLogs(logs) }
                     result.success(true)
                 }
                 else -> result.notImplemented()
@@ -569,6 +578,40 @@ class MainActivity : FlutterActivity() {
         result.success(true)
     }
 
+    private fun captureScreenSize(
+        fallbackWidth: Int,
+        fallbackHeight: Int,
+    ): Pair<Int, Int> {
+        val windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        var rawWidth = 0
+        var rawHeight = 0
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = windowManager.currentWindowMetrics.bounds
+            rawWidth = bounds.width()
+            rawHeight = bounds.height()
+        } else {
+            @Suppress("DEPRECATION")
+            val display = windowManager.defaultDisplay
+            val point = Point()
+            @Suppress("DEPRECATION")
+            display.getRealSize(point)
+            rawWidth = point.x
+            rawHeight = point.y
+        }
+
+        if (rawWidth <= 0 || rawHeight <= 0) {
+            return fallbackWidth to fallbackHeight
+        }
+
+        val shortSide = min(rawWidth, rawHeight)
+        val longSide = max(rawWidth, rawHeight)
+        val scale = min(1.0, min(1080.0 / shortSide, 1920.0 / longSide))
+        val width = ((rawWidth * scale).roundToInt() / 2) * 2
+        val height = ((rawHeight * scale).roundToInt() / 2) * 2
+        return width.coerceAtLeast(2) to height.coerceAtLeast(2)
+    }
+
     private fun startCapture(
         call: io.flutter.plugin.common.MethodCall,
         result: MethodChannel.Result,
@@ -582,8 +625,10 @@ class MainActivity : FlutterActivity() {
             return
         }
 
-        val width = call.argument<Int>("width") ?: 1280
-        val height = call.argument<Int>("height") ?: 720
+        val requestedWidth = call.argument<Int>("width") ?: 1280
+        val requestedHeight = call.argument<Int>("height") ?: 720
+        val (captureWidth, captureHeight) =
+            captureScreenSize(requestedWidth, requestedHeight)
         val fps = call.argument<Int>("fps") ?: 30
         val bitrate = call.argument<Int>("bitrate") ?: 4_000_000
         val resultCode = projectionResultCode
@@ -621,7 +666,12 @@ class MainActivity : FlutterActivity() {
                         throw IllegalStateException("无法获取屏幕采集授权")
                     }
                     pendingProjection = projection
-                    screenMediaCodec.prepareEncoder(width, height, fps, bitrate)
+                    screenMediaCodec.prepareEncoder(
+                        captureWidth,
+                        captureHeight,
+                        fps,
+                        bitrate,
+                    )
                     screenMediaCodec.attachProjection(projection)
                     result.success(true)
                 } catch (error: Exception) {

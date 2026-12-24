@@ -4,12 +4,12 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'core/adaptive_layout.dart';
 import 'core/announcement_store.dart';
+import 'core/app_version.dart';
 import 'core/bug_report.dart';
 import 'core/content_audit.dart';
 import 'core/connection_history_store.dart';
@@ -35,6 +35,7 @@ import 'account/account_controller.dart';
 import 'ui/account_profile.dart';
 import 'ui/echo_layout.dart';
 import 'ui/echo_ui.dart';
+import 'ui/feedback_pages.dart';
 import 'ui/remote_share_panel.dart';
 import 'ui/share_history_page.dart';
 
@@ -45,6 +46,7 @@ void main() {
     () async {
       WidgetsFlutterBinding.ensureInitialized();
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      report.startPerformanceMonitoring();
 
       // 顶层异常兜底：权限插件或初始化异常不能直接把主流程拖成闪退。
       FlutterError.onError = (details) {
@@ -2007,7 +2009,7 @@ class _PeerPanelState extends State<_PeerPanel> {
             connected && widget.session.status.contains(peer.host);
         return Padding(
           key: ValueKey('${peer.host}:${peer.port}'),
-          padding: const EdgeInsets.only(bottom: EchoUiSpec.listRowGap),
+          padding: const EdgeInsets.only(bottom: EchoUiSpec.cardGap),
           child: _PeerCard(
             peer: peer,
             connected: isConnectedPeer,
@@ -2029,7 +2031,7 @@ class _LocalPeerCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = MiuixTheme.of(context).colors;
     return EchoCard(
-      margin: const EdgeInsets.only(bottom: EchoUiSpec.listRowGap),
+      margin: const EdgeInsets.only(bottom: EchoUiSpec.cardGap),
       padding: const EdgeInsets.symmetric(
         horizontal: EchoUiSpec.spaceMd,
         vertical: EchoUiSpec.spaceSm,
@@ -3275,12 +3277,17 @@ class _AccessibilityGuide extends StatelessWidget {
 
 class UpdateAnnouncementDialog extends StatefulWidget {
   static const String announcementBody = '''
-【更新公告】EchoTone BETA-0.1.0.3-261224.0.1版本现已发布，感谢大家的等待，欢迎大家安装体验新版本内容。
+【更新公告】EchoTone BETA-0.1.0.4-261225.0.1版本现已发布，感谢大家的等待，欢迎大家通过下方安装包，安装体验新版本内容，也可在稍后通过软件内版本检测，直接升级至最新版本后，体验新版本内容。
 
 更新日志：
-•修复 邮箱验证码异常提示不正确的问题
-•修复 完善账号资料页面出现异常提示的问题
-•修复 绑定邮箱时异常提示用户名文字使用限制的问题''';
+•新增 设置内显示软件当前版本
+•新增 多分类反馈机制，提升问题反馈接收效率
+•优化 问题反馈弹窗显示效果及反馈提交逻辑
+•优化 问题反馈支持记录软件自身的更多异常问题
+•优化 版本检测到更新时，支持直接跳转并安装升级
+•修复 主控端局域网连接异常的问题
+•修复 主控端与被控端异常无法成功连接的问题
+•修复 投屏画面点击全屏后画面无法展开至最大比例的问题''';
 
   static String get announcementContentKey =>
       sha256.convert(utf8.encode(announcementBody)).toString();
@@ -3907,27 +3914,31 @@ class _SettingsPageState extends State<_SettingsPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const EchoCardHeader(
-            icon: Icons.bug_report_outlined,
+            icon: Icons.feedback_outlined,
             title: '问题反馈',
-            subtitle: '遇到卡顿、闪退或异常时，可在这里打开原生反馈弹窗；运行日志会随反馈内容一并带出。',
+            subtitle: '如您在使用软件的过程中遇到了异常问题，欢迎向我们反馈。我们会尽快处理您的反馈内容。',
           ),
           const SizedBox(height: EchoUiSpec.spaceLg),
           SizedBox(
             width: double.infinity,
             child: EchoButton(
-              onPressed: () => BugReportController.instance.showFeedback(
-                message: '手动反馈：请描述遇到的现象、操作步骤和设备信息。',
-              ),
-              colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+              primary: true,
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const FeedbackHubPage(),
+                  ),
+                );
+              },
               child: const Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   EchoIcon(
-                    icon: Icons.bug_report_outlined,
+                    icon: Icons.forum_outlined,
                     size: EchoUiSpec.iconSizeButton,
                   ),
                   SizedBox(width: EchoUiSpec.spaceSm),
-                  EchoText('反馈问题'),
+                  EchoText('前往反馈问题'),
                 ],
               ),
             ),
@@ -3962,7 +3973,7 @@ class _SettingsPageState extends State<_SettingsPage> {
                     size: EchoUiSpec.iconSizeButton,
                   ),
                   SizedBox(width: EchoUiSpec.spaceSm),
-                  EchoText('查看公告'),
+                  EchoText('查看公告内容'),
                 ],
               ),
             ),
@@ -4006,6 +4017,14 @@ class _SettingsPageState extends State<_SettingsPage> {
                   EchoText(_checkingUpdate ? '检测中…' : '检测版本升级'),
                 ],
               ),
+            ),
+          ),
+          const SizedBox(height: EchoUiSpec.spaceMd),
+          Center(
+            child: EchoText(
+              '当前APP版本：${AppVersion.versionName}',
+              color: MiuixTheme.of(context).colors.onSurfaceVariantSummary,
+              fontSize: EchoUiSpec.fontSizeFootnote,
             ),
           ),
         ],
