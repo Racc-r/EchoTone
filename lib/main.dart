@@ -3173,10 +3173,11 @@ class _AccessibilityGuide extends StatelessWidget {
 
 class UpdateAnnouncementDialog extends StatefulWidget {
   static const String announcementBody = '''
-【更新公告】EchoTone BETA-0.1.0.2-261224.0.1版本现已发布，感谢大家的等待，欢迎大家安装体验新版本内容。
+【更新公告】EchoTone BETA-0.1.0.3-261224.0.1版本现已发布，感谢大家的等待，欢迎大家安装体验新版本内容。
 
 更新日志：
 •修复 邮箱验证码异常提示不正确的问题
+•修复 完善账号资料页面出现异常提示的问题
 •修复 绑定邮箱时异常提示用户名文字使用限制的问题''';
 
   static String get announcementContentKey =>
