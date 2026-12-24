@@ -45,6 +45,7 @@ void main() {
   runZonedGuarded(
     () async {
       WidgetsFlutterBinding.ensureInitialized();
+      await report.initialize();
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       report.startPerformanceMonitoring();
 
@@ -243,7 +244,10 @@ class RemoteControlApp extends StatelessWidget {
             data: AdaptiveLayout.mediaQuery(context),
             child: MaterialApp(
               navigatorKey: NativeFallback.navigatorKey,
-              navigatorObservers: [appRouteObserver],
+              navigatorObservers: [
+                appRouteObserver,
+                BugReportNavigatorObserver(),
+              ],
               title: 'EchoTone',
               debugShowCheckedModeBanner: false,
               scrollBehavior: const EchoAdaptiveScrollBehavior(),
@@ -1387,7 +1391,10 @@ class _ControlPanel extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (landscape) title,
+                  if (landscape) ...[
+                    title,
+                    const SizedBox(height: EchoUiSpec.cardGap),
+                  ],
                   EchoLazyIndexedStack(
                     index: roleIndex,
                     children: [master, host],
@@ -1983,7 +1990,7 @@ class _PeerPanelState extends State<_PeerPanel> {
     final connected = widget.session.isConnected;
 
     return ListView.builder(
-      padding: const EdgeInsets.symmetric(vertical: EchoUiSpec.spaceLg),
+      padding: const EdgeInsets.only(bottom: EchoUiSpec.spaceLg),
       itemCount: itemCount,
       itemBuilder: (context, index) {
         var localIndex = 0;
@@ -2031,7 +2038,7 @@ class _LocalPeerCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = MiuixTheme.of(context).colors;
     return EchoCard(
-      margin: const EdgeInsets.only(bottom: EchoUiSpec.cardGap),
+      margin: EchoUiSpec.cardMargin.copyWith(bottom: EchoUiSpec.cardGap),
       padding: const EdgeInsets.symmetric(
         horizontal: EchoUiSpec.spaceMd,
         vertical: EchoUiSpec.spaceSm,
@@ -2093,7 +2100,7 @@ class _PeerCard extends StatelessWidget {
     const subtitle = '';
 
     return EchoCard(
-      margin: EdgeInsets.zero,
+      margin: EchoUiSpec.cardMargin,
       padding: const EdgeInsets.symmetric(
         horizontal: EchoUiSpec.spaceMd,
         vertical: EchoUiSpec.spaceSm,
@@ -3637,7 +3644,7 @@ class _ProfileTabState extends State<ProfileTab> {
             padding: scrollPadding,
             children: [
               if (landscape) title,
-              const SizedBox(height: EchoUiSpec.spaceLg),
+              const SizedBox(height: EchoUiSpec.cardGap),
               EchoCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

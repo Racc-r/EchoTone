@@ -30,6 +30,7 @@ import android.view.WindowManager
 import android.content.res.Configuration
 import android.webkit.MimeTypeMap
 import java.io.File
+import java.io.PrintWriter
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -120,6 +121,9 @@ class MainActivity : FlutterActivity() {
                     val logs = call.argument<String>("logs").orEmpty()
                     runOnUiThread { copyLogs(logs) }
                     result.success(true)
+                }
+                "consumeNativeCrashLogs" -> {
+                    result.success(consumeNativeCrashLogs())
                 }
                 else -> result.notImplemented()
             }
@@ -702,8 +706,51 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        installNativeCrashHandler()
         ensureNotificationChannel()
         ensureShareMessageChannel()
+    }
+
+    private fun installNativeCrashHandler() {
+        val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            try {
+                val crashDir = File(filesDir, "echotone_logs").apply { mkdirs() }
+                val crashFile = File(
+                    crashDir,
+                    "native_crash_${System.currentTimeMillis()}.txt",
+                )
+                crashFile.writer().use { writer ->
+                    writer.write("time=${System.currentTimeMillis()}\n")
+                    writer.write("thread=${thread.name}\n")
+                    writer.write("device=${Build.MANUFACTURER} ${Build.MODEL}\n")
+                    writer.write("android=${Build.VERSION.RELEASE} (${Build.VERSION.SDK_INT})\n")
+                    throwable.printStackTrace(PrintWriter(writer))
+                }
+            } catch (_: Exception) {
+                // 崩溃日志写入失败时仍交给系统默认处理器。
+            }
+            defaultHandler?.uncaughtException(thread, throwable)
+        }
+    }
+
+    private fun consumeNativeCrashLogs(): String {
+        return try {
+            val crashDir = File(filesDir, "echotone_logs")
+            val files = crashDir.listFiles { file ->
+                file.isFile && file.name.startsWith("native_crash_")
+            }
+                ?.sortedByDescending { it.lastModified() }
+                ?.take(3)
+                .orEmpty()
+            val text = files.mapNotNull { file ->
+                runCatching { file.readText() }.getOrNull()
+            }.joinToString("\n\n")
+            files.forEach { file -> runCatching { file.delete() } }
+            text
+        } catch (_: Exception) {
+            ""
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
