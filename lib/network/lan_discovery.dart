@@ -42,6 +42,7 @@ class LanDiscovery with WidgetsBindingObserver {
   DateTime? _lastBroadcastSendErrorAt;
   int _receivedBroadcastCount = 0;
   int _sentBroadcastCount = 0;
+  final Map<String, DateTime> _lastDiscoveryLogAt = <String, DateTime>{};
 
   LanDiscovery() {
     WidgetsBinding.instance.addObserver(this);
@@ -128,10 +129,16 @@ class LanDiscovery with WidgetsBindingObserver {
         port: socket.remotePort,
         pairingCode: pairingCode,
       );
+      BugReportController.instance.log(
+        '局域网 TCP 接入：${remote.host}:${remote.port}',
+      );
       final gate = _connectionGate;
       final offer = gate?.evaluate(remoteHost: remote.host) ??
           ConnectionOfferDecision.accept();
       if (!offer.accept) {
+        BugReportController.instance.log(
+          '局域网 TCP 接入被拒绝：${remote.host}:${remote.port}，原因：${offer.reason}',
+        );
         await ConnectionRejection.rejectSocket(socket, offer.reason);
         return;
       }
@@ -143,6 +150,9 @@ class LanDiscovery with WidgetsBindingObserver {
         allowed = false;
       }
       if (!allowed) {
+        BugReportController.instance.log(
+          '局域网 TCP 接入被用户拒绝：${remote.host}:${remote.port}',
+        );
         gate?.markDeclined(remote.host, remote.deviceId);
         await ConnectionRejection.rejectSocket(
           socket,
@@ -150,6 +160,9 @@ class LanDiscovery with WidgetsBindingObserver {
         );
         return;
       }
+      BugReportController.instance.log(
+        '局域网 TCP 接入已允许：${remote.host}:${remote.port}',
+      );
       gate?.markAccepted(remote.host, remote.deviceId);
       var closed = false;
       void notifyClosed() {
@@ -242,6 +255,17 @@ class LanDiscovery with WidgetsBindingObserver {
               jsonDecode(utf8.decode(datagram.data)) as Map<String, dynamic>;
           final endpoint = LanEndpoint.fromMap(map);
           if (_isSelfAnnouncement(endpoint)) return;
+          final discoveryKey = '${endpoint.host}:${endpoint.port}';
+          final now = DateTime.now();
+          final lastLogAt = _lastDiscoveryLogAt[discoveryKey];
+          if (lastLogAt == null ||
+              now.difference(lastLogAt) > const Duration(seconds: 10)) {
+            _lastDiscoveryLogAt[discoveryKey] = now;
+            BugReportController.instance.log(
+              '局域网发现收到广播：$discoveryKey'
+              '${endpoint.model == null || endpoint.model!.isEmpty ? '' : '，型号 ${endpoint.model}'}',
+            );
+          }
           _lastDiscoveryError = null;
           _found.add(endpoint);
         } catch (error) {

@@ -200,6 +200,9 @@ class ControlSession extends ChangeNotifier {
     _detachCurrentSocket();
     _socket = socket;
     _peer = endpoint;
+    BugReportController.instance.log(
+      '控制通道 Socket 已接入：${endpoint.host}:${endpoint.port}',
+    );
     _buffer.clear();
     _subscription = socket.listen(
       _onSocketData,
@@ -264,6 +267,7 @@ class ControlSession extends ChangeNotifier {
 
   void _handleExplicitRejection(String reason) {
     if (_disposed) return;
+    BugReportController.instance.log('控制通道被对端拒绝：$reason');
     _rejectionReason = reason;
     _connected = false;
     final completer = _acceptedCompleter;
@@ -281,6 +285,10 @@ class ControlSession extends ChangeNotifier {
 
   void _handleDisconnect() {
     if (!_connected) return;
+    BugReportController.instance.log(
+      '控制通道断开：${_peer?.host ?? 'unknown'}:${_peer?.port ?? 0}，'
+      '已确认=$_accepted，客户端=$_clientSide',
+    );
     if (!_accepted) {
       final completer = _acceptedCompleter;
       if (completer != null && !completer.isCompleted) {
@@ -307,6 +315,10 @@ class ControlSession extends ChangeNotifier {
   void _scheduleReconnect(LanEndpoint endpoint) {
     _reconnectAttempts++;
     final seconds = math.min(10, 1 << (_reconnectAttempts - 1));
+    BugReportController.instance.log(
+      '控制通道将在 ${seconds}s 后第 $_reconnectAttempts 次重连：'
+      '${endpoint.host}:${endpoint.port}',
+    );
     _reconnectTimer = Timer(
       Duration(seconds: seconds),
       () => _reconnect(endpoint),
