@@ -203,6 +203,7 @@ Future<bool> _ensureAccount(BuildContext context) async {
   if (!context.mounted) return false;
   await Navigator.of(context).push<EchoAccountProfile>(
     MaterialPageRoute<EchoAccountProfile>(
+      settings: const RouteSettings(name: 'AccountLoginPage'),
       builder: (_) => const AccountLoginPage(),
     ),
   );
@@ -940,6 +941,7 @@ class _HomePageState extends State<HomePage>
   void _openProjectionPage() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
+        settings: const RouteSettings(name: 'ProjectionPage'),
         builder: (_) => ProjectionPage(
           screenMedia: _screenMedia,
           controlSession: _controlSession,
@@ -1652,6 +1654,7 @@ class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
   Future<void> _openWorkspace() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
+        settings: const RouteSettings(name: 'ShareWorkspacePage'),
         builder: (context) => _ShareWorkspacePage(session: _session),
       ),
     );
@@ -3486,6 +3489,7 @@ Future<void> showUpdateAnnouncement(
     context: context,
     barrierDismissible: false,
     animationStyle: AnimationStyle.noAnimation,
+    routeSettings: const RouteSettings(name: 'UpdateAnnouncementDialog'),
     builder: (_) => UpdateAnnouncementDialog(enforceReading: enforceReading),
   );
 }
@@ -3539,6 +3543,7 @@ class _ProfileTabState extends State<ProfileTab> {
   Future<bool> _openLogin() async {
     final result = await Navigator.of(context).push<EchoAccountProfile>(
       MaterialPageRoute<EchoAccountProfile>(
+        settings: const RouteSettings(name: 'AccountLoginPage'),
         builder: (context) => const AccountLoginPage(),
       ),
     );
@@ -3558,6 +3563,7 @@ class _ProfileTabState extends State<ProfileTab> {
     if (current == null) return;
     final result = await Navigator.of(context).push<EchoAccountProfile>(
       MaterialPageRoute<EchoAccountProfile>(
+        settings: const RouteSettings(name: 'ProfileDetailPage'),
         builder: (context) => ProfileDetailPage(profile: current),
       ),
     );
@@ -3569,6 +3575,7 @@ class _ProfileTabState extends State<ProfileTab> {
   void _openFriends() {
     Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
+        settings: const RouteSettings(name: 'FriendsPage'),
         builder: (context) => const FriendsPage(),
       ),
     );
@@ -3577,6 +3584,7 @@ class _ProfileTabState extends State<ProfileTab> {
   void _openShareHistory() {
     Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
+        settings: const RouteSettings(name: 'ShareHistoryPage'),
         builder: (context) => const ShareHistoryPage(),
       ),
     );
@@ -3585,6 +3593,7 @@ class _ProfileTabState extends State<ProfileTab> {
   void _openSettings() {
     Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
+        settings: const RouteSettings(name: 'SettingsPage'),
         builder: (context) => const _SettingsPage(),
       ),
     );
@@ -3594,6 +3603,7 @@ class _ProfileTabState extends State<ProfileTab> {
     return showDialog<void>(
       context: context,
       animationStyle: AnimationStyle.noAnimation,
+      routeSettings: const RouteSettings(name: 'RewardDialog'),
       builder: (dialogContext) {
         return EchoDialogScaffold(
           icon: Icons.favorite_border,
@@ -3945,6 +3955,7 @@ class _SettingsPageState extends State<_SettingsPage> {
               onPressed: () {
                 Navigator.of(context).push(
                   MaterialPageRoute<void>(
+                    settings: const RouteSettings(name: 'FeedbackHubPage'),
                     builder: (_) => const FeedbackHubPage(),
                   ),
                 );

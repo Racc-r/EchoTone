@@ -291,7 +291,8 @@ class BugReportController with WidgetsBindingObserver {
       return _rssMb;
     }
     try {
-      _rssMb = ProcessInfo.currentRss ~/ 1024;
+      // ProcessInfo.currentRss 的单位是字节，日志统一展示为 MiB。
+      _rssMb = ProcessInfo.currentRss ~/ (1024 * 1024);
     } catch (_) {
       // 某些平台不支持 RSS 查询时保留上一次值。
     }
@@ -338,9 +339,16 @@ class BugReportController with WidgetsBindingObserver {
 
   String _routeName(Route<dynamic>? route) {
     if (route == null) return 'unknown';
-    final name = route.settings.name;
-    if (name != null && name.trim().isNotEmpty) return name;
-    return route.runtimeType.toString();
+    final settings = route.settings;
+    final name = settings.name;
+    final baseName = (name != null && name.trim().isNotEmpty)
+        ? name
+        : route.runtimeType.toString();
+    final args = settings.arguments;
+    if (args is String || args is num || args is bool || args is Enum) {
+      return '$baseName(args=$args)';
+    }
+    return baseName;
   }
 
   /// 开始记录 Flutter 帧耗时，作为卡顿/掉帧反馈的性能 trace 来源。
@@ -421,7 +429,10 @@ class BugReportController with WidgetsBindingObserver {
       (a, b) => a.totalMs >= b.totalMs ? a : b,
     );
 
-    return '[TRACE][SUMMARY] window=${window.inSeconds}s '
+    final actualSpan =
+        DateTime.now().difference(samples.first.time).inSeconds;
+    return '[TRACE][SUMMARY] requestedWindow=${window.inSeconds}s '
+        'actualSpan=${actualSpan}s '
         'samples=${samples.length} slow=${slow.length} '
         'avgTotal=${average((s) => s.totalMs).toStringAsFixed(1)}ms '
         'p50=${percentile(totals, 0.50).toStringAsFixed(1)}ms '
@@ -718,6 +729,7 @@ class BugReportController with WidgetsBindingObserver {
         context: context,
         barrierDismissible: false,
         animationStyle: AnimationStyle.noAnimation,
+        routeSettings: const RouteSettings(name: 'AutoFeedbackDialog'),
         builder: (dialogContext) {
           return EchoDialogScaffold(
             icon: Icons.error_outline_rounded,

@@ -50,6 +50,10 @@ class FeedbackHubPage extends StatelessWidget {
               onPressed: () {
                 Navigator.of(context).push(
                   MaterialPageRoute<void>(
+                    settings: RouteSettings(
+                      name: 'FeedbackFormPage',
+                      arguments: category.id,
+                    ),
                     builder: (_) => FeedbackFormPage(category: category),
                   ),
                 );
