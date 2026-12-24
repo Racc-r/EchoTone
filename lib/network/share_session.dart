@@ -286,7 +286,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
 
     // 已建立的控制/分享连接不因为广播暂时丢失而从列表消失；
     // 真正断连时由 socket done/error 立即移除。
-    final connectedHost = _socket?.remoteAddress.address;
+    final connectedHost = _safeRemoteAddress(_socket);
     final removed = peers.where((peer) {
       if (peer.host == connectedHost) return false;
       return staleKeys.contains(_peerKey(peer)) ||
@@ -308,6 +308,10 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
 
   @visibleForTesting
   void debugPruneStalePeers() => _pruneStalePeers();
+
+  @visibleForTesting
+  String? debugSafeRemoteAddress(Socket? socket) =>
+      _safeRemoteAddress(socket);
 
   Future<void> connect(LanEndpoint peer) async {
     if (isSelfPeer(peer)) {
@@ -509,7 +513,11 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _onIncomingSocket(Socket socket) async {
-    final remoteAddress = socket.remoteAddress.address;
+    final remoteAddress = _safeRemoteAddress(socket);
+    if (remoteAddress == null) {
+      unawaited(socket.close());
+      return;
+    }
     final localHost = localEndpoint?.host;
     if (remoteAddress == '127.0.0.1' ||
         remoteAddress == '::1' ||
@@ -539,7 +547,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     if (matched != null) _upsertDiscoveredPeer(matched);
     await _attachHostSocket(socket);
     onPeerConnected?.call(connectedPeer, incoming: true);
-    status = '对端已接入 ${socket.remoteAddress.address}';
+    status = '对端已接入 $remoteAddress';
     notifyListeners();
   }
 
@@ -808,6 +816,17 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
+  String? _safeRemoteAddress(Socket? socket) {
+    if (socket == null) return null;
+    try {
+      return socket.remoteAddress.address;
+    } catch (_) {
+      // Socket 已关闭或底层地址不可用时读取 remoteAddress 都可能抛异常；
+      // 断线清理和定时任务必须继续执行，不能让异常阻断状态复位。
+      return null;
+    }
+  }
+
   Future<void> _closeSocket(
     Socket? socket,
     StreamSubscription<List<int>>? subscription,
@@ -835,7 +854,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     _disconnectHandled = true;
 
     final wasAuthenticated = _authenticated;
-    final disconnectedHost = _socket?.remoteAddress.address;
+    final disconnectedHost = _safeRemoteAddress(_socket);
     final socket = _socket;
     final subscription = _socketSubscription;
     _socket = null;
@@ -961,7 +980,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     if (message.mine) return;
     if (_lifecycleState == AppLifecycleState.resumed) return;
 
-    final peer = _socket?.remoteAddress.address ?? '局域网设备';
+    final peer = _safeRemoteAddress(_socket) ?? '局域网设备';
     final preview = _messagePreview(message);
     unawaited(
       _notification.showShareMessage(peer: peer, preview: preview),
