@@ -13,6 +13,7 @@ import '../core/verification_code.dart';
 import 'agreement_page.dart';
 import 'echo_layout.dart';
 import 'echo_ui.dart';
+import 'registration_profile_page.dart';
 
 /// 手机号或邮箱格式校验；后端账号标识以该格式预留。
 bool isValidAccountIdentifier(String value) {
@@ -901,14 +902,16 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
       final registeredUser = user;
       await AgreementConsentStore.saveConsent(true);
       if (!mounted) return;
-      final edited = await Navigator.of(context).push<EchoAccountProfile>(
-        MaterialPageRoute<EchoAccountProfile>(
-          builder: (context) =>
-              ProfileDetailPage(profile: EchoAccountProfile.fromUser(registeredUser)),
+      await Navigator.of(context).push<AccountUser>(
+        MaterialPageRoute<AccountUser>(
+          builder: (context) => RegistrationProfilePage(
+            initialUsername: registeredUser.username,
+          ),
         ),
       );
       if (!mounted) return;
-      Navigator.of(context).pop(edited);
+      final completedUser = AccountController.instance.user ?? registeredUser;
+      Navigator.of(context).pop(EchoAccountProfile.fromUser(completedUser));
     } on ApiException catch (error) {
       if (mounted) setState(() => _error = error.message);
     } catch (error) {
