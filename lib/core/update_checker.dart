@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:url_launcher/url_launcher.dart';
+
 /// 后端发布版本信息。版本号、更新说明与下载地址由后端服务保存；
 /// 前端只在进入“我的”页后做一次检测并展示提醒弹窗。
 class AppReleaseInfo {
@@ -101,5 +103,19 @@ class UpdateChecker {
   static Future<AppReleaseInfo?> check() async {
     final result = await checkWithStatus();
     return result.isAvailable ? result.release : null;
+  }
+
+  /// 交给系统浏览器或下载器打开 APK 下载地址。
+  /// 返回 false 表示下载地址不合法或当前设备没有可用的外部应用。
+  static Future<bool> openDownload(AppReleaseInfo release) async {
+    if (!release.hasValidDownloadUrl) return false;
+    try {
+      return await launchUrl(
+        Uri.parse(release.releaseUrl),
+        mode: LaunchMode.externalApplication,
+      );
+    } catch (_) {
+      return false;
+    }
   }
 }
