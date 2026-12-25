@@ -30,6 +30,8 @@ class ScreenMediaController extends ChangeNotifier {
   int _decoderGeneration = 0;
   Future<void> _decodeChain = Future<void>.value();
   DateTime? _lastRemoteKeyframeRequest;
+  DateTime? _lastLocalSyncRequest;
+  final List<Uint8List> _codecConfigs = <Uint8List>[];
   String? _error;
 
   /// 已成功送入原生解码器的远端帧数。仅驱动预览占位切换，避免每帧重建整页。
@@ -229,6 +231,7 @@ class ScreenMediaController extends ChangeNotifier {
         'width': frame.width,
         'height': frame.height,
         'codec': frame.codec.wireName,
+        'codecConfig': frame.codecConfig,
         'payload': base64Encode(frame.payload),
       });
       decodedFrameCount.value += 1;
@@ -240,6 +243,28 @@ class ScreenMediaController extends ChangeNotifier {
     }
   }
 
+  /// 新主控端接入或请求关键帧时，先补发最近一份 SPS/PPS，
+  /// 避免主控端只收到 IDR 而缺少解码器初始化数据。
+  Future<bool> sendCachedCodecConfig() async {
+    final session = _session;
+    if (_codecConfigs.isEmpty || session == null) return false;
+    for (final config in List<Uint8List>.from(_codecConfigs)) {
+      if (config.isEmpty) continue;
+      await session.sendScreenFrame(
+        ScreenFrame(
+          sequence: -1,
+          timestamp: DateTime.now(),
+          width: _captureSize?.width.round() ?? 0,
+          height: _captureSize?.height.round() ?? 0,
+          codec: ScreenCodec.h264,
+          payload: Uint8List.fromList(config),
+          codecConfig: true,
+        ),
+      );
+    }
+    return true;
+  }
+
   /// 主控端请求被控端编码器立即输出关键帧。
   Future<void> requestSyncFrame() async {
     if (!Platform.isAndroid) return;
@@ -248,6 +273,18 @@ class ScreenMediaController extends ChangeNotifier {
     } catch (error) {
       BugReportController.instance.log('请求本机屏幕关键帧失败：$error');
     }
+  }
+
+  /// 弱网发送积压时，由被控端本地节流请求 IDR，避免关键帧风暴。
+  Future<void> requestLocalSyncFrame() async {
+    final now = DateTime.now();
+    final last = _lastLocalSyncRequest;
+    if (last != null &&
+        now.difference(last) < const Duration(milliseconds: 700)) {
+      return;
+    }
+    _lastLocalSyncRequest = now;
+    await requestSyncFrame();
   }
 
   /// 解码积压、丢帧或恢复连接时，通知对端尽快刷新画面。
@@ -311,8 +348,16 @@ class ScreenMediaController extends ChangeNotifier {
     required int width,
     required int height,
     required int sequence,
+    bool codecConfig = false,
   }) {
     final bytes = base64Decode(payload);
+    if (codecConfig) {
+      final config = Uint8List.fromList(bytes);
+      final duplicated = _codecConfigs.any(
+        (existing) => listEquals(existing, config),
+      );
+      if (!duplicated) _codecConfigs.add(config);
+    }
     final frame = ScreenFrame(
       sequence: sequence,
       timestamp: DateTime.now(),
@@ -320,6 +365,7 @@ class ScreenMediaController extends ChangeNotifier {
       height: height,
       codec: ScreenCodec.h264,
       payload: Uint8List.fromList(bytes),
+      codecConfig: codecConfig,
     );
     unawaited(_session?.sendScreenFrame(frame));
     reportFrame(bytes.length);
@@ -338,6 +384,7 @@ class ScreenMediaController extends ChangeNotifier {
     _lastFrameBytes = null;
     _textureId = null;
     textureIdNotifier.value = null;
+    _codecConfigs.clear();
     videoSize.value = null;
     remoteCaptureActive.value = false;
     captureStatus.value = null;
@@ -356,6 +403,7 @@ class ScreenMediaController extends ChangeNotifier {
         width: arguments['width'] as int,
         height: arguments['height'] as int,
         sequence: arguments['sequence'] as int,
+        codecConfig: arguments['codecConfig'] == true,
       );
     } else if (call.method == 'onCaptureStopped') {
       _captureActive = false;
@@ -366,6 +414,16 @@ class ScreenMediaController extends ChangeNotifier {
       onLocalCaptureStopped?.call();
     } else if (call.method == 'onDecoderInputDropped') {
       requestRemoteKeyFrame();
+    } else if (call.method == 'onDecoderOutputFormatChanged') {
+      final arguments = call.arguments as Map<dynamic, dynamic>;
+      final width = (arguments['width'] as num?)?.toInt() ?? 0;
+      final height = (arguments['height'] as num?)?.toInt() ?? 0;
+      if (width > 0 && height > 0) {
+        videoSize.value = Size(width.toDouble(), height.toDouble());
+        BugReportController.instance.log(
+          '屏幕解码器实际输出格式：${width}x$height',
+        );
+      }
     }
     return null;
   }

@@ -27,18 +27,27 @@ class RemoteControlAccessibilityService : AccessibilityService() {
     }
 
     private var activeStroke: GestureDescription.StrokeDescription? = null
+    private var activeStrokeToken = 0L
     private var gestureStartUptimeMs = 0L
     private var lastScheduledEndMs = 0L
     private var lastEventEpochMs = 0L
     private var lastX = 0f
     private var lastY = 0f
+    private var fallbackTapDispatched = false
+    private var fallbackSwipeDispatched = false
 
     private val continuousStrokeSupported =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
 
-    private val gestureCallback = object : GestureResultCallback() {
-        override fun onCancelled(gestureDescription: GestureDescription?) {
-            activeStroke = null
+    private fun createStrokeCallback(token: Long): GestureResultCallback {
+        return object : GestureResultCallback() {
+            override fun onCancelled(gestureDescription: GestureDescription?) {
+                // 连续笔画的中间段可能被系统回调取消；只有当前 token 仍是
+                // 活动笔画时才清理，避免把后续 continueStroke 误判为失效。
+                if (activeStrokeToken == token) {
+                    activeStroke = null
+                }
+            }
         }
     }
 
@@ -96,8 +105,12 @@ class RemoteControlAccessibilityService : AccessibilityService() {
         lastY = y
         lastEventEpochMs = eventTimestampMs ?: System.currentTimeMillis()
 
+        fallbackTapDispatched = false
+        fallbackSwipeDispatched = false
+
         if (!continuousStrokeSupported) {
             dispatchTap(x, y, 120)
+            fallbackTapDispatched = true
             return
         }
 
@@ -106,18 +119,20 @@ class RemoteControlAccessibilityService : AccessibilityService() {
         lastScheduledEndMs = 1L
         val path = Path().apply { moveTo(x, y) }
         val stroke = GestureDescription.StrokeDescription(path, 0L, 1L, true)
+        val token = ++activeStrokeToken
         activeStroke = stroke
 
         runCatching {
             dispatchGesture(
                 GestureDescription.Builder().addStroke(stroke).build(),
-                gestureCallback,
+                createStrokeCallback(token),
                 null,
             )
         }.onFailure { error ->
             Log.w(TAG, "开始连续触控笔画失败，回退为独立点击", error)
-            activeStroke = null
+            if (activeStrokeToken == token) activeStroke = null
             dispatchTap(x, y, 120)
+            fallbackTapDispatched = true
         }
     }
 
@@ -132,6 +147,7 @@ class RemoteControlAccessibilityService : AccessibilityService() {
         val previous = activeStroke
         if (!continuousStrokeSupported || previous == null) {
             dispatchSwipe(fromX ?: lastX, fromY ?: lastY, x, y, 80)
+            fallbackSwipeDispatched = true
             lastX = x
             lastY = y
             return
@@ -151,17 +167,19 @@ class RemoteControlAccessibilityService : AccessibilityService() {
             lineTo(x, y)
         }
         val nextStroke = previous.continueStroke(path, start, duration, true)
+        val token = ++activeStrokeToken
 
         runCatching {
             dispatchGesture(
                 GestureDescription.Builder().addStroke(nextStroke).build(),
-                gestureCallback,
+                createStrokeCallback(token),
                 null,
             )
         }.onFailure { error ->
             Log.w(TAG, "延续连续触控笔画失败，回退为独立滑动", error)
-            activeStroke = null
+            if (activeStrokeToken == token) activeStroke = null
             dispatchSwipe(lastX, lastY, x, y, 80)
+            fallbackSwipeDispatched = true
         }
 
         lastScheduledEndMs = start + duration
@@ -173,7 +191,11 @@ class RemoteControlAccessibilityService : AccessibilityService() {
     fun finishControlStroke(x: Float, y: Float, eventTimestampMs: Long?) {
         val previous = activeStroke
         if (!continuousStrokeSupported || previous == null) {
-            dispatchTap(x, y, 60)
+            if (!fallbackTapDispatched && !fallbackSwipeDispatched) {
+                dispatchTap(x, y, 60)
+            }
+            fallbackTapDispatched = false
+            fallbackSwipeDispatched = false
             lastX = x
             lastY = y
             return
@@ -190,12 +212,13 @@ class RemoteControlAccessibilityService : AccessibilityService() {
             lineTo(x, y)
         }
         val finalStroke = previous.continueStroke(path, start, duration, false)
+        val token = ++activeStrokeToken
         activeStroke = null
 
         runCatching {
             dispatchGesture(
                 GestureDescription.Builder().addStroke(finalStroke).build(),
-                gestureCallback,
+                createStrokeCallback(token),
                 null,
             )
         }.onFailure { error ->
@@ -206,10 +229,15 @@ class RemoteControlAccessibilityService : AccessibilityService() {
         lastScheduledEndMs = start + duration
         lastX = x
         lastY = y
+        fallbackTapDispatched = false
+        fallbackSwipeDispatched = false
     }
 
     fun cancelControlStroke() {
+        activeStrokeToken++
         activeStroke = null
+        fallbackTapDispatched = false
+        fallbackSwipeDispatched = false
     }
 
     /// 服务是否处于已连接可用状态。

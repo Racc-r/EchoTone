@@ -37,7 +37,8 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   static const int discoveryPort = 47832;
   static const Duration reconnectConnectTimeout = Duration(seconds: 5);
   static const Duration heartbeatInterval = Duration(seconds: 5);
-  static const Duration heartbeatTimeout = Duration(seconds: 20);
+  static const Duration heartbeatTimeout = Duration(seconds: 30);
+  static const int _maxScreenFrameSendQueue = 2;
 
   ServerSocket? _server;
   Socket? _socket;
@@ -60,6 +61,8 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   final List<ShareMessage> messages = [];
   final ScreenFramePacketizer _framePacketizer = ScreenFramePacketizer();
   final ScreenFrameReassembler _frameReassembler = ScreenFrameReassembler();
+  Future<void>? _screenFrameSendChain;
+  int _screenFrameQueuedCount = 0;
   Map<String, dynamic>? _pendingFrameHeader;
   final BytesBuilder _pendingFramePayload = BytesBuilder();
   ScreenMediaController? _mediaController;
@@ -595,15 +598,46 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// 发送一屏编码码流。分片头使用 JSON，分片载荷沿用文件帧的原始二进制格式。
-  Future<void> sendScreenFrame(ScreenFrame frame) async {
+  ///
+  /// 实时画面只保留极短的发送队列：弱网下若上一帧尚未 flush 完，直接丢弃新的
+  /// P 帧并请求关键帧，避免视频数据在 TCP 发送缓冲中无限堆积，把心跳和控制
+  /// 消息堵在后面，最终表现为投屏时突然心跳超时断开。
+  Future<void> sendScreenFrame(ScreenFrame frame) {
     final socket = _socket;
-    if (!isConnected || !_authenticated || socket == null) return;
-    for (final packet in _framePacketizer.split(frame)) {
-      socket.add(utf8.encode('${jsonEncode(packet.toHeader())}\n'));
-      socket.add(packet.payload);
+    if (!isConnected || !_authenticated || socket == null) {
+      return Future<void>.value();
     }
-    // 实时帧不逐帧 flush：flush 会把 IOSink 切到绑定流状态，高频连续写帧时
-    // 下一帧 add 会触发 `StreamSink is bound to a stream`。TCP 自身缓冲即可。
+    if (!frame.codecConfig &&
+        _screenFrameQueuedCount >= _maxScreenFrameSendQueue) {
+      // 发送侧是被控端时，让本地编码器立刻补 IDR；主控端没有编码器，
+      // 该调用在原生侧为空操作。
+      _mediaController?.requestLocalSyncFrame();
+      return Future<void>.value();
+    }
+
+    _screenFrameQueuedCount++;
+    final packets = _framePacketizer.split(frame);
+    final previous = _screenFrameSendChain ?? Future<void>.value();
+    late final Future<void> sendFuture;
+    sendFuture = previous.then((_) async {
+      try {
+        for (final packet in packets) {
+          socket.add(utf8.encode('${jsonEncode(packet.toHeader())}\n'));
+          socket.add(packet.payload);
+        }
+        await socket.flush();
+      } catch (error) {
+        BugReportController.instance.log('屏幕帧发送失败：$error');
+        _handleDisconnect(error: error);
+      } finally {
+        _screenFrameQueuedCount--;
+        if (identical(_screenFrameSendChain, sendFuture)) {
+          _screenFrameSendChain = null;
+        }
+      }
+    });
+    _screenFrameSendChain = sendFuture;
+    return sendFuture;
   }
 
   /// 通知对端屏幕采集已开始/停止。停止后主控端应释放解码器并禁用触控。
@@ -716,8 +750,8 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     _upsertDiscoveredPeer(peer);
     _socketSubscription = socket.listen(
       _onSocketData,
-      onError: (_) => _handleDisconnect(),
-      onDone: _handleDisconnect,
+      onError: (error) => _handleDisconnect(error: error),
+      onDone: () => _handleDisconnect(reason: 'socket done'),
     );
     _authenticated = true;
     _reconnectAttempts = 0;
@@ -740,8 +774,8 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     _authenticated = true;
     _socketSubscription = socket.listen(
       _onSocketData,
-      onError: (_) => _handleDisconnect(),
-      onDone: _handleDisconnect,
+      onError: (error) => _handleDisconnect(error: error),
+      onDone: () => _handleDisconnect(reason: 'socket done'),
     );
     _startHeartbeat();
   }
@@ -942,8 +976,11 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       height: (header['height'] as num? ?? 0).toInt(),
       codec: codecFromWire(header['codec'] as String?),
       payload: payload,
+      codecConfig: header['codecConfig'] == true,
     );
-    final nativeFrame = _nativeQueue.reassemblePacket(packet);
+    // SPS/PPS 通常只有一个小包，且 Rust 重组 FFI 暂不传递 codecConfig 标志；
+    // 直接走 Dart 重组，确保它以解码器配置帧而不是普通视频帧入队。
+    final nativeFrame = packet.codecConfig ? null : _nativeQueue.reassemblePacket(packet);
     final frame = nativeFrame ?? _frameReassembler.add(packet);
     if (frame != null) {
       // 重组完成后立即送入原生解码器；不在 Dart/Rust 再保留整帧队列，
@@ -1027,12 +1064,17 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  void _handleDisconnect() {
+  void _handleDisconnect({Object? error, String reason = 'socket closed'}) {
     if (_disconnectHandled) return;
     _disconnectHandled = true;
 
     final wasAuthenticated = _authenticated;
     final disconnectedHost = _safeRemoteAddress(_socket);
+    BugReportController.instance.log(
+      '分享通道断开：$disconnectedHost，原因=$reason'
+      '${error == null ? '' : '，错误=$error'}，已认证=$wasAuthenticated，'
+      '投屏期望=$screenChannelWanted',
+    );
     final socket = _socket;
     final subscription = _socketSubscription;
     _cancelHeartbeat();
@@ -1153,6 +1195,8 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   void _resetConnectionFlags() {
     _authenticated = false;
     _disconnectHandled = false;
+    _screenFrameSendChain = null;
+    _screenFrameQueuedCount = 0;
   }
 
   void _clearReceiveBuffer() {

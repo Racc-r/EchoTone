@@ -21,6 +21,10 @@ class ScreenFrame {
   final ScreenCodec codec;
   final Uint8List payload;
 
+  /// H.264 SPS/PPS 等解码器初始化数据。它不是普通视频帧，
+  /// 主控端必须以 MediaCodec BUFFER_FLAG_CODEC_CONFIG 送入解码器。
+  final bool codecConfig;
+
   ScreenFrame({
     required this.sequence,
     required this.timestamp,
@@ -28,6 +32,7 @@ class ScreenFrame {
     required this.height,
     required this.codec,
     required this.payload,
+    this.codecConfig = false,
   });
 }
 
@@ -40,6 +45,7 @@ class ScreenFramePacket {
   final int height;
   final ScreenCodec codec;
   final Uint8List payload;
+  final bool codecConfig;
 
   ScreenFramePacket({
     required this.sequence,
@@ -49,6 +55,7 @@ class ScreenFramePacket {
     required this.height,
     required this.codec,
     required this.payload,
+    this.codecConfig = false,
   });
 
   Map<String, dynamic> toHeader() => {
@@ -59,6 +66,7 @@ class ScreenFramePacket {
         'width': width,
         'height': height,
         'codec': codec.wireName,
+        'codecConfig': codecConfig,
         'payloadSize': payload.length,
       };
 }
@@ -86,6 +94,7 @@ class ScreenFramePacketizer {
           height: frame.height,
           codec: frame.codec,
           payload: Uint8List.fromList(payload.sublist(start, end)),
+          codecConfig: frame.codecConfig,
         ),
       );
     }
@@ -98,8 +107,9 @@ class ScreenFramePacketizer {
 class ScreenFrameReassembler {
   final Map<int, List<Uint8List?>> _parts = <int, List<Uint8List?>>{};
   final Map<int, int> _partCounts = <int, int>{};
-  final Map<int, ({int width, int height, ScreenCodec codec})> _meta =
-      <int, ({int width, int height, ScreenCodec codec})>{};
+  final Map<int,
+      ({int width, int height, ScreenCodec codec, bool codecConfig})> _meta =
+      <int, ({int width, int height, ScreenCodec codec, bool codecConfig})>{};
 
   ScreenFrame? add(ScreenFramePacket packet) {
     final parts = _parts.putIfAbsent(
@@ -116,6 +126,7 @@ class ScreenFrameReassembler {
       width: packet.width,
       height: packet.height,
       codec: packet.codec,
+      codecConfig: packet.codecConfig,
     );
     parts[packet.partIndex] = packet.payload;
 
@@ -139,6 +150,7 @@ class ScreenFrameReassembler {
       height: meta.height,
       codec: meta.codec,
       payload: buffer.toBytes(),
+      codecConfig: meta.codecConfig,
     );
   }
 

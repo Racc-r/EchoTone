@@ -31,6 +31,7 @@ class ScreenMediaCodecController(private val context: Context) {
 
     interface DecoderCallback {
         fun onDecoderInputDropped(droppedCount: Int)
+        fun onDecoderOutputFormatChanged(width: Int, height: Int) {}
     }
 
     data class EncodedFrame(
@@ -38,6 +39,7 @@ class ScreenMediaCodecController(private val context: Context) {
         val width: Int,
         val height: Int,
         val sequence: Int,
+        val codecConfig: Boolean = false,
     )
 
     var frameCallback: FrameCallback? = null
@@ -46,6 +48,7 @@ class ScreenMediaCodecController(private val context: Context) {
 
     private var encoder: MediaCodec? = null
     private var decoder: MediaCodec? = null
+    private val encoderCodecConfigs = mutableListOf<ByteArray>()
     private var virtualDisplay: VirtualDisplay? = null
     private var decoderSurface: Surface? = null
     private var captureSurface: Surface? = null
@@ -59,11 +62,18 @@ class ScreenMediaCodecController(private val context: Context) {
 
     private var frameWidth = 0
     private var frameHeight = 0
+    val actualFrameWidth: Int get() = frameWidth
+    val actualFrameHeight: Int get() = frameHeight
     private var frameSequence = 0
     private var actualFrameRate = 30
 
     // 解码输入缓冲短时不可用时先在解码线程内排队，避免直接丢弃 P 帧造成花屏/闪烁。
-    private val pendingDecoderInputs = ArrayDeque<ByteArray>()
+    private val pendingDecoderInputs = ArrayDeque<DecoderInput>()
+
+    private class DecoderInput(
+        val bytes: ByteArray,
+        val codecConfig: Boolean,
+    )
     private var droppedDecoderInputs = 0
     private var lastDecoderDropCallbackMs = 0L
     private val maxPendingDecoderInputs = 8
@@ -88,71 +98,109 @@ class ScreenMediaCodecController(private val context: Context) {
         bitrate: Int,
     ) {
         stopEncoder()
-        frameWidth = width
-        frameHeight = height
+        var attemptWidth = width
+        var attemptHeight = height
+        var lastError: Exception? = null
 
-        var codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-        val resolvedFps = resolveSupportedFrameRate(codec, fps)
-        actualFrameRate = resolvedFps
+        repeat(4) { attempt ->
+            val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            var activeCodec = codec
+            val resolvedFps = resolveSupportedFrameRate(codec, fps)
+            actualFrameRate = resolvedFps
 
-        fun buildFormat(includeHighProfile: Boolean): MediaFormat =
-            MediaFormat.createVideoFormat(
-                MediaFormat.MIMETYPE_VIDEO_AVC,
-                width,
-                height,
-            ).apply {
-                setInteger(MediaFormat.KEY_FRAME_RATE, resolvedFps)
-                setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
-                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-                setInteger(
-                    MediaFormat.KEY_COLOR_FORMAT,
-                    MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface,
-                )
-                setInteger(MediaFormat.KEY_PRIORITY, 0)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            fun buildFormat(includeHighProfile: Boolean): MediaFormat =
+                MediaFormat.createVideoFormat(
+                    MediaFormat.MIMETYPE_VIDEO_AVC,
+                    attemptWidth,
+                    attemptHeight,
+                ).apply {
+                    setInteger(MediaFormat.KEY_FRAME_RATE, resolvedFps)
+                    setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
+                    setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
                     setInteger(
-                        MediaFormat.KEY_BITRATE_MODE,
-                        MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR,
+                        MediaFormat.KEY_COLOR_FORMAT,
+                        MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface,
                     )
-                }
-                if (includeHighProfile) {
-                    runCatching {
+                    setInteger(MediaFormat.KEY_PRIORITY, 0)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         setInteger(
-                            MediaFormat.KEY_PROFILE,
-                            MediaCodecInfo.CodecProfileLevel.AVCProfileHigh,
+                            MediaFormat.KEY_BITRATE_MODE,
+                            MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR,
                         )
                     }
+                    if (includeHighProfile) {
+                        runCatching {
+                            setInteger(
+                                MediaFormat.KEY_PROFILE,
+                                MediaCodecInfo.CodecProfileLevel.AVCProfileHigh,
+                            )
+                        }
+                    }
+                    runCatching { setInteger("low-latency", 1) }
+                    runCatching { setInteger("max-b-frames", 0) }
                 }
-                runCatching { setInteger("low-latency", 1) }
-                runCatching { setInteger("max-b-frames", 0) }
-            }
 
-        try {
-            codec.configure(
-                buildFormat(includeHighProfile = true),
-                null,
-                null,
-                MediaCodec.CONFIGURE_FLAG_ENCODE,
-            )
-        } catch (error: Exception) {
-            // 少数机型的编码器不接受显式 High Profile；回退到默认 profile，
-            // 避免采集启动失败。码流仍为 H.264，主控端可正常解码。
-            runCatching { codec.release() }
-            codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-            codec.configure(
-                buildFormat(includeHighProfile = false),
-                null,
-                null,
-                MediaCodec.CONFIGURE_FLAG_ENCODE,
-            )
+            try {
+                try {
+                    activeCodec.configure(
+                        buildFormat(includeHighProfile = true),
+                        null,
+                        null,
+                        MediaCodec.CONFIGURE_FLAG_ENCODE,
+                    )
+                } catch (profileError: Exception) {
+                    // 少数机型的编码器不接受显式 High Profile；回退到默认 profile。
+                    runCatching { activeCodec.release() }
+                    activeCodec =
+                        MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                    activeCodec.configure(
+                        buildFormat(includeHighProfile = false),
+                        null,
+                        null,
+                        MediaCodec.CONFIGURE_FLAG_ENCODE,
+                    )
+                }
+
+                configureEncoder(
+                    codec = activeCodec,
+                    width = attemptWidth,
+                    height = attemptHeight,
+                )
+                return
+            } catch (error: Exception) {
+                lastError = error
+                runCatching { activeCodec.release() }
+                if (attemptWidth <= 320 || attemptHeight <= 320) return@repeat
+                // 个别机型的真实屏幕尺寸超过编码器能力。保留最高可用分辨率，
+                // 而不是让整个投屏启动失败。
+                attemptWidth = alignH264Dimension((attemptWidth * 0.85f).toInt())
+                attemptHeight = alignH264Dimension((attemptHeight * 0.85f).toInt())
+            }
         }
+        throw lastError ?: IllegalArgumentException("无法配置屏幕编码器")
+    }
+
+    private fun configureEncoder(
+        codec: MediaCodec,
+        width: Int,
+        height: Int,
+    ) {
         captureSurface = codec.createInputSurface()
         codec.start()
         encoder = codec
+        frameWidth = width
+        frameHeight = height
+        frameSequence = 0
+        encoderCodecConfigs.clear()
 
         encoderThread = HandlerThread("echotone-encoder").apply { start() }
         encoderHandler = Handler(encoderThread!!.looper)
         encoderHandler?.post { drainEncoder() }
+    }
+
+    private fun alignH264Dimension(value: Int): Int {
+        val aligned = value - value % 16
+        return aligned.coerceAtLeast(2)
     }
 
     private fun resolveSupportedFrameRate(codec: MediaCodec, requested: Int): Int {
@@ -250,6 +298,7 @@ class ScreenMediaCodecController(private val context: Context) {
         runCatching { encoder?.stop() }
         runCatching { encoder?.release() }
         encoder = null
+        encoderCodecConfigs.clear()
 
         runCatching { virtualDisplay?.release() }
         virtualDisplay = null
@@ -262,41 +311,60 @@ class ScreenMediaCodecController(private val context: Context) {
         releaseDecoder()
         if (surface == null) return
 
-        val format = MediaFormat.createVideoFormat(
-            MediaFormat.MIMETYPE_VIDEO_AVC,
-            width,
-            height,
-        ).apply {
-            setInteger(MediaFormat.KEY_FRAME_RATE, actualFrameRate)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-            setInteger(MediaFormat.KEY_PRIORITY, 0)
-            setInteger(
-                MediaFormat.KEY_MAX_INPUT_SIZE,
-                maxOf(2 * 1024 * 1024, width * height * 2),
-            )
-            runCatching { setInteger("low-latency", 1) }
-        }
-        val codec = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-        codec.configure(format, surface, null, 0)
-        codec.start()
-        decoder = codec
-        decoderSurface = surface
-        pendingDecoderInputs.clear()
-        droppedDecoderInputs = 0
-        lastDecoderDropCallbackMs = 0L
+        var attemptWidth = width
+        var attemptHeight = height
+        var lastError: Exception? = null
 
-        decoderThread = HandlerThread("echotone-decoder").apply { start() }
-        decoderHandler = Handler(decoderThread!!.looper)
-        decoderHandler?.post { drainDecoder() }
+        repeat(4) { attempt ->
+            val format = MediaFormat.createVideoFormat(
+                MediaFormat.MIMETYPE_VIDEO_AVC,
+                attemptWidth,
+                attemptHeight,
+            ).apply {
+                setInteger(MediaFormat.KEY_FRAME_RATE, actualFrameRate)
+                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+                setInteger(MediaFormat.KEY_PRIORITY, 0)
+                setInteger(
+                    MediaFormat.KEY_MAX_INPUT_SIZE,
+                    maxOf(2 * 1024 * 1024, attemptWidth * attemptHeight * 2),
+                )
+                runCatching { setInteger("low-latency", 1) }
+            }
+            val codec = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            try {
+                codec.configure(format, surface, null, 0)
+                codec.start()
+                decoder = codec
+                decoderSurface = surface
+                pendingDecoderInputs.clear()
+                droppedDecoderInputs = 0
+                lastDecoderDropCallbackMs = 0L
+
+                decoderThread = HandlerThread("echotone-decoder").apply { start() }
+                decoderHandler = Handler(decoderThread!!.looper)
+                decoderHandler?.post { drainDecoder() }
+                return
+            } catch (error: Exception) {
+                lastError = error
+                runCatching { codec.release() }
+                if (attemptWidth <= 320 || attemptHeight <= 320) return@repeat
+                attemptWidth = alignH264Dimension((attemptWidth * 0.85f).toInt())
+                attemptHeight = alignH264Dimension((attemptHeight * 0.85f).toInt())
+            }
+        }
+        throw lastError ?: IllegalArgumentException("无法配置屏幕解码器")
     }
 
-    fun decodeFrame(bytes: ByteArray) {
+    fun decodeFrame(bytes: ByteArray, codecConfig: Boolean = false) {
         val handler = decoderHandler ?: return
         handler.post {
             val codec = decoder ?: return@post
-            pendingDecoderInputs.addLast(bytes)
+            pendingDecoderInputs.addLast(DecoderInput(bytes, codecConfig))
             var droppedInThisCall = 0
             while (pendingDecoderInputs.size > maxPendingDecoderInputs) {
+                // 不能丢弃 SPS/PPS，否则解码器可能一直等待初始化数据。
+                val oldest = pendingDecoderInputs.first()
+                if (oldest.codecConfig) break
                 pendingDecoderInputs.removeFirst()
                 droppedDecoderInputs++
                 droppedInThisCall++
@@ -316,7 +384,8 @@ class ScreenMediaCodecController(private val context: Context) {
         while (pendingDecoderInputs.isNotEmpty()) {
             val inputIndex = codec.dequeueInputBuffer(0)
             if (inputIndex < 0) break
-            val bytes = pendingDecoderInputs.first()
+            val input = pendingDecoderInputs.first()
+            val bytes = input.bytes
             val inputBuffer = codec.getInputBuffer(inputIndex)
             if (inputBuffer == null) {
                 pendingDecoderInputs.removeFirst()
@@ -324,12 +393,17 @@ class ScreenMediaCodecController(private val context: Context) {
             }
             inputBuffer.clear()
             inputBuffer.put(bytes)
+            val flags = if (input.codecConfig) {
+                MediaCodec.BUFFER_FLAG_CODEC_CONFIG
+            } else {
+                0
+            }
             codec.queueInputBuffer(
                 inputIndex,
                 0,
                 bytes.size,
                 System.nanoTime() / 1000,
-                0,
+                flags,
             )
             pendingDecoderInputs.removeFirst()
         }
@@ -390,6 +464,9 @@ class ScreenMediaCodecController(private val context: Context) {
                 encoderHandler?.postDelayed({ drainEncoder() }, 10)
             }
             index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                runCatching { codec.outputFormat }.getOrNull()
+                    ?.let { format -> extractCodecConfigs(format) }
+                    ?.forEach { emitCodecConfig(it) }
                 encoderHandler?.post { drainEncoder() }
             }
             index >= 0 -> {
@@ -397,13 +474,50 @@ class ScreenMediaCodecController(private val context: Context) {
                 if (outputBuffer != null) {
                     val bytes = ByteArray(outputBuffer.remaining())
                     outputBuffer.get(bytes)
-                    frameCallback?.onFrame(
-                        EncodedFrame(bytes, frameWidth, frameHeight, frameSequence++),
-                    )
+                    val isCodecConfig =
+                        info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
+                    if (isCodecConfig) {
+                        emitCodecConfig(bytes)
+                    } else {
+                        frameCallback?.onFrame(
+                            EncodedFrame(
+                                bytes,
+                                frameWidth,
+                                frameHeight,
+                                frameSequence++,
+                                codecConfig = false,
+                            ),
+                        )
+                    }
                 }
                 codec.releaseOutputBuffer(index, false)
                 encoderHandler?.post { drainEncoder() }
             }
+        }
+    }
+
+    private fun emitCodecConfig(bytes: ByteArray) {
+        val config = bytes.copyOf()
+        if (encoderCodecConfigs.any { it.contentEquals(config) }) return
+        encoderCodecConfigs.add(config)
+        frameCallback?.onFrame(
+            EncodedFrame(
+                config,
+                frameWidth,
+                frameHeight,
+                sequence = -1,
+                codecConfig = true,
+            ),
+        )
+    }
+
+    private fun extractCodecConfigs(format: MediaFormat): List<ByteArray> {
+        return listOf("csd-0", "csd-1").mapNotNull { key ->
+            if (!format.containsKey(key)) return@mapNotNull null
+            val buffer = format.getByteBuffer(key) ?: return@mapNotNull null
+            val bytes = ByteArray(buffer.remaining())
+            buffer.get(bytes)
+            bytes.takeIf { it.isNotEmpty() }
         }
     }
 
@@ -418,6 +532,24 @@ class ScreenMediaCodecController(private val context: Context) {
                 decoderHandler?.postDelayed({ drainDecoder() }, 2)
             }
             index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                runCatching { codec.outputFormat }.getOrNull()?.let { format ->
+                    val outputWidth = if (format.containsKey(MediaFormat.KEY_WIDTH)) {
+                        format.getInteger(MediaFormat.KEY_WIDTH)
+                    } else {
+                        0
+                    }
+                    val outputHeight = if (format.containsKey(MediaFormat.KEY_HEIGHT)) {
+                        format.getInteger(MediaFormat.KEY_HEIGHT)
+                    } else {
+                        0
+                    }
+                    if (outputWidth > 0 && outputHeight > 0) {
+                        decoderCallback?.onDecoderOutputFormatChanged(
+                            outputWidth,
+                            outputHeight,
+                        )
+                    }
+                }
                 decoderHandler?.post { drainDecoder() }
             }
             index >= 0 -> {

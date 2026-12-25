@@ -30,7 +30,7 @@ class ControlSession extends ChangeNotifier {
   static const Duration acceptanceTimeout = Duration(seconds: 60);
   static const String acceptanceTimeoutMessage = '等待被控端确认连接超时';
   static const Duration heartbeatInterval = Duration(seconds: 5);
-  static const Duration heartbeatTimeout = Duration(seconds: 15);
+  static const Duration heartbeatTimeout = Duration(seconds: 30);
   static const Duration reconnectConnectTimeout = Duration(seconds: 5);
 
   Socket? _socket;
@@ -58,6 +58,7 @@ class ControlSession extends ChangeNotifier {
   ControlSession();
 
   bool get isConnected => _socket != null && _connected;
+  bool get isReconnecting => _reconnectTimer != null;
   bool get isHosting => false;
   bool get isActive => isConnected;
 
@@ -225,8 +226,8 @@ class ControlSession extends ChangeNotifier {
     _buffer.clear();
     _subscription = socket.listen(
       _onSocketData,
-      onError: (_) => _handleDisconnect(),
-      onDone: _handleDisconnect,
+      onError: (error) => _handleDisconnect(error: error),
+      onDone: () => _handleDisconnect(reason: 'socket done'),
     );
     _startHeartbeat();
   }
@@ -315,11 +316,12 @@ class ControlSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _handleDisconnect() {
+  void _handleDisconnect({Object? error, String reason = 'socket closed'}) {
     if (!_connected) return;
     BugReportController.instance.log(
       '控制通道断开：${_peer?.host ?? 'unknown'}:${_peer?.port ?? 0}，'
-      '已确认=$_accepted，客户端=$_clientSide',
+      '已确认=$_accepted，客户端=$_clientSide，原因=$reason'
+      '${error == null ? '' : '，错误=$error'}，自动重连=$_clientSide',
     );
     _cancelHeartbeat();
     if (!_accepted) {

@@ -328,6 +328,7 @@ class _HomePageState extends State<HomePage>
   Size? _remoteScreenSize;
   Timer? _screenReconnectTimer;
   int _screenReconnectAttempts = 0;
+  Timer? _hostControlDisconnectTimer;
 
   /// 切页变换期间暂停底部玻璃的整树像素快照；导航继续使用上一帧模糊结果，
   /// 避免每帧 toImageSync 与页面透明度/位移同时抢占 GPU。
@@ -372,6 +373,7 @@ class _HomePageState extends State<HomePage>
           width: captureSize.width.round(),
           height: captureSize.height.round(),
         );
+        unawaited(_screenMedia.sendCachedCodecConfig());
       }
       unawaited(_screenMedia.requestSyncFrame());
     };
@@ -687,16 +689,25 @@ class _HomePageState extends State<HomePage>
     // _remoteConnected，否则被控端页面会错误显示“作为主控端已连接”。
     if (_isControlHost) {
       if (!connected && _hostConnected) {
-        _shareSession.autoAcceptIncoming = false;
-        _shareSession.trustedIncomingHost = null;
-        _shareSession.autoReconnect = false;
-        unawaited(_shareSession.disconnect());
         setState(() {
           _hostConnected = false;
           _hostConnectionEnded = true;
-          _status = '主控端连接已断开';
+          _status = '主控端连接短暂中断，正在等待自动恢复…';
+        });
+        _hostControlDisconnectTimer?.cancel();
+        _hostControlDisconnectTimer =
+            Timer(const Duration(seconds: 3), () async {
+          if (!mounted || _hostConnected) return;
+          _shareSession.autoAcceptIncoming = false;
+          _shareSession.trustedIncomingHost = null;
+          _shareSession.autoReconnect = false;
+          await _shareSession.disconnect();
+          if (mounted) {
+            setState(() => _status = '主控端连接已断开');
+          }
         });
       } else if (connected && !_hostConnected) {
+        _hostControlDisconnectTimer?.cancel();
         setState(() {
           _hostConnected = true;
           _hostConnectionEnded = false;
@@ -709,6 +720,7 @@ class _HomePageState extends State<HomePage>
     if (!connected) {
       final rejection = _controlSession.rejectionReason;
       if (rejection != null) {
+        _hostControlDisconnectTimer?.cancel();
         setState(() {
           _remoteConnected = false;
           _status = _connectionRejectionText(rejection);
@@ -717,17 +729,32 @@ class _HomePageState extends State<HomePage>
         return;
       }
       if (_remoteConnected) {
-        setState(() {
-          _remoteConnected = false;
-          _status = '被控端连接已断开';
-        });
-        unawaited(_screenMedia.releaseDecoder());
+        if (_controlSession.isReconnecting) {
+          // 控制通道正在自动重连时保留投屏解码器和画面通道，避免一次短暂
+          // Wi-Fi 抖动把正在进行的投屏整体拆掉。
+          setState(() => _status = '控制通道短暂中断，正在自动恢复…');
+        } else {
+          setState(() {
+            _remoteConnected = false;
+            _status = '被控端连接已断开';
+          });
+          unawaited(_screenMedia.releaseDecoder());
+        }
       }
-    } else if (connected && _controlSession.isAccepted && !_remoteConnected) {
-      setState(() {
-        _remoteConnected = true;
-        _status = '局域网连接已建立';
-      });
+    } else if (connected && _controlSession.isAccepted) {
+      final wasReconnecting = _status.contains('短暂中断');
+      if (!_remoteConnected) {
+        setState(() {
+          _remoteConnected = true;
+          _status = '局域网连接已建立';
+        });
+      } else if (wasReconnecting) {
+        setState(() => _status = '控制通道已恢复，正在恢复投屏画面…');
+      }
+      if (_projectionOpen &&
+          (!_shareSession.isConnected || !_shareSession.isAuthenticated)) {
+        unawaited(_reconnectScreenChannelIfNeeded());
+      }
     }
   }
 
@@ -969,6 +996,8 @@ class _HomePageState extends State<HomePage>
     _screenReconnectTimer?.cancel();
     _screenReconnectTimer = null;
     _screenReconnectAttempts = 0;
+    _hostControlDisconnectTimer?.cancel();
+    _hostControlDisconnectTimer = null;
     _projectionOpen = false;
     _remoteScreenSize = null;
     await _discovered?.close();
@@ -1006,8 +1035,9 @@ class _HomePageState extends State<HomePage>
     }
     try {
       final captureSize = await _screenMedia.startCapture(
-        width: 1280,
-        height: 720,
+        // 传 0 时由原生侧读取被控机真实显示分辨率，并按编码器能力兜底。
+        width: 0,
+        height: 0,
         fps: 60,
         bitrate: 16000000,
       );
@@ -1171,6 +1201,8 @@ class _HomePageState extends State<HomePage>
     _pageTransition.dispose();
     _uiRefreshTimer?.cancel();
     _permissionRefreshTimer?.cancel();
+    _screenReconnectTimer?.cancel();
+    _hostControlDisconnectTimer?.cancel();
     _ble.dispose();
     _lan.stop();
     _controlSession.removeListener(_onRemoteControlConnectionChanged);
@@ -2937,6 +2969,7 @@ class _ScreenTextureView extends StatefulWidget {
 
 class _ScreenTextureViewState extends State<_ScreenTextureView> {
   Offset? _lastLocal;
+  int? _activePointer;
 
   void _emit(
     Offset local,
@@ -2965,6 +2998,41 @@ class _ScreenTextureViewState extends State<_ScreenTextureView> {
               ),
       ),
     );
+  }
+
+  // 直接使用指针事件，不等待 Flutter 手势竞技场判定。横滑在达到触摸 slop
+  // 前也会持续发送 move，避免被识别成点击或被系统边缘手势抢走。
+  void _handlePointerDown(PointerDownEvent event, Size imageSize) {
+    if (_activePointer != null) return;
+    _activePointer = event.pointer;
+    _lastLocal = event.localPosition;
+    _emit(event.localPosition, imageSize, ControlAction.down);
+  }
+
+  void _handlePointerMove(PointerMoveEvent event, Size imageSize) {
+    if (_activePointer != event.pointer) return;
+    final previous = _lastLocal;
+    _lastLocal = event.localPosition;
+    _emit(
+      event.localPosition,
+      imageSize,
+      ControlAction.move,
+      previous: previous,
+    );
+  }
+
+  void _handlePointerUp(PointerUpEvent event, Size imageSize) {
+    if (_activePointer != event.pointer) return;
+    _emit(event.localPosition, imageSize, ControlAction.up);
+    _activePointer = null;
+    _lastLocal = null;
+  }
+
+  void _handlePointerCancel(PointerCancelEvent event, Size imageSize) {
+    if (_activePointer != event.pointer) return;
+    _emit(event.localPosition, imageSize, ControlAction.cancel);
+    _activePointer = null;
+    _lastLocal = null;
   }
 
   @override
@@ -3041,10 +3109,28 @@ class _ScreenTextureViewState extends State<_ScreenTextureView> {
                           child: LayoutBuilder(
                             builder: (context, constraints) {
                               final imageSize = constraints.biggest;
+                              Widget screenContent = content;
+                              if (ready &&
+                                  widget.touchEnabled &&
+                                  widget.controlReady &&
+                                  captureActive) {
+                                screenContent = Listener(
+                                  behavior: HitTestBehavior.opaque,
+                                  onPointerDown: (event) =>
+                                      _handlePointerDown(event, imageSize),
+                                  onPointerMove: (event) =>
+                                      _handlePointerMove(event, imageSize),
+                                  onPointerUp: (event) =>
+                                      _handlePointerUp(event, imageSize),
+                                  onPointerCancel: (event) =>
+                                      _handlePointerCancel(event, imageSize),
+                                  child: content,
+                                );
+                              }
                               final stack = Stack(
                                 fit: StackFit.expand,
                                 children: [
-                                  content,
+                                  screenContent,
                                   if (widget.onExpand != null)
                                     Positioned(
                                       top: 8,
@@ -3066,48 +3152,12 @@ class _ScreenTextureViewState extends State<_ScreenTextureView> {
                                 ],
                               );
 
-                              if (widget.touchEnabled &&
+                              final controlGesturesActive = ready &&
+                                  widget.touchEnabled &&
                                   widget.controlReady &&
-                                  captureActive &&
-                                  ready) {
-                                return GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onTapUp: (details) => _emit(
-                                    details.localPosition,
-                                    imageSize,
-                                    ControlAction.tap,
-                                  ),
-                                  onPanStart: (details) {
-                                    _lastLocal = details.localPosition;
-                                    _emit(
-                                      details.localPosition,
-                                      imageSize,
-                                      ControlAction.down,
-                                    );
-                                  },
-                                  onPanUpdate: (details) {
-                                    final previous = _lastLocal;
-                                    _lastLocal = details.localPosition;
-                                    _emit(
-                                      details.localPosition,
-                                      imageSize,
-                                      ControlAction.move,
-                                      previous: previous,
-                                    );
-                                  },
-                                  onPanEnd: (details) {
-                                    _emit(
-                                      details.localPosition,
-                                      imageSize,
-                                      ControlAction.up,
-                                    );
-                                    _lastLocal = null;
-                                  },
-                                  child: stack,
-                                );
-                              }
-
-                              if (widget.onExpand != null) {
+                                  captureActive;
+                              if (widget.onExpand != null &&
+                                  !controlGesturesActive) {
                                 return GestureDetector(
                                   behavior: HitTestBehavior.opaque,
                                   onTap: widget.onExpand,

@@ -105,6 +105,7 @@ class MainActivity : FlutterActivity() {
                             "width" to frame.width,
                             "height" to frame.height,
                             "sequence" to frame.sequence,
+                            "codecConfig" to frame.codecConfig,
                         ),
                     )
                 }
@@ -125,6 +126,18 @@ class MainActivity : FlutterActivity() {
                         screenMediaChannel?.invokeMethod(
                             "onDecoderInputDropped",
                             droppedCount,
+                        )
+                    }
+                }
+
+                override fun onDecoderOutputFormatChanged(
+                    width: Int,
+                    height: Int,
+                ) {
+                    runOnUiThread {
+                        screenMediaChannel?.invokeMethod(
+                            "onDecoderOutputFormatChanged",
+                            mapOf("width" to width, "height" to height),
                         )
                     }
                 }
@@ -360,7 +373,11 @@ class MainActivity : FlutterActivity() {
                     }
                     "decodeFrame" -> try {
                         val payload = call.argument<String>("payload").orEmpty()
-                        screenMediaCodec.decodeFrame(Base64.decode(payload, Base64.NO_WRAP))
+                        val codecConfig = call.argument<Boolean>("codecConfig") ?: false
+                        screenMediaCodec.decodeFrame(
+                            Base64.decode(payload, Base64.NO_WRAP),
+                            codecConfig,
+                        )
                         result.success(true)
                     } catch (error: Exception) {
                         result.error("DECODE_FRAME_FAILED", error.message, null)
@@ -658,14 +675,20 @@ class MainActivity : FlutterActivity() {
         }
 
         if (rawWidth <= 0 || rawHeight <= 0) {
-            return fallbackWidth to fallbackHeight
+            return if (fallbackWidth > 0 && fallbackHeight > 0) {
+                fallbackWidth to fallbackHeight
+            } else {
+                1280 to 720
+            }
         }
 
-        val shortSide = min(rawWidth, rawHeight)
-        val longSide = max(rawWidth, rawHeight)
-        val scale = min(1.0, min(1440.0 / shortSide, 2560.0 / longSide))
-        val width = ((rawWidth * scale).roundToInt() / 2) * 2
-        val height = ((rawHeight * scale).roundToInt() / 2) * 2
+        // 用户要求自动适配机型最高显示分辨率：优先使用真实物理显示尺寸，
+        // 只做 H.264 兼容性更好的 16 像素向下对齐；若编码器不支持该尺寸，
+        // ScreenMediaCodecController 会在 configure 失败后逐级缩小兜底。
+        val alignedWidth = rawWidth - rawWidth % 16
+        val alignedHeight = rawHeight - rawHeight % 16
+        val width = if (alignedWidth >= 16) alignedWidth else rawWidth - rawWidth % 2
+        val height = if (alignedHeight >= 16) alignedHeight else rawHeight - rawHeight % 2
         return width.coerceAtLeast(2) to height.coerceAtLeast(2)
     }
 
@@ -738,8 +761,8 @@ class MainActivity : FlutterActivity() {
                     screenMediaCodec.attachProjection(projection)
                     result.success(
                         mapOf(
-                            "width" to captureWidth,
-                            "height" to captureHeight,
+                            "width" to screenMediaCodec.actualFrameWidth,
+                            "height" to screenMediaCodec.actualFrameHeight,
                         ),
                     )
                 } catch (error: Exception) {
