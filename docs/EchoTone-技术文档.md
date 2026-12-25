@@ -132,8 +132,9 @@ EchoTone 是一款在同一局域网内使用的直连型应用，核心能力�
 
 | 路径 | 职责 |
 |---|---|
-| `lib/network/lan_endpoint.dart` | 局域网端点模型：主机、端口、设备型号、设备 ID、控制配对验证码、时间戳、本机标记 |
-| `lib/network/lan_discovery.dart` | UDP 端点发现、TCP 被控端监听、发现流与连接关闭回调 |
+| `lib/network/lan_endpoint.dart` | 局域网端点模型：首选主机、候选主机列表、端口、设备型号、设备 ID、控制配对验证码、时间戳、本机标记与多地址 TCP 建连 |
+| `lib/network/lan_addresses.dart` | 网卡地址排序、私网地址识别和常见网段定向广播地址推导 |
+| `lib/network/lan_discovery.dart` | UDP 端点发现与查询响应、TCP 被控端监听、发现流与连接关闭回调 |
 | `lib/network/connection_session.dart` | 控制通道连接状态标记与远端端点附着 |
 | `lib/network/share_message.dart` | 聊天/文件消息模型、复制与进度更新 |
 | `lib/network/share_session.dart` | 分享会话主控制器：TCP 服务端/客户端、按 IP:端口端点识别、文本、文件、投屏帧、进度、重连、通知触发、本地文件保存 |
@@ -270,10 +271,10 @@ Client                                          Host
 
 ### 6.2 UDP 发现
 
-1. 本机枚举非回环 IPv4 网卡，按网段推导广播地址；无法枚举时退回 `255.255.255.255`。
-2. 端点模型序列化为 JSON，通过 UDP 广播发送。
-3. 接收方解析端点，通过流通知 UI 和配对控制器。
-4. Wi-Fi 组播锁通过 Android 原生通道获取和释放；UDP 广播失败不阻断已建立的 TCP 会话。
+1. 本机枚举非回环 IPv4 网卡，Wi-Fi/以太网地址优先，VPN、移动数据和链路本地地址作为候选；按常见私网网段推导定向广播地址，无法枚举时退回 `255.255.255.255` 与组播地址。
+2. 端点模型序列化为 JSON，通过 UDP 周期广播；主控端也会周期性发送发现查询，被控端收到后向查询来源单播响应。
+3. 广播和查询响应均携带首选 `host` 与全部候选 `hosts`；接收方解析端点，通过流通知 UI 和配对控制器。
+4. 主控端建立 TCP 连接时依次尝试候选地址；Wi-Fi 组播锁通过 Android 原生通道获取和释放；UDP 广播失败不阻断已建立的 TCP 会话。
 
 ### 6.3 TCP 会话与重连
 

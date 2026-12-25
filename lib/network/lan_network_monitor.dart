@@ -1,7 +1,8 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+
+import 'lan_addresses.dart';
 
 /// 监听本机 IPv4 地址变化。Wi-Fi 漫游、DHCP 续期或网络切换后，
 /// 局域网广播地址和本机端点需要尽快刷新，避免一直向旧地址发送发现包。
@@ -15,7 +16,7 @@ class LanNetworkMonitor {
 
   LanNetworkMonitor(
     this.onChanged, {
-    this.interval = const Duration(seconds: 8),
+    this.interval = const Duration(seconds: 5),
   });
 
   Future<void> start() async {
@@ -40,22 +41,7 @@ class LanNetworkMonitor {
 }
 
 class LanNetworkInfo {
-  static Future<List<String>> ipv4Addresses() async {
-    final addresses = <String>[];
-    try {
-      final interfaces = await NetworkInterface.list();
-      for (final interface in interfaces) {
-        for (final address in interface.addresses) {
-          if (address.type == InternetAddressType.IPv4 &&
-              !address.isLoopback &&
-              !addresses.contains(address.address)) {
-            addresses.add(address.address);
-          }
-        }
-      }
-    } catch (_) {
-      // 枚举失败时保留上一次地址；网络恢复后的下一轮检查会再次刷新。
-    }
-    return addresses;
+  static Future<List<String>> ipv4Addresses() {
+    return LanAddressUtils.localIPv4Addresses();
   }
 }

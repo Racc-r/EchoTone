@@ -15,6 +15,7 @@ import '../core/remote_service_controller.dart';
 import '../core/wifi_multicast_controller.dart';
 import '../remote/screen_frame.dart';
 import '../remote/screen_media_controller.dart';
+import 'lan_addresses.dart';
 import 'lan_endpoint.dart';
 import 'lan_network_monitor.dart';
 import 'lan_socket_helpers.dart';
@@ -137,11 +138,15 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     await startDiscovery();
     _server?.close();
     _server = await ServerSocket.bind(InternetAddress.anyIPv4, servicePort);
-    final localIp = await _localIPv4();
+    final localInterfaces = await LanAddressUtils.localInterfaces();
+    final localIp = LanAddressUtils.preferredAddress(localInterfaces);
+    final localHosts =
+        localInterfaces.map((item) => item.address).toList(growable: false);
     final identity = await DeviceInfoController.instance.getIdentity();
     _localIdentity = identity;
     final endpoint = LanEndpoint(
       host: localIp ?? '0.0.0.0',
+      hosts: localHosts,
       port: _server!.port,
       model: identity.model,
       nickname: nickname?.trim(),
@@ -332,7 +337,10 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     _cachedBroadcastAddresses = null;
     final current = localEndpoint;
     if (current == null) return;
-    final updated = current.copyWith(host: addresses.first);
+    final updated = current.copyWith(
+      host: addresses.first,
+      hosts: addresses,
+    );
     localEndpoint = updated;
     BugReportController.instance.log(
       '分享本机地址变化，广播端点更新为 ${updated.host}',
@@ -1186,11 +1194,13 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
           if (address.type != InternetAddressType.IPv4 || address.isLoopback) {
             continue;
           }
-          final octets = address.address.split('.').map(int.parse).toList();
-          final broadcast = '${octets[0]}.${octets[1]}.${octets[2]}.255';
-          final broadcastAddress = InternetAddress(broadcast);
-          if (!addresses.contains(broadcastAddress)) {
-            addresses.add(broadcastAddress);
+          for (final broadcast in LanAddressUtils.directedBroadcasts(
+            address.address,
+          )) {
+            final broadcastAddress = InternetAddress(broadcast);
+            if (!addresses.contains(broadcastAddress)) {
+              addresses.add(broadcastAddress);
+            }
           }
         }
       }
@@ -1202,18 +1212,6 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     }
     _cachedBroadcastAddresses = addresses;
     return addresses;
-  }
-
-  Future<String?> _localIPv4() async {
-    final interfaces = await NetworkInterface.list();
-    for (final interface in interfaces) {
-      for (final address in interface.addresses) {
-        if (address.type == InternetAddressType.IPv4 && !address.isLoopback) {
-          return address.address;
-        }
-      }
-    }
-    return null;
   }
 
   void _notifyReceivedMessage(ShareMessage message) {

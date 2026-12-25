@@ -799,6 +799,7 @@ class _HomePageState extends State<HomePage>
       return;
     }
     setState(() => _status = '验证码校验通过，正在连接局域网…');
+    var tcpChannelReady = false;
     try {
       if (endpoint.host == '0.0.0.0' || !endpoint.isValid) {
         setState(() => _status = '发现的被控端地址无效，请确认两台设备处于同一Wi-Fi');
@@ -812,9 +813,12 @@ class _HomePageState extends State<HomePage>
       }
       _lan.markOutgoingAttempt(endpoint);
       BugReportController.instance.log(
-        '主控端开始连接控制通道：${endpoint.host}:${endpoint.port}',
+        '主控端开始连接控制通道：${endpoint.host}:${endpoint.port}，'
+        '候选地址 ${endpoint.connectionHosts.join(', ')}，'
+        '本机地址 ${_lan.localAddresses.join(', ')}',
       );
       await endpoint.connect();
+      tcpChannelReady = true;
       _isControlHost = false;
       await _controlSession.connect(endpoint);
       BugReportController.instance.log('主控端控制通道已确认建立');
@@ -827,8 +831,24 @@ class _HomePageState extends State<HomePage>
     } catch (error) {
       final rejection = _controlSession.rejectionReason;
       final errorText = error.toString();
-      final acceptanceTimeout = error is TimeoutException ||
-          errorText.contains(ControlSession.acceptanceTimeoutMessage);
+      final acceptanceTimeout = tcpChannelReady &&
+          (error is TimeoutException ||
+              errorText.contains(ControlSession.acceptanceTimeoutMessage));
+      final tcpTimeout = !tcpChannelReady &&
+          (error is TimeoutException ||
+              errorText.contains('超时') ||
+              errorText.toLowerCase().contains('timed out'));
+      final connectionRefused = errorText.contains('Connection refused') ||
+          errorText.contains('连接被拒绝');
+      final networkUnreachable = errorText.contains('Network is unreachable') ||
+          errorText.contains('No route to host') ||
+          errorText.contains('网络不可达');
+      BugReportController.instance.log(
+        '主控端连接失败：$error；TCP 已建立=$tcpChannelReady，'
+        '目标=${endpoint.host}:${endpoint.port}，'
+        '候选=${endpoint.connectionHosts.join(', ')}，'
+        '本机=${_lan.localAddresses.join(', ')}',
+      );
       _lan.clearOutgoingAttempt();
       unawaited(_controlSession.stop());
       if (!mounted) return;
@@ -837,10 +857,16 @@ class _HomePageState extends State<HomePage>
         _status = rejection != null
             ? _connectionRejectionText(rejection)
             : acceptanceTimeout
-                ? '等待被控端确认连接超时，请确认被控端已允许连接，或两台设备处于同一 Wi-Fi 后重试'
-                : errorText.contains('不能连接自己')
-                    ? '无法与自己进行连接'
-                    : '局域网连接失败：$error';
+                ? '等待被控端确认连接超时，请确认被控端已允许连接后重试'
+                : tcpTimeout
+                    ? '无法连接被控端：请确认两台手机在同一可互通 Wi-Fi，关闭 VPN/私人 DNS，路由器未开启 AP 隔离或访客网络，并保持被控端在控制页'
+                    : connectionRefused
+                        ? '被控端已被发现，但控制端口未就绪；请在被控端重新开启控制页后重试'
+                        : networkUnreachable
+                            ? '本机当前没有可用的局域网路由，请检查 Wi-Fi、移动数据、VPN 或私人 DNS 后重试'
+                            : errorText.contains('不能连接自己')
+                                ? '无法与自己进行连接'
+                                : '局域网连接失败：$error';
       });
     }
   }

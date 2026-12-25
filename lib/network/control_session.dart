@@ -10,6 +10,7 @@ import '../core/bug_report.dart';
 import '../core/device_info.dart';
 import '../remote/control_event.dart';
 import 'connection_offer.dart';
+import 'lan_addresses.dart';
 import 'lan_endpoint.dart';
 import 'lan_socket_helpers.dart';
 
@@ -74,9 +75,9 @@ class ControlSession extends ChangeNotifier {
       // 主控端按换行符切分 JSON 帧；确认帧缺少换行时会一直留在缓冲区，
       // 表现为被控端已点允许、主控端仍等待确认直到超时。
       socket.add(utf8.encode('${jsonEncode({
-        'type': 'connection_accepted',
-        'heartbeat': true,
-      })}\n'));
+            'type': 'connection_accepted',
+            'heartbeat': true,
+          })}\n'));
       await socket.flush();
       BugReportController.instance.log('已发送控制连接确认');
     } catch (error) {
@@ -396,8 +397,7 @@ class ControlSession extends ChangeNotifier {
     _heartbeatTimer = Timer.periodic(heartbeatInterval, (_) async {
       if (_disposed || !_connected || _socket == null) return;
       final now = DateTime.now();
-      if (_peerHeartbeat &&
-          now.difference(_lastInboundAt) > heartbeatTimeout) {
+      if (_peerHeartbeat && now.difference(_lastInboundAt) > heartbeatTimeout) {
         BugReportController.instance.log('控制通道心跳超时，准备断开重连');
         _handleDisconnect();
         return;
@@ -440,15 +440,8 @@ class ControlSession extends ChangeNotifier {
   }
 
   Future<String?> _localIPv4() async {
-    final interfaces = await NetworkInterface.list();
-    for (final interface in interfaces) {
-      for (final address in interface.addresses) {
-        if (address.type == InternetAddressType.IPv4 && !address.isLoopback) {
-          return address.address;
-        }
-      }
-    }
-    return null;
+    final addresses = await LanAddressUtils.localInterfaces();
+    return LanAddressUtils.preferredAddress(addresses);
   }
 
   @override
