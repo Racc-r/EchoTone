@@ -193,23 +193,37 @@ class FeedbackService {
   static Future<Map<String, dynamic>> submit(FeedbackReport report) async {
     final controller = AccountController.instance;
     final token = controller.token;
-    final user = controller.user;
-    if (token == null || token.isEmpty || user == null) {
+    if (token == null || token.isEmpty) {
       throw ApiException(401, '请先登录后再提交反馈');
     }
 
     final payload = report.toJson();
-    // 账号资料以服务端当前会话为准；这里同时带上本地已保存资料，便于后端排障。
-    payload['nickname'] = user.nickname;
-    payload['username'] = user.username;
-    payload['email'] = user.email;
-    payload['phone'] = user.phone;
+    // 账号资料以服务端当前会话为准；本地资料仅在已加载时作为排障兜底。
+    final user = controller.user;
+    if (user != null) {
+      payload['nickname'] = user.nickname;
+      payload['username'] = user.username;
+      payload['email'] = user.email;
+      payload['phone'] = user.phone;
+    }
 
-    return ApiClient.instance.post(
-      submitPath,
-      body: payload,
-      token: token,
-    );
+    try {
+      return await ApiClient.instance.post(
+        submitPath,
+        body: payload,
+        token: token,
+      );
+    } on ApiException catch (error) {
+      if (error.statusCode == 429) {
+        throw ApiException(
+          429,
+          error.message.contains('频繁')
+              ? error.message
+              : '提交过于频繁，请稍后再试（同一账号每分钟最多 5 条）',
+        );
+      }
+      rethrow;
+    }
   }
 
   static String get platformName => Platform.isAndroid ? 'android' : 'unknown';

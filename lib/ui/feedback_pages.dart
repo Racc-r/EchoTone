@@ -130,12 +130,26 @@ class _FeedbackFormPageState extends State<FeedbackFormPage> {
       await NativeFallback.showMessage('请填写问题描述');
       return;
     }
+    if (description.length > 5000) {
+      await NativeFallback.showMessage('问题描述最多 5000 字，请精简后再提交');
+      return;
+    }
     if (widget.category != FeedbackCategory.popup && problemTime.isEmpty) {
       await NativeFallback.showMessage('请填写问题时间');
       return;
     }
+    if (problemTime.length > 64) {
+      await NativeFallback.showMessage('问题时间最多 64 个字符');
+      return;
+    }
     if (widget.category.hasLogSection && logContent.isEmpty) {
       await NativeFallback.showMessage('请生成或填写日志内容');
+      return;
+    }
+    if (logContent.length > 200000) {
+      await NativeFallback.showMessage(
+        '日志内容超过 200000 字符，请精简后再提交',
+      );
       return;
     }
 
