@@ -18,6 +18,7 @@ import 'core/native_fallback.dart';
 import 'core/notification_controller.dart';
 import 'core/permission_guard.dart';
 import 'core/received_file_service.dart';
+import 'core/system_gesture_controller.dart';
 import 'core/update_checker.dart';
 import 'core/platform_compatibility.dart';
 import 'pair/pair_controller.dart';
@@ -597,8 +598,9 @@ class _HomePageState extends State<HomePage>
     _session.attach(video: false, control: true, remote: endpoint);
     await _controlSession.startHost();
 
-    // 控制配对成功后，主控端会复用同一局域网地址连接独立的投屏/文件通道。
-    // 控制确认回调会把来源 IP 加入信任；在此之前不得对所有分享连接自动放行。
+    // 控制配对成功后，投屏/文件通道仍保持监听；主控端只在用户主动接收画面
+    // 或使用分享功能时连接。控制确认回调会把来源 IP 加入信任，在此之前不得
+    // 对所有分享连接自动放行。
     _shareSession.autoAcceptIncoming = false;
     _shareSession.trustedIncomingHost = null;
     _shareSession.confirmIncoming = _confirmShareIncoming;
@@ -657,6 +659,7 @@ class _HomePageState extends State<HomePage>
       if (!connected && _hostConnected) {
         _shareSession.autoAcceptIncoming = false;
         _shareSession.trustedIncomingHost = null;
+        _shareSession.autoReconnect = false;
         unawaited(_shareSession.disconnect());
         setState(() {
           _hostConnected = false;
@@ -791,9 +794,8 @@ class _HomePageState extends State<HomePage>
       _session.attach(video: false, control: true, remote: endpoint);
       setState(() {
         _remoteConnected = true;
-        _status = '验证码校验通过，正在建立投屏通道…';
+        _status = '控制通道已建立，可接收被控端画面';
       });
-      unawaited(_connectScreenChannel(endpoint));
     } catch (error) {
       final rejection = _controlSession.rejectionReason;
       final errorText = error.toString();
@@ -815,42 +817,53 @@ class _HomePageState extends State<HomePage>
     }
   }
 
-  Future<void> _connectScreenChannel(LanEndpoint controlEndpoint) async {
-    try {
-      final videoEndpoint = LanEndpoint(
-        host: controlEndpoint.host,
-        port: ShareSession.servicePort,
-        model: controlEndpoint.model,
-        nickname: controlEndpoint.nickname,
-        deviceId: controlEndpoint.deviceId,
-        androidId: controlEndpoint.androidId,
-        imei: controlEndpoint.imei,
-      );
-      _shareSession.attachMediaController(_screenMedia);
-      await _shareSession.connect(videoEndpoint);
+  Future<void> _ensureScreenChannel() async {
+    final controlEndpoint = _controlSession.peer;
+    if (controlEndpoint == null || !controlEndpoint.isValid) {
+      throw StateError('控制通道缺少有效对端地址');
+    }
+
+    final sameControlPeer = _shareSession.isConnected &&
+        _shareSession.isAuthenticated &&
+        _shareSession.connectedHost == controlEndpoint.host;
+    if (sameControlPeer) {
       _session.attach(
         video: true,
         control: true,
         remote: controlEndpoint,
       );
-      // 先准备解码器纹理；被控端开始采集后，帧到达即可显示，避免首帧因
-      // decoder 尚未初始化而被丢弃。
-      await _screenMedia.prepareDecoder(width: 1280, height: 720);
-      if (mounted) {
-        setState(() => _status = '局域网连接已建立，等待被控端画面…');
-      }
-    } catch (error) {
-      BugReportController.instance.log('投屏通道连接失败：$error');
-      if (mounted) {
-        setState(() => _status = '控制已连接，但投屏通道建立失败：$error');
-      }
+      return;
     }
+
+    if (_shareSession.isConnected) {
+      await _shareSession.disconnect();
+    }
+
+    final videoEndpoint = LanEndpoint(
+      host: controlEndpoint.host,
+      port: ShareSession.servicePort,
+      model: controlEndpoint.model,
+      nickname: controlEndpoint.nickname,
+      deviceId: controlEndpoint.deviceId,
+      androidId: controlEndpoint.androidId,
+      imei: controlEndpoint.imei,
+    );
+    _shareSession.attachMediaController(_screenMedia);
+    // 投屏通道只在用户主动接收画面时建立；断线后不自动重连，避免退后台时
+    // 向被控端重复发起分享连接确认。
+    await _shareSession.connect(videoEndpoint, autoReconnect: false);
+    _session.attach(
+      video: true,
+      control: true,
+      remote: controlEndpoint,
+    );
   }
 
   Future<void> _disconnectRemote() async {
     await _discovered?.close();
     _lan.clearOutgoingAttempt();
     await _controlSession.stop();
+    _shareSession.autoReconnect = false;
     await _shareSession.disconnect();
     _shareSession.autoAcceptIncoming = false;
     _shareSession.trustedIncomingHost = null;
@@ -896,8 +909,29 @@ class _HomePageState extends State<HomePage>
 
   Future<void> _toggleScreenDecoder() async {
     if (!_remoteConnected || !_controlSession.isConnected) return;
-    await _screenMedia.toggleDecoder(width: 1280, height: 720);
-    if (mounted) setState(() {});
+
+    if (_screenMedia.decoderActive) {
+      await _screenMedia.releaseDecoder();
+      if (mounted) setState(() {});
+      return;
+    }
+
+    try {
+      await _ensureScreenChannel();
+      if (!mounted) return;
+      // 先准备解码器纹理；被控端开始采集后，帧到达即可显示，避免首帧因
+      // decoder 尚未初始化而被丢弃。
+      await _screenMedia.prepareDecoder(width: 1280, height: 720);
+      if (mounted) {
+        setState(() => _status = '投屏通道已建立，等待被控端画面…');
+      }
+    } catch (error) {
+      BugReportController.instance.log('投屏通道连接失败：$error');
+      if (mounted) {
+        _showMessage(context, '投屏通道连接失败，请重试');
+        setState(() => _status = '投屏通道建立失败：$error');
+      }
+    }
   }
 
   Future<void> _stopScreenCapture() async {
@@ -2978,10 +3012,16 @@ class _ProjectionPageState extends State<ProjectionPage> {
   void initState() {
     super.initState();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    unawaited(
+      SystemGestureController.instance.setFullscreenControl(true),
+    );
   }
 
   @override
   void dispose() {
+    unawaited(
+      SystemGestureController.instance.setFullscreenControl(false),
+    );
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
   }
@@ -3018,9 +3058,9 @@ class _ProjectionPageState extends State<ProjectionPage> {
                     shape: const CircleBorder(),
                     child: IconButton(
                       color: Colors.white,
-                      tooltip: '关闭全屏',
+                      tooltip: '缩小',
                       onPressed: widget.onClose,
-                      icon: const Icon(Icons.close),
+                      icon: const Icon(Icons.minimize),
                     ),
                   ),
                 ),

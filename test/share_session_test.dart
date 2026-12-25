@@ -94,6 +94,27 @@ void main() {
     expect(() => session.connect(selfPeer), throwsStateError);
   });
 
+  test('投屏通道意外断开后不自动重连', () async {
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((socket) => socket.close());
+
+    final session = ShareSession();
+    await session.connect(
+      LanEndpoint(
+          host: InternetAddress.loopbackIPv4.address, port: server.port),
+      autoReconnect: false,
+    );
+    expect(session.isConnected, isTrue);
+
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+
+    expect(session.isConnected, isFalse);
+    expect(session.isReconnecting, isFalse);
+
+    await server.close();
+    session.dispose();
+  });
+
   test('广播超时的局域网设备会从可连接列表移除', () {
     final session = ShareSession();
     final stale = LanEndpoint(

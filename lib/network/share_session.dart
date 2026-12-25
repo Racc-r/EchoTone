@@ -74,6 +74,9 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
 
   /// 仅允许已通过控制确认的同一 IP 自动接入投屏/文件通道。
   String? trustedIncomingHost;
+
+  /// 投屏通道等临时会话可关闭断线自动重连，避免退后台后向对端重复发起连接。
+  bool autoReconnect = true;
   final NativeFrameQueue _nativeQueue = NativeFrameQueue();
   final WifiMulticastController _multicast = WifiMulticastController.instance;
   final NotificationController _notification = NotificationController.instance;
@@ -98,6 +101,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
 
   bool get isConnected => _socket != null;
   bool get isAuthenticated => _authenticated;
+  String? get connectedHost => _safeRemoteAddress(_socket);
   bool get isReconnecting => _reconnectTimer != null;
   bool get isHosting => _server != null;
   bool get isActive => isHosting || isConnected;
@@ -313,10 +317,14 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   String? debugSafeRemoteAddress(Socket? socket) =>
       _safeRemoteAddress(socket);
 
-  Future<void> connect(LanEndpoint peer) async {
+  Future<void> connect(
+    LanEndpoint peer, {
+    bool autoReconnect = true,
+  }) async {
     if (isSelfPeer(peer)) {
       throw StateError('不能连接自己：本机端点不能作为分享对端');
     }
+    this.autoReconnect = autoReconnect;
     _reconnectPeer = peer;
     final socket = await Socket.connect(peer.host, peer.port);
     await _attachClientSocket(socket, peer);
@@ -355,6 +363,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     _datagram = null;
     _sender?.close();
     _sender = null;
+    autoReconnect = true;
     _resetConnectionFlags();
     captureState.value = ScreenCaptureState.unknown;
     clearScreenFrames();
@@ -870,7 +879,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     }
 
     final peer = _reconnectPeer;
-    if (wasAuthenticated && peer != null) {
+    if (wasAuthenticated && peer != null && autoReconnect) {
       _reconnectAttempts++;
       final seconds = math.min(10, 1 << (_reconnectAttempts - 1));
       _reconnectTimer = Timer(

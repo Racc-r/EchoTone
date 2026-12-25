@@ -24,8 +24,10 @@ import android.provider.MediaStore
 import android.provider.Settings
 import android.telephony.TelephonyManager
 import android.graphics.Point
+import android.graphics.Rect
 import android.util.Base64
 import android.view.Surface
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.content.res.Configuration
 import android.webkit.MimeTypeMap
@@ -51,6 +53,8 @@ class MainActivity : FlutterActivity() {
         const val SCREEN_MEDIA_CHANNEL = "com.qikexing.echotone/screen_media"
         const val CONTROL_INJECTION_CHANNEL =
             "com.qikexing.echotone/control_injection"
+        const val SYSTEM_GESTURE_CHANNEL =
+            "com.qikexing.echotone/system_gesture"
         const val MESSAGE_CHANNEL_ID = "echotone_share_messages"
         const val MESSAGE_NOTIFICATION_ID_BASE = 2002
         const val OPEN_SHARE_EXTRA = "open_share"
@@ -75,6 +79,12 @@ class MainActivity : FlutterActivity() {
     private var captureStartInProgress = false
     private var pendingProjectionResult: MethodChannel.Result? = null
     private var pendingLocalNetworkResult: MethodChannel.Result? = null
+    private var fullscreenGestureExclusionEnabled = false
+    private var gestureExclusionListenerRegistered = false
+    private val gestureExclusionLayoutListener =
+        ViewTreeObserver.OnGlobalLayoutListener {
+            updateSystemGestureExclusionRects()
+        }
 
     private val projectionManager: MediaProjectionManager by lazy {
         getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
@@ -259,6 +269,19 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     }
                     "inject" -> handleControlInjection(call, result)
+                    else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(engine.dartExecutor.binaryMessenger, SYSTEM_GESTURE_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "setFullscreenControl" -> {
+                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        runOnUiThread {
+                            result.success(setFullscreenControl(enabled))
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -548,6 +571,7 @@ class MainActivity : FlutterActivity() {
             return
         }
         val action = call.argument<String>("action") ?: "tap"
+        val eventTimestampMs = call.argument<Number>("timestampMs")?.toLong()
         val unitX = (call.argument<Number>("x")?.toFloat() ?: 0f).coerceIn(0f, 1f)
         val unitY = (call.argument<Number>("y")?.toFloat() ?: 0f).coerceIn(0f, 1f)
 
@@ -568,15 +592,22 @@ class MainActivity : FlutterActivity() {
         val y = unitY * height
 
         when (action) {
-            "down", "tap" -> service.dispatchTap(x, y, 120)
+            "down" -> service.beginControlStroke(x, y, eventTimestampMs)
+            "tap" -> service.dispatchTap(x, y, 120)
             "move" -> {
                 val previous = call.argument<Map<String, Any?>>("previous")
-                val fromX = ((previous?.get("x") as? Number)?.toFloat() ?: unitX) * width
-                val fromY = ((previous?.get("y") as? Number)?.toFloat() ?: unitY) * height
-                service.dispatchSwipe(fromX, fromY, x, y, 80)
+                val fromX = ((previous?.get("x") as? Number)?.toFloat())?.times(width)
+                val fromY = ((previous?.get("y") as? Number)?.toFloat())?.times(height)
+                service.continueControlStroke(
+                    x,
+                    y,
+                    eventTimestampMs,
+                    fromX = fromX,
+                    fromY = fromY,
+                )
             }
-            "up" -> service.dispatchTap(x, y, 60)
-            "cancel" -> Unit
+            "up" -> service.finishControlStroke(x, y, eventTimestampMs)
+            "cancel" -> service.cancelControlStroke()
             else -> service.dispatchTap(x, y, 120)
         }
         result.success(true)
@@ -755,7 +786,81 @@ class MainActivity : FlutterActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        // Flutter 界面继续依据最新尺寸重建布局；这里保留原生生命周期钩子，供后续独占资源焦点切换使用。
+        // Flutter 界面继续依据最新尺寸重建布局；尺寸变化后重新申请边缘手势排除区域。
+        updateSystemGestureExclusionRects()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updateSystemGestureExclusionRects()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) updateSystemGestureExclusionRects()
+    }
+
+    override fun onDestroy() {
+        if (gestureExclusionListenerRegistered) {
+            runCatching {
+                window.decorView.viewTreeObserver
+                    .removeOnGlobalLayoutListener(gestureExclusionLayoutListener)
+            }
+            gestureExclusionListenerRegistered = false
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching { window.setSystemGestureExclusionRects(emptyList()) }
+        }
+        super.onDestroy()
+    }
+
+    private fun setFullscreenControl(enabled: Boolean): Boolean {
+        fullscreenGestureExclusionEnabled = enabled
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return !enabled
+
+        val viewTreeObserver = window.decorView.viewTreeObserver
+        if (enabled) {
+            if (!gestureExclusionListenerRegistered) {
+                viewTreeObserver.addOnGlobalLayoutListener(
+                    gestureExclusionLayoutListener,
+                )
+                gestureExclusionListenerRegistered = true
+            }
+            updateSystemGestureExclusionRects()
+        } else {
+            if (gestureExclusionListenerRegistered) {
+                runCatching {
+                    viewTreeObserver.removeOnGlobalLayoutListener(
+                        gestureExclusionLayoutListener,
+                    )
+                }
+                gestureExclusionListenerRegistered = false
+            }
+            runCatching { window.setSystemGestureExclusionRects(emptyList()) }
+        }
+        return true
+    }
+
+    private fun updateSystemGestureExclusionRects() {
+        if (!fullscreenGestureExclusionEnabled ||
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return
+        }
+        val view = window.decorView
+        val width = view.width
+        val height = view.height
+        if (width <= 0 || height <= 0) return
+
+        val density = resources.displayMetrics.density
+        val edgeSize = (200 * density).toInt()
+            .coerceAtMost(min(width, height) / 2)
+        val rects = listOf(
+            Rect(0, 0, width, edgeSize),
+            Rect(0, height - edgeSize, width, height),
+            Rect(0, 0, edgeSize, height),
+            Rect(width - edgeSize, 0, width, height),
+        )
+        runCatching { window.setSystemGestureExclusionRects(rects) }
     }
 
     private fun ensureNotificationChannel() {
