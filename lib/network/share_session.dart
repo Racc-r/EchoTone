@@ -57,7 +57,6 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   final Map<String, DateTime> _peerSeenAt = {};
   Timer? _peerExpiryTimer;
   final List<ShareMessage> messages = [];
-  final List<ScreenFrame> screenFrames = [];
   final ScreenFramePacketizer _framePacketizer = ScreenFramePacketizer();
   final ScreenFrameReassembler _frameReassembler = ScreenFrameReassembler();
   Map<String, dynamic>? _pendingFrameHeader;
@@ -72,7 +71,18 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   void Function(LanEndpoint peer, {required bool incoming})? onPeerConnected;
 
   /// 收到对端屏幕采集开始/停止状态时通知上层。
-  void Function(bool active, String reason)? onScreenCaptureStateChanged;
+  void Function(
+    bool active,
+    String reason, {
+    int? width,
+    int? height,
+  })? onScreenCaptureStateChanged;
+
+  /// 主控端解码积压或花屏时，请求被控端立即产生关键帧。
+  void Function()? onScreenKeyframeRequested;
+
+  /// 仅用于用户主动打开的临时投屏通道；异常断开时交给上层决定是否在前台恢复。
+  void Function()? onScreenChannelDisconnected;
 
   final ValueNotifier<ScreenCaptureState> captureState =
       ValueNotifier<ScreenCaptureState>(ScreenCaptureState.unknown);
@@ -86,6 +96,9 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
 
   /// 投屏通道等临时会话可关闭断线自动重连，避免退后台后向对端重复发起连接。
   bool autoReconnect = true;
+
+  /// 当前 Socket 是否服务于用户正在查看的投屏通道；用于区分主动关闭与异常断线。
+  bool screenChannelWanted = false;
   final NativeFrameQueue _nativeQueue = NativeFrameQueue();
   final WifiMulticastController _multicast = WifiMulticastController.instance;
   final NotificationController _notification = NotificationController.instance;
@@ -399,8 +412,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   void debugPruneStalePeers() => _pruneStalePeers();
 
   @visibleForTesting
-  String? debugSafeRemoteAddress(Socket? socket) =>
-      _safeRemoteAddress(socket);
+  String? debugSafeRemoteAddress(Socket? socket) => _safeRemoteAddress(socket);
 
   Future<void> connect(
     LanEndpoint peer, {
@@ -458,6 +470,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     _sender?.close();
     _sender = null;
     autoReconnect = true;
+    screenChannelWanted = false;
     _resetConnectionFlags();
     captureState.value = ScreenCaptureState.unknown;
     clearScreenFrames();
@@ -467,7 +480,6 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     localEndpoint = null;
     _cachedBroadcastAddresses = null;
     messages.clear();
-    screenFrames.clear();
     _mediaController = null;
     _clearReceiveBuffer();
     await _stopBackgroundService();
@@ -482,6 +494,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     _cancelHeartbeat();
     _reconnectAttempts = 0;
     _reconnectPeer = null;
+    screenChannelWanted = false;
     final socket = _socket;
     final subscription = _socketSubscription;
     _socket = null;
@@ -589,17 +602,20 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   bool sendScreenCaptureState({
     required bool active,
     String reason = 'capture_stopped',
+    int? width,
+    int? height,
   }) {
     final socket = _socket;
     if (socket == null || !_authenticated) return false;
     try {
-      socket.add(utf8.encode(
-        '${jsonEncode(<String, dynamic>{
-          'type': 'screen_capture_state',
-          'active': active,
-          'reason': reason,
-        })}\n',
-      ));
+      final payload = <String, dynamic>{
+        'type': 'screen_capture_state',
+        'active': active,
+        'reason': reason,
+      };
+      if (width != null && width > 0) payload['width'] = width;
+      if (height != null && height > 0) payload['height'] = height;
+      socket.add(utf8.encode('${jsonEncode(payload)}\n'));
       return true;
     } catch (error) {
       BugReportController.instance.log('屏幕采集状态发送失败：$error');
@@ -607,9 +623,23 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// 请求被控端立即编码一个关键帧，用于丢帧、解码器积压或重连后快速恢复画面。
+  bool sendScreenKeyframeRequest() {
+    final socket = _socket;
+    if (socket == null || !_authenticated) return false;
+    try {
+      socket.add(utf8.encode(
+        '${jsonEncode(<String, dynamic>{'type': 'screen_keyframe_request'})}\n',
+      ));
+      return true;
+    } catch (error) {
+      BugReportController.instance.log('屏幕关键帧请求发送失败：$error');
+      return false;
+    }
+  }
+
   /// 清空尚未解码的画面分片，避免停止采集后旧帧继续出画。
   void clearScreenFrames() {
-    screenFrames.clear();
     _frameReassembler.reset();
     _nativeQueue.resetReassembler();
     _nativeQueue.clearFrameQueue();
@@ -789,6 +819,11 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
 
       if (!_authenticated) continue;
 
+      if (header['type'] == 'screen_keyframe_request') {
+        onScreenKeyframeRequested?.call();
+        continue;
+      }
+
       if (header['type'] == 'text') {
         final message = ShareMessage(
           id: _nextId(),
@@ -820,9 +855,16 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       } else if (header['type'] == 'screen_capture_state') {
         final active = header['active'] == true;
         final reason = header['reason']?.toString() ?? '';
+        final width = (header['width'] as num?)?.toInt();
+        final height = (header['height'] as num?)?.toInt();
         captureState.value =
             active ? ScreenCaptureState.active : ScreenCaptureState.stopped;
-        onScreenCaptureStateChanged?.call(active, reason);
+        onScreenCaptureStateChanged?.call(
+          active,
+          reason,
+          width: width,
+          height: height,
+        );
       } else if (header['type'] == 'frame') {
         final payloadSize = (header['payloadSize'] as num? ?? 0).toInt();
         if (payloadSize == 0) {
@@ -896,12 +938,8 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     final nativeFrame = _nativeQueue.reassemblePacket(packet);
     final frame = nativeFrame ?? _frameReassembler.add(packet);
     if (frame != null) {
-      // Rust 有界队列承担解码前缓冲；满员时在原生侧丢弃最旧帧。
-      _nativeQueue.enqueueFrame(frame);
-      screenFrames.add(frame);
-      if (screenFrames.length > 120) {
-        screenFrames.removeRange(0, screenFrames.length - 120);
-      }
+      // 重组完成后立即送入原生解码器；不在 Dart/Rust 再保留整帧队列，
+      // 避免弱网积压时占用大量内存，解码侧的短时缓冲由原生队列控制。
       unawaited(_mediaController?.decodeFrame(frame));
       return true;
     }
@@ -999,6 +1037,9 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     if (disconnectedHost != null) {
       _removePeerByHost(disconnectedHost);
     }
+    if (wasAuthenticated && !autoReconnect && screenChannelWanted) {
+      onScreenChannelDisconnected?.call();
+    }
 
     final peer = _reconnectPeer;
     if (wasAuthenticated && peer != null && autoReconnect) {
@@ -1060,8 +1101,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     _heartbeatTimer = Timer.periodic(heartbeatInterval, (_) async {
       if (_disposed || !_authenticated || _socket == null) return;
       final now = DateTime.now();
-      if (_peerHeartbeat &&
-          now.difference(_lastInboundAt) > heartbeatTimeout) {
+      if (_peerHeartbeat && now.difference(_lastInboundAt) > heartbeatTimeout) {
         BugReportController.instance.log('分享通道心跳超时，准备断开重连');
         _handleDisconnect();
         return;

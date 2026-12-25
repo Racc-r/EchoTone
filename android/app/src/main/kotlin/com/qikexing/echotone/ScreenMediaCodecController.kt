@@ -29,6 +29,10 @@ class ScreenMediaCodecController(private val context: Context) {
         fun onCaptureStopped()
     }
 
+    interface DecoderCallback {
+        fun onDecoderInputDropped(droppedCount: Int)
+    }
+
     data class EncodedFrame(
         val bytes: ByteArray,
         val width: Int,
@@ -38,6 +42,7 @@ class ScreenMediaCodecController(private val context: Context) {
 
     var frameCallback: FrameCallback? = null
     var captureCallback: CaptureCallback? = null
+    var decoderCallback: DecoderCallback? = null
 
     private var encoder: MediaCodec? = null
     private var decoder: MediaCodec? = null
@@ -60,6 +65,7 @@ class ScreenMediaCodecController(private val context: Context) {
     // 解码输入缓冲短时不可用时先在解码线程内排队，避免直接丢弃 P 帧造成花屏/闪烁。
     private val pendingDecoderInputs = ArrayDeque<ByteArray>()
     private var droppedDecoderInputs = 0
+    private var lastDecoderDropCallbackMs = 0L
     private val maxPendingDecoderInputs = 8
 
     fun requestSyncFrame() {
@@ -85,29 +91,61 @@ class ScreenMediaCodecController(private val context: Context) {
         frameWidth = width
         frameHeight = height
 
-        val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+        var codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
         val resolvedFps = resolveSupportedFrameRate(codec, fps)
         actualFrameRate = resolvedFps
-        val format = MediaFormat.createVideoFormat(
-            MediaFormat.MIMETYPE_VIDEO_AVC,
-            width,
-            height,
-        ).apply {
-            setInteger(MediaFormat.KEY_FRAME_RATE, resolvedFps)
-            setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-            setInteger(
-                MediaFormat.KEY_COLOR_FORMAT,
-                MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface,
-            )
-            setInteger(MediaFormat.KEY_PRIORITY, 0)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
+
+        fun buildFormat(includeHighProfile: Boolean): MediaFormat =
+            MediaFormat.createVideoFormat(
+                MediaFormat.MIMETYPE_VIDEO_AVC,
+                width,
+                height,
+            ).apply {
+                setInteger(MediaFormat.KEY_FRAME_RATE, resolvedFps)
+                setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
+                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+                setInteger(
+                    MediaFormat.KEY_COLOR_FORMAT,
+                    MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface,
+                )
+                setInteger(MediaFormat.KEY_PRIORITY, 0)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    setInteger(
+                        MediaFormat.KEY_BITRATE_MODE,
+                        MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR,
+                    )
+                }
+                if (includeHighProfile) {
+                    runCatching {
+                        setInteger(
+                            MediaFormat.KEY_PROFILE,
+                            MediaCodecInfo.CodecProfileLevel.AVCProfileHigh,
+                        )
+                    }
+                }
+                runCatching { setInteger("low-latency", 1) }
+                runCatching { setInteger("max-b-frames", 0) }
             }
-            runCatching { setInteger("low-latency", 1) }
-            runCatching { setInteger("max-b-frames", 0) }
+
+        try {
+            codec.configure(
+                buildFormat(includeHighProfile = true),
+                null,
+                null,
+                MediaCodec.CONFIGURE_FLAG_ENCODE,
+            )
+        } catch (error: Exception) {
+            // 少数机型的编码器不接受显式 High Profile；回退到默认 profile，
+            // 避免采集启动失败。码流仍为 H.264，主控端可正常解码。
+            runCatching { codec.release() }
+            codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            codec.configure(
+                buildFormat(includeHighProfile = false),
+                null,
+                null,
+                MediaCodec.CONFIGURE_FLAG_ENCODE,
+            )
         }
-        codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         captureSurface = codec.createInputSurface()
         codec.start()
         encoder = codec
@@ -232,6 +270,10 @@ class ScreenMediaCodecController(private val context: Context) {
             setInteger(MediaFormat.KEY_FRAME_RATE, actualFrameRate)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
             setInteger(MediaFormat.KEY_PRIORITY, 0)
+            setInteger(
+                MediaFormat.KEY_MAX_INPUT_SIZE,
+                maxOf(2 * 1024 * 1024, width * height * 2),
+            )
             runCatching { setInteger("low-latency", 1) }
         }
         val codec = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
@@ -241,6 +283,7 @@ class ScreenMediaCodecController(private val context: Context) {
         decoderSurface = surface
         pendingDecoderInputs.clear()
         droppedDecoderInputs = 0
+        lastDecoderDropCallbackMs = 0L
 
         decoderThread = HandlerThread("echotone-decoder").apply { start() }
         decoderHandler = Handler(decoderThread!!.looper)
@@ -252,9 +295,18 @@ class ScreenMediaCodecController(private val context: Context) {
         handler.post {
             val codec = decoder ?: return@post
             pendingDecoderInputs.addLast(bytes)
+            var droppedInThisCall = 0
             while (pendingDecoderInputs.size > maxPendingDecoderInputs) {
                 pendingDecoderInputs.removeFirst()
                 droppedDecoderInputs++
+                droppedInThisCall++
+            }
+            val nowMs = System.nanoTime() / 1_000_000L
+            if (droppedInThisCall > 0 &&
+                nowMs - lastDecoderDropCallbackMs > 500L
+            ) {
+                lastDecoderDropCallbackMs = nowMs
+                decoderCallback?.onDecoderInputDropped(droppedDecoderInputs)
             }
             pumpDecoderInputs(codec)
         }

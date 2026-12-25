@@ -69,6 +69,7 @@ class MainActivity : FlutterActivity() {
 
     private var messageNotificationId = 0
     private var multicastLock: WifiManager.MulticastLock? = null
+    private var fullscreenWifiLock: WifiManager.WifiLock? = null
     private val screenMediaCodec = ScreenMediaCodecController(this)
     private lateinit var flutterEngine: FlutterEngine
     private var screenMediaChannel: MethodChannel? = null
@@ -114,6 +115,17 @@ class MainActivity : FlutterActivity() {
                 override fun onCaptureStopped() {
                     runOnUiThread {
                         screenMediaChannel?.invokeMethod("onCaptureStopped", null)
+                    }
+                }
+            }
+        screenMediaCodec.decoderCallback =
+            object : ScreenMediaCodecController.DecoderCallback {
+                override fun onDecoderInputDropped(droppedCount: Int) {
+                    runOnUiThread {
+                        screenMediaChannel?.invokeMethod(
+                            "onDecoderInputDropped",
+                            droppedCount,
+                        )
                     }
                 }
             }
@@ -352,6 +364,12 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     } catch (error: Exception) {
                         result.error("DECODE_FRAME_FAILED", error.message, null)
+                    }
+                    "requestSyncFrame" -> try {
+                        screenMediaCodec.requestSyncFrame()
+                        result.success(true)
+                    } catch (error: Exception) {
+                        result.error("REQUEST_SYNC_FRAME_FAILED", error.message, null)
                     }
                     "releaseDecoder" -> try {
                         screenMediaCodec.releaseDecoder()
@@ -645,7 +663,7 @@ class MainActivity : FlutterActivity() {
 
         val shortSide = min(rawWidth, rawHeight)
         val longSide = max(rawWidth, rawHeight)
-        val scale = min(1.0, min(1080.0 / shortSide, 1920.0 / longSide))
+        val scale = min(1.0, min(1440.0 / shortSide, 2560.0 / longSide))
         val width = ((rawWidth * scale).roundToInt() / 2) * 2
         val height = ((rawHeight * scale).roundToInt() / 2) * 2
         return width.coerceAtLeast(2) to height.coerceAtLeast(2)
@@ -669,7 +687,13 @@ class MainActivity : FlutterActivity() {
         val (captureWidth, captureHeight) =
             captureScreenSize(requestedWidth, requestedHeight)
         val fps = call.argument<Int>("fps") ?: 30
-        val bitrate = call.argument<Int>("bitrate") ?: 4_000_000
+        // 高分辨率屏幕按像素量动态补足码率，同时限制上限，避免弱 Wi-Fi 下码率
+        // 过高导致 TCP 排队、丢帧和关键帧风暴。
+        val adaptiveBitrate = (captureWidth.toLong() * captureHeight * fps * 0.08f)
+            .toLong()
+            .coerceIn(16_000_000L, 20_000_000L)
+        val requestedBitrate = call.argument<Int>("bitrate") ?: 16_000_000
+        val bitrate = maxOf(requestedBitrate.toLong(), adaptiveBitrate).toInt()
         val resultCode = projectionResultCode
         val data = projectionData
         val existingProjection = pendingProjection
@@ -712,7 +736,12 @@ class MainActivity : FlutterActivity() {
                         bitrate,
                     )
                     screenMediaCodec.attachProjection(projection)
-                    result.success(true)
+                    result.success(
+                        mapOf(
+                            "width" to captureWidth,
+                            "height" to captureHeight,
+                        ),
+                    )
                 } catch (error: Exception) {
                     pendingProjection = null
                     result.error(
@@ -815,11 +844,36 @@ class MainActivity : FlutterActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             runCatching { window.setSystemGestureExclusionRects(emptyList()) }
         }
+        runCatching {
+            fullscreenWifiLock?.takeIf { it.isHeld }?.release()
+            fullscreenWifiLock = null
+        }
         super.onDestroy()
     }
 
     private fun setFullscreenControl(enabled: Boolean): Boolean {
         fullscreenGestureExclusionEnabled = enabled
+        runCatching {
+            if (enabled) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+        runCatching {
+            val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            if (enabled) {
+                val lock = fullscreenWifiLock ?: wifiManager.createWifiLock(
+                    WifiManager.WIFI_MODE_FULL_HIGH_PERF,
+                    "echotone:fullscreen-screen",
+                ).apply { setReferenceCounted(false) }
+                fullscreenWifiLock = lock
+                if (!lock.isHeld) lock.acquire()
+            } else {
+                fullscreenWifiLock?.takeIf { it.isHeld }?.release()
+                fullscreenWifiLock = null
+            }
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return !enabled
 
         val viewTreeObserver = window.decorView.viewTreeObserver
