@@ -9,6 +9,7 @@ import '../core/device_info.dart';
 import '../core/wifi_multicast_controller.dart';
 import 'connection_offer.dart';
 import 'lan_endpoint.dart';
+import 'lan_network_monitor.dart';
 
 /// 局域网发现与 TCP 服务端点。
 ///
@@ -27,6 +28,10 @@ class LanDiscovery with WidgetsBindingObserver {
   final Set<String> _localHosts = <String>{};
   String? _localDeviceId;
   Timer? _advertiseTimer;
+  Timer? _discoveryRebindTimer;
+  LanNetworkMonitor? _networkMonitor;
+  LanEndpoint? _advertisedEndpoint;
+  int _discoveryRetryAttempts = 0;
   Future<LanEndpoint>? _startHostFuture;
   final StreamController<LanEndpoint> _found =
       StreamController<LanEndpoint>.broadcast();
@@ -119,6 +124,10 @@ class LanDiscovery with WidgetsBindingObserver {
       imei: identity.imei,
       isLocal: true,
     );
+    _advertisedEndpoint = endpoint;
+    _networkMonitor?.stop();
+    _networkMonitor = LanNetworkMonitor(_handleLocalAddressesChanged);
+    unawaited(_networkMonitor!.start());
     _connectionGate = IncomingConnectionGate(
       localDeviceId: identity.deviceId,
       localHost: localIp,
@@ -205,6 +214,8 @@ class LanDiscovery with WidgetsBindingObserver {
       await _closeDatagram();
     }
     if (_datagram != null) return;
+    _discoveryRebindTimer?.cancel();
+    _discoveryRebindTimer = null;
     try {
       _datagram = await RawDatagramSocket.bind(
         InternetAddress.anyIPv4,
@@ -216,6 +227,7 @@ class LanDiscovery with WidgetsBindingObserver {
       BugReportController.instance.log(
         '局域网发现 UDP 监听失败：$error',
       );
+      _scheduleDiscoveryRebind();
       return;
     }
     if (_datagram == null) return;
@@ -241,6 +253,9 @@ class LanDiscovery with WidgetsBindingObserver {
     await _multicast.acquire();
     if (_datagram == null) return;
     _lastDiscoveryError = null;
+    _discoveryRetryAttempts = 0;
+    _discoveryRebindTimer?.cancel();
+    _discoveryRebindTimer = null;
     BugReportController.instance.log(
       '局域网发现监听已启动：UDP $discoveryPort',
     );
@@ -290,16 +305,30 @@ class LanDiscovery with WidgetsBindingObserver {
     BugReportController.instance.log(
       '局域网发现 UDP 监听异常：$error',
     );
-    unawaited(_closeDatagram());
+    unawaited(_closeDatagram().then((_) => _scheduleDiscoveryRebind()));
   }
 
   void _handleDatagramDone() {
     if (_closingDatagram || _datagram == null) return;
     _lastDiscoveryError = 'UDP $discoveryPort 监听已关闭';
     BugReportController.instance.log(
-      '局域网发现 UDP Socket 已关闭，将在下次恢复或重绑时重建',
+      '局域网发现 UDP Socket 已关闭，将自动重建',
     );
-    unawaited(_closeDatagram());
+    unawaited(_closeDatagram().then((_) => _scheduleDiscoveryRebind()));
+  }
+
+  void _scheduleDiscoveryRebind() {
+    if (!_discoveryWanted || _discoveryRebindTimer != null) return;
+    final delaySeconds = [1, 2, 4, 8, 10][_discoveryRetryAttempts.clamp(0, 4)];
+    _discoveryRetryAttempts++;
+    BugReportController.instance.log(
+      '局域网发现将在 ${delaySeconds}s 后重建 UDP 监听',
+    );
+    _discoveryRebindTimer = Timer(Duration(seconds: delaySeconds), () async {
+      _discoveryRebindTimer = null;
+      if (!_discoveryWanted) return;
+      await startDiscovery(rebind: true);
+    });
   }
 
   Future<void> _closeDatagram() async {
@@ -325,16 +354,19 @@ class LanDiscovery with WidgetsBindingObserver {
   }
 
   Future<void> _startAdvertiser(LanEndpoint endpoint) async {
+    _advertisedEndpoint = endpoint;
     await startDiscovery();
     final targets = await _broadcastAddresses();
     BugReportController.instance.log(
       '被控端开始局域网广播：${endpoint.host}:${endpoint.port}，'
       '目标 ${targets.map((address) => address.address).join(', ')}',
     );
-    _advertiseTimer ??= Timer.periodic(const Duration(seconds: 2), (_) async {
+    _advertiseTimer?.cancel();
+    _advertiseTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
+      final currentEndpoint = _advertisedEndpoint;
       final datagram = _datagram;
-      if (datagram == null) return;
-      final payload = utf8.encode(jsonEncode(endpoint.toMap()));
+      if (currentEndpoint == null || datagram == null) return;
+      final payload = utf8.encode(jsonEncode(currentEndpoint.toMap()));
       final sender = _sender ?? _datagram;
       if (sender == null) return;
       final broadcastTargets = await _broadcastAddresses();
@@ -357,6 +389,35 @@ class LanDiscovery with WidgetsBindingObserver {
         }
       }
     });
+  }
+
+  void _handleLocalAddressesChanged(List<String> addresses) {
+    if (addresses.isEmpty) return;
+    _localHosts
+      ..clear()
+      ..addAll(addresses);
+    _cachedBroadcastAddresses = null;
+    final current = _advertisedEndpoint;
+    if (current == null) return;
+    final updated = current.copyWith(host: addresses.first);
+    _advertisedEndpoint = updated;
+    BugReportController.instance.log(
+      '局域网本机地址变化，广播端点更新为 ${updated.host}',
+    );
+    unawaited(_broadcastEndpointNow(updated));
+  }
+
+  Future<void> _broadcastEndpointNow(LanEndpoint endpoint) async {
+    final sender = _sender ?? _datagram;
+    if (sender == null) return;
+    final payload = utf8.encode(jsonEncode(endpoint.toMap()));
+    for (final target in await _broadcastAddresses()) {
+      try {
+        sender.send(payload, target, discoveryPort);
+      } catch (_) {
+        // 单目标发送失败不影响其他目标和下一轮周期广播。
+      }
+    }
   }
 
   Future<List<InternetAddress>> _broadcastAddresses() async {
@@ -472,6 +533,11 @@ class LanDiscovery with WidgetsBindingObserver {
   Future<void> stop() async {
     WidgetsBinding.instance.removeObserver(this);
     _discoveryWanted = false;
+    _discoveryRebindTimer?.cancel();
+    _discoveryRebindTimer = null;
+    _networkMonitor?.stop();
+    _networkMonitor = null;
+    _advertisedEndpoint = null;
     await _closeHostListener();
     await _closeDatagram();
     _sender?.close();

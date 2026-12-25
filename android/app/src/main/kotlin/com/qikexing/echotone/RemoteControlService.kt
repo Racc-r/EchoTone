@@ -10,6 +10,7 @@ import android.content.pm.ServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -17,6 +18,7 @@ import java.util.concurrent.TimeUnit
 /// MediaProjection 授权桥接、编码码流 Socket 发送与解码纹理渲染在后续版本接入；当前维持服务生命周期与状态通知。
 class RemoteControlService : Service() {
     private var wifiLock: WifiManager.WifiLock? = null
+    private var wakeLock: PowerManager.WakeLock? = null
 
     companion object {
         const val CHANNEL_ID = "echotone_remote_control"
@@ -85,12 +87,14 @@ class RemoteControlService : Service() {
             }
         }
         acquireWifiLock()
+        acquireWakeLock()
         return START_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        releaseWakeLock()
         releaseWifiLock()
         super.onDestroy()
     }
@@ -110,6 +114,23 @@ class RemoteControlService : Service() {
         wifiLock = null
     }
 
+    private fun acquireWakeLock() {
+        if (wakeLock?.isHeld == true) return
+        val powerManager = getSystemService(POWER_SERVICE) as PowerManager
+        wakeLock = powerManager.newWakeLock(
+            PowerManager.PARTIAL_WAKE_LOCK,
+            "echotone:lan-keepalive"
+        ).apply {
+            setReferenceCounted(false)
+            acquire()
+        }
+    }
+
+    private fun releaseWakeLock() {
+        wakeLock?.takeIf { it.isHeld }?.release()
+        wakeLock = null
+    }
+
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = getSystemService(NotificationManager::class.java)
@@ -118,10 +139,10 @@ class RemoteControlService : Service() {
 
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "EchoTone 后台分享",
+            "EchoTone 局域网连接保活",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "保持局域网分享与远程连接的后台状态提示"
+            description = "保持局域网控制、分享、消息与文件传输连接的后台状态提示"
             setShowBadge(false)
         }
         manager.createNotificationChannel(channel)
@@ -143,8 +164,8 @@ class RemoteControlService : Service() {
         }
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_echotone)
-            .setContentTitle("EchoTone 正在保持后台分享")
-            .setContentText("局域网配对、消息与文件传输会话运行中")
+            .setContentTitle("EchoTone 正在保持局域网连接")
+            .setContentText("局域网控制、分享、消息与文件传输会话运行中")
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_SERVICE)
             .setPriority(Notification.PRIORITY_LOW)

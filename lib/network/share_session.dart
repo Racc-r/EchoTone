@@ -16,6 +16,8 @@ import '../core/wifi_multicast_controller.dart';
 import '../remote/screen_frame.dart';
 import '../remote/screen_media_controller.dart';
 import 'lan_endpoint.dart';
+import 'lan_network_monitor.dart';
+import 'lan_socket_helpers.dart';
 import 'share_message.dart';
 
 /// 被控端屏幕采集状态；用于主控端在停止采集后释放解码器并禁用操控。
@@ -32,13 +34,20 @@ enum ScreenCaptureState {
 class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   static const int servicePort = 47831;
   static const int discoveryPort = 47832;
+  static const Duration reconnectConnectTimeout = Duration(seconds: 5);
+  static const Duration heartbeatInterval = Duration(seconds: 5);
+  static const Duration heartbeatTimeout = Duration(seconds: 20);
 
   ServerSocket? _server;
   Socket? _socket;
   RawDatagramSocket? _datagram;
+  StreamSubscription<RawSocketEvent>? _datagramSubscription;
   RawDatagramSocket? _sender;
   Timer? _advertiseTimer;
   Timer? _reconnectTimer;
+  Timer? _discoveryRebindTimer;
+  Timer? _heartbeatTimer;
+  LanNetworkMonitor? _networkMonitor;
   StreamSubscription<List<int>>? _socketSubscription;
 
   static const int _maxMessages = 300;
@@ -86,9 +95,14 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   bool _authenticated = false;
   bool _disconnectHandled = false;
   bool _disposed = false;
+  bool _sendingFile = false;
+  bool _peerHeartbeat = false;
+  DateTime _lastInboundAt = DateTime.now();
   String? _pendingMessageId;
   LanEndpoint? _reconnectPeer;
   int _reconnectAttempts = 0;
+  int _discoveryRetryAttempts = 0;
+  bool _discoveryWanted = false;
 
   ShareSession() {
     WidgetsBinding.instance.addObserver(this);
@@ -124,11 +138,15 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       isLocal: true,
     );
     localEndpoint = endpoint;
+    _networkMonitor?.stop();
+    _networkMonitor = LanNetworkMonitor(_handleLocalAddressesChanged);
+    unawaited(_networkMonitor!.start());
     peers.removeWhere(isSelfEndpoint);
     _resetConnectionFlags();
     _advertiseTimer?.cancel();
     _advertiseTimer = Timer.periodic(const Duration(seconds: 2), (_) {
-      _broadcastEndpoint(endpoint);
+      final current = localEndpoint;
+      if (current != null) unawaited(_broadcastEndpoint(current));
     });
     _server!.listen(_onIncomingSocket);
     unawaited(_startBackgroundService());
@@ -198,18 +216,22 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> startDiscovery({bool rebind = false}) async {
+    _discoveryWanted = true;
     if (rebind) {
-      _datagram?.close();
-      _datagram = null;
+      await _closeDiscoveryDatagram();
     }
     if (_datagram != null) return;
+    _discoveryRebindTimer?.cancel();
+    _discoveryRebindTimer = null;
     try {
       _datagram = await RawDatagramSocket.bind(
         InternetAddress.anyIPv4,
         discoveryPort,
       );
-    } catch (_) {
+    } catch (error) {
       _datagram = null;
+      BugReportController.instance.log('分享发现 UDP 监听失败：$error');
+      _scheduleDiscoveryRebind();
       return;
     }
     if (_datagram == null) return;
@@ -223,23 +245,86 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     if (_datagram == null) return;
     await _multicast.acquire();
     if (_datagram == null) return;
+    _discoveryRetryAttempts = 0;
+    _discoveryRebindTimer?.cancel();
+    _discoveryRebindTimer = null;
     _startPeerExpiryTimer();
-    _datagram!.listen((event) {
-      if (event != RawSocketEvent.read) return;
-      final datagram = _datagram?.receive();
-      if (datagram == null) return;
-      () async {
-        try {
-          final map =
-              jsonDecode(utf8.decode(datagram.data)) as Map<String, dynamic>;
-          final endpoint = LanEndpoint.fromMap(map);
-          if (!endpoint.isValid || isSelfEndpoint(endpoint)) return;
-          _upsertDiscoveredPeer(endpoint);
-        } catch (_) {
-          // 忽略损坏的发现广播。
-        }
-      }();
+    _datagramSubscription = _datagram!.listen(
+      (event) {
+        if (event != RawSocketEvent.read) return;
+        final datagram = _datagram?.receive();
+        if (datagram == null) return;
+        () async {
+          try {
+            final map =
+                jsonDecode(utf8.decode(datagram.data)) as Map<String, dynamic>;
+            final endpoint = LanEndpoint.fromMap(map);
+            if (!endpoint.isValid || isSelfEndpoint(endpoint)) return;
+            _upsertDiscoveredPeer(endpoint);
+          } catch (_) {
+            // 忽略损坏的发现广播。
+          }
+        }();
+      },
+      onError: (Object error) {
+        BugReportController.instance.log('分享发现 UDP 监听异常：$error');
+        unawaited(_rebuildDiscoveryAfterFailure());
+      },
+      onDone: () {
+        if (!_discoveryWanted) return;
+        BugReportController.instance.log('分享发现 UDP Socket 已关闭，将自动重建');
+        unawaited(_rebuildDiscoveryAfterFailure());
+      },
+    );
+  }
+
+  Future<void> _closeDiscoveryDatagram() async {
+    final socket = _datagram;
+    final subscription = _datagramSubscription;
+    _datagram = null;
+    _datagramSubscription = null;
+    try {
+      await subscription?.cancel();
+    } catch (_) {
+      // 事件流已关闭时忽略取消异常。
+    }
+    try {
+      socket?.close();
+    } catch (_) {
+      // 关闭失败不影响下一轮重新绑定。
+    }
+  }
+
+  Future<void> _rebuildDiscoveryAfterFailure() async {
+    await _closeDiscoveryDatagram();
+    _scheduleDiscoveryRebind();
+  }
+
+  void _scheduleDiscoveryRebind() {
+    if (!_discoveryWanted || _discoveryRebindTimer != null) return;
+    final delaySeconds = [1, 2, 4, 8, 10][_discoveryRetryAttempts.clamp(0, 4)];
+    _discoveryRetryAttempts++;
+    BugReportController.instance.log(
+      '分享发现将在 ${delaySeconds}s 后重建 UDP 监听',
+    );
+    _discoveryRebindTimer = Timer(Duration(seconds: delaySeconds), () async {
+      _discoveryRebindTimer = null;
+      if (!_discoveryWanted) return;
+      await startDiscovery(rebind: true);
     });
+  }
+
+  void _handleLocalAddressesChanged(List<String> addresses) {
+    if (addresses.isEmpty) return;
+    _cachedBroadcastAddresses = null;
+    final current = localEndpoint;
+    if (current == null) return;
+    final updated = current.copyWith(host: addresses.first);
+    localEndpoint = updated;
+    BugReportController.instance.log(
+      '分享本机地址变化，广播端点更新为 ${updated.host}',
+    );
+    unawaited(_broadcastEndpoint(updated));
   }
 
   String _peerKey(LanEndpoint peer) => '${peer.host}:${peer.port}';
@@ -326,7 +411,11 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     }
     this.autoReconnect = autoReconnect;
     _reconnectPeer = peer;
-    final socket = await Socket.connect(peer.host, peer.port);
+    final socket = await connectLanSocket(
+      peer.host,
+      peer.port,
+      timeout: reconnectConnectTimeout,
+    );
     await _attachClientSocket(socket, peer);
     status = '已连接 ${peer.host}:${peer.port}';
     notifyListeners();
@@ -346,10 +435,16 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> stopHost() async {
+    _discoveryWanted = false;
     _advertiseTimer?.cancel();
     _advertiseTimer = null;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
+    _discoveryRebindTimer?.cancel();
+    _discoveryRebindTimer = null;
+    _networkMonitor?.stop();
+    _networkMonitor = null;
+    _cancelHeartbeat();
     _peerExpiryTimer?.cancel();
     _peerExpiryTimer = null;
     final socket = _socket;
@@ -359,8 +454,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     await _closeSocket(socket, subscription);
     await _server?.close();
     _server = null;
-    _datagram?.close();
-    _datagram = null;
+    await _closeDiscoveryDatagram();
     _sender?.close();
     _sender = null;
     autoReconnect = true;
@@ -385,6 +479,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> disconnect() async {
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
+    _cancelHeartbeat();
     _reconnectAttempts = 0;
     _reconnectPeer = null;
     final socket = _socket;
@@ -446,13 +541,18 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     _socket?.add(utf8.encode('${jsonEncode(header)}\n'));
 
     var sentBytes = 0;
-    await for (final chunk in file.openRead()) {
-      _socket?.add(chunk);
-      await _socket?.flush();
-      sentBytes += chunk.length;
-      final progress = length <= 0 ? 1.0 : sentBytes / length;
-      _replaceMessage(message.id, message.copyWith(progress: progress));
-      notifyListeners();
+    _sendingFile = true;
+    try {
+      await for (final chunk in file.openRead()) {
+        _socket?.add(chunk);
+        await _socket?.flush();
+        sentBytes += chunk.length;
+        final progress = length <= 0 ? 1.0 : sentBytes / length;
+        _replaceMessage(message.id, message.copyWith(progress: progress));
+        notifyListeners();
+      }
+    } finally {
+      _sendingFile = false;
     }
   }
 
@@ -563,13 +663,17 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _attachClientSocket(Socket socket, LanEndpoint peer) async {
+    _cancelHeartbeat();
     final oldSocket = _socket;
     final oldSubscription = _socketSubscription;
     _socket = null;
     _socketSubscription = null;
     await _closeSocket(oldSocket, oldSubscription);
+    configureLanSocket(socket);
     _socket = socket;
     _resetConnectionFlags();
+    _lastInboundAt = DateTime.now();
+    _peerHeartbeat = false;
     _reconnectPeer = peer;
     _upsertDiscoveredPeer(peer);
     _socketSubscription = socket.listen(
@@ -579,26 +683,33 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     );
     _authenticated = true;
     _reconnectAttempts = 0;
+    _startHeartbeat();
     onPeerConnected?.call(peer, incoming: false);
   }
 
   Future<void> _attachHostSocket(Socket socket) async {
+    _cancelHeartbeat();
     final oldSocket = _socket;
     final oldSubscription = _socketSubscription;
     _socket = null;
     _socketSubscription = null;
     await _closeSocket(oldSocket, oldSubscription);
+    configureLanSocket(socket);
     _socket = socket;
     _resetConnectionFlags();
+    _lastInboundAt = DateTime.now();
+    _peerHeartbeat = false;
     _authenticated = true;
     _socketSubscription = socket.listen(
       _onSocketData,
       onError: (_) => _handleDisconnect(),
       onDone: _handleDisconnect,
     );
+    _startHeartbeat();
   }
 
   void _onSocketData(List<int> data) {
+    _lastInboundAt = DateTime.now();
     _buffer.add(data);
     final appended = _drainBuffer();
     if (appended) notifyListeners();
@@ -663,6 +774,16 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       try {
         header = jsonDecode(utf8.decode(headerBytes)) as Map<String, dynamic>;
       } catch (_) {
+        continue;
+      }
+
+      if (header['type'] == 'ping') {
+        _peerHeartbeat = true;
+        unawaited(_sendHeartbeatPong());
+        continue;
+      }
+      if (header['type'] == 'pong') {
+        _peerHeartbeat = true;
         continue;
       }
 
@@ -868,6 +989,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     final disconnectedHost = _safeRemoteAddress(_socket);
     final socket = _socket;
     final subscription = _socketSubscription;
+    _cancelHeartbeat();
     _socket = null;
     _socketSubscription = null;
     unawaited(_closeSocket(socket, subscription));
@@ -896,12 +1018,17 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> _reconnect(LanEndpoint peer) async {
     if (_disposed) return;
     try {
-      final socket = await Socket.connect(peer.host, peer.port);
+      final socket = await connectLanSocket(
+        peer.host,
+        peer.port,
+        timeout: reconnectConnectTimeout,
+      );
       await _attachClientSocket(socket, peer);
       _reconnectAttempts = 0;
       _reconnectTimer = null;
       status = '重连成功 ${peer.host}:${peer.port}';
-    } catch (_) {
+    } catch (error) {
+      BugReportController.instance.log('分享会话重连失败：$error');
       _reconnectAttempts++;
       final seconds = math.min(10, 1 << (_reconnectAttempts - 1));
       _reconnectTimer = Timer(
@@ -911,6 +1038,68 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       status = '连接已断开，正在重连…';
     }
     notifyListeners();
+  }
+
+  /// 回前台或网络恢复时立即重连用户主动建立的分享通道。
+  /// 投屏临时通道保持 autoReconnect=false，避免后台自动弹窗。
+  void reconnectNow() {
+    if (_disposed ||
+        !autoReconnect ||
+        _socket != null ||
+        _reconnectTimer != null) {
+      return;
+    }
+    final peer = _reconnectPeer;
+    if (peer == null) return;
+    BugReportController.instance.log('分享通道回前台后立即尝试重连');
+    unawaited(_reconnect(peer));
+  }
+
+  void _startHeartbeat() {
+    _cancelHeartbeat();
+    _heartbeatTimer = Timer.periodic(heartbeatInterval, (_) async {
+      if (_disposed || !_authenticated || _socket == null) return;
+      final now = DateTime.now();
+      if (_peerHeartbeat &&
+          now.difference(_lastInboundAt) > heartbeatTimeout) {
+        BugReportController.instance.log('分享通道心跳超时，准备断开重连');
+        _handleDisconnect();
+        return;
+      }
+      // 文件或屏幕帧正在分块传输时不插入心跳，避免接收端把心跳字节当成文件载荷。
+      if (_sendingFile ||
+          _pendingHeader != null ||
+          _pendingFrameHeader != null) {
+        return;
+      }
+      await _sendHeartbeatPing();
+    });
+  }
+
+  void _cancelHeartbeat() {
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
+  }
+
+  Future<void> _sendHeartbeatPing() async {
+    final socket = _socket;
+    if (socket == null || !_authenticated || _disposed) return;
+    try {
+      socket.add(utf8.encode('${jsonEncode({'type': 'ping'})}\n'));
+    } catch (error) {
+      BugReportController.instance.log('分享通道心跳发送失败：$error');
+      _handleDisconnect();
+    }
+  }
+
+  Future<void> _sendHeartbeatPong() async {
+    final socket = _socket;
+    if (socket == null || !_authenticated || _disposed) return;
+    try {
+      socket.add(utf8.encode('${jsonEncode({'type': 'pong'})}\n'));
+    } catch (_) {
+      // 对端已无法接收时，由 Socket 错误事件统一断开。
+    }
   }
 
   void _resetConnectionFlags() {
@@ -1016,14 +1205,19 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void dispose() {
     _disposed = true;
+    _discoveryWanted = false;
     WidgetsBinding.instance.removeObserver(this);
     _advertiseTimer?.cancel();
     _reconnectTimer?.cancel();
+    _discoveryRebindTimer?.cancel();
+    _networkMonitor?.stop();
+    _cancelHeartbeat();
     _peerExpiryTimer?.cancel();
     _peerExpiryTimer = null;
     _socketSubscription?.cancel();
     _socket?.close();
     _server?.close();
+    _datagramSubscription?.cancel();
     _datagram?.close();
     _sender?.close();
     _sender = null;

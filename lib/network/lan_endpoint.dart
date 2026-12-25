@@ -31,6 +31,21 @@ class LanEndpoint {
 
   bool get isValid => host.isNotEmpty && port > 0 && port < 65536;
 
+  LanEndpoint copyWith({String? host}) {
+    return LanEndpoint(
+      host: host ?? this.host,
+      port: port,
+      deviceName: deviceName,
+      pairingCode: pairingCode,
+      model: model,
+      nickname: nickname,
+      deviceId: deviceId,
+      androidId: androidId,
+      imei: imei,
+      isLocal: isLocal,
+    );
+  }
+
   /// 分享页展示为“昵称-机型”；缺少昵称或机型时回退到可用字段。
   String get displayName {
     final name = nickname?.trim() ?? '';

@@ -212,12 +212,16 @@ class MainActivity : FlutterActivity() {
                     val intent = Intent(this, RemoteControlService::class.java).apply {
                         action = RemoteControlService.ACTION_START
                     }
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        startForegroundService(intent)
-                    } else {
-                        startService(intent)
+                    try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            startForegroundService(intent)
+                        } else {
+                            startService(intent)
+                        }
+                        result.success(true)
+                    } catch (error: Throwable) {
+                        result.error("SERVICE_START_FAILED", error.message, null)
                     }
-                    result.success(true)
                 }
                 "stopService" -> {
                     val intent = Intent(this, RemoteControlService::class.java).apply {
@@ -869,10 +873,10 @@ class MainActivity : FlutterActivity() {
         if (manager.getNotificationChannel(RemoteControlService.CHANNEL_ID) == null) {
             val channel = NotificationChannel(
                 RemoteControlService.CHANNEL_ID,
-                "EchoTone 后台分享",
+                "EchoTone 局域网连接保活",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "保持局域网分享与远程连接的后台状态提示"
+                description = "保持局域网控制、分享、消息与文件传输连接的后台状态提示"
                 setShowBadge(false)
             }
             manager.createNotificationChannel(channel)

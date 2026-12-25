@@ -18,6 +18,7 @@ import 'core/native_fallback.dart';
 import 'core/notification_controller.dart';
 import 'core/permission_guard.dart';
 import 'core/received_file_service.dart';
+import 'core/remote_service_controller.dart';
 import 'core/system_gesture_controller.dart';
 import 'core/update_checker.dart';
 import 'core/platform_compatibility.dart';
@@ -309,6 +310,7 @@ class _HomePageState extends State<HomePage>
   bool _connectingRemote = false;
   bool _isControlHost = false;
   bool _hostLanStarting = false;
+  String? _trustedControlHost;
   LanEndpoint? _discovered;
   String? _lastDiscoveredKey;
   int _bottomIndex = 0;
@@ -569,6 +571,7 @@ class _HomePageState extends State<HomePage>
     _lan.confirmIncoming = (socket, remote) async {
       final allowed = await _confirmControlIncoming(socket, remote);
       if (allowed) {
+        _trustedControlHost = remote.host;
         _shareSession.autoAcceptIncoming = true;
         _shareSession.trustedIncomingHost = remote.host;
         _controlSession.attachSocket(socket, remote);
@@ -597,6 +600,7 @@ class _HomePageState extends State<HomePage>
     }
     _session.attach(video: false, control: true, remote: endpoint);
     await _controlSession.startHost();
+    unawaited(RemoteServiceController.instance.start());
 
     // 控制配对成功后，投屏/文件通道仍保持监听；主控端只在用户主动接收画面
     // 或使用分享功能时连接。控制确认回调会把来源 IP 加入信任，在此之前不得
@@ -616,7 +620,17 @@ class _HomePageState extends State<HomePage>
 
   Future<bool> _confirmControlIncoming(
       Socket socket, LanEndpoint endpoint) async {
+    // 同一已确认主控端断线后的自动重连不再重复弹窗；不同设备或用户曾拒绝时仍需确认。
+    if (_trustedControlHost == endpoint.host &&
+        !_controlSession.isConnected) {
+      BugReportController.instance.log(
+        '已信任主控端 ${endpoint.host} 自动重连，跳过重复确认',
+      );
+      return true;
+    }
+
     final peer = _discovered?.host == endpoint.host ? _discovered! : endpoint;
+    if (!mounted) return false;
     final result = await showEchoConfirmDialog(
       context,
       title: '连接请求',
@@ -624,7 +638,11 @@ class _HomePageState extends State<HomePage>
       confirmText: '允许',
       cancelText: '拒绝',
     );
-    return result ?? false;
+    final allowed = result ?? false;
+    if (!allowed && _trustedControlHost == endpoint.host) {
+      _trustedControlHost = null;
+    }
+    return allowed;
   }
 
   Future<bool> _confirmShareIncoming(LanEndpoint peer) async {
@@ -998,6 +1016,8 @@ class _HomePageState extends State<HomePage>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(_refreshPermissions());
+      _controlSession.reconnectNow();
+      _shareSession.reconnectNow();
     }
   }
 
