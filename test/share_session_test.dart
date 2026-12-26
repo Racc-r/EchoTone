@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:remote_control_app/network/lan_endpoint.dart';
 import 'package:remote_control_app/network/share_message.dart';
@@ -26,6 +27,65 @@ void main() {
     expect(session.peers, isEmpty);
     expect(session.messages, isEmpty);
     expect(session.status, '尚未开启分享');
+  });
+
+  test('后台期间断开不立即重连，回到前台后才尝试', () async {
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final session = ShareSession();
+    await session.connect(
+      LanEndpoint(
+        host: InternetAddress.loopbackIPv4.address,
+        port: server.port,
+      ),
+      autoReconnect: true,
+    );
+
+    session.didChangeAppLifecycleState(AppLifecycleState.paused);
+    await server.close();
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(session.isReconnecting, isFalse);
+
+    session.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    session.reconnectNow();
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(session.isReconnecting, isTrue);
+
+    session.dispose();
+  });
+
+  test('进程进入 detached 或手动关闭后，回前台也不重连', () async {
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final detachedSession = ShareSession();
+    await detachedSession.connect(
+      LanEndpoint(
+        host: InternetAddress.loopbackIPv4.address,
+        port: server.port,
+      ),
+      autoReconnect: true,
+    );
+    detachedSession.didChangeAppLifecycleState(AppLifecycleState.paused);
+    detachedSession.didChangeAppLifecycleState(AppLifecycleState.detached);
+    detachedSession.reconnectNow();
+    expect(detachedSession.isReconnecting, isFalse);
+    detachedSession.dispose();
+
+    final manualServer =
+        await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final manualSession = ShareSession();
+    await manualSession.connect(
+      LanEndpoint(
+        host: InternetAddress.loopbackIPv4.address,
+        port: manualServer.port,
+      ),
+      autoReconnect: true,
+    );
+    await manualSession.stopHost();
+    manualSession.didChangeAppLifecycleState(AppLifecycleState.paused);
+    manualSession.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    manualSession.reconnectNow();
+    expect(manualSession.isReconnecting, isFalse);
+    manualSession.dispose();
+    await manualServer.close();
   });
 
   test('设备页本机端点仍按主机地址或设备标识识别并隐藏', () {

@@ -474,9 +474,14 @@ class MainActivity : FlutterActivity() {
                         resolver.delete(uri, null, null)
                         throw error
                     }
+                    val absolutePath = File(
+                        Environment.getExternalStorageDirectory(),
+                        "$relativePath/$fileName",
+                    ).absolutePath
                     mapOf(
                         "fileName" to fileName,
                         "relativePath" to "$relativePath/$fileName",
+                        "absolutePath" to absolutePath,
                         "uri" to uri.toString(),
                     )
                 } else {
@@ -507,6 +512,7 @@ class MainActivity : FlutterActivity() {
                         "fileName" to target.name,
                         "relativePath" to
                             "${Environment.DIRECTORY_DOWNLOADS}/EchoTone/${target.name}",
+                        "absolutePath" to target.absolutePath,
                         "uri" to target.toURI().toString(),
                     )
                 }

@@ -189,9 +189,20 @@ TextTheme _noDecorationTextTheme(TextTheme base) {
   );
 }
 
-void _showMessage(BuildContext context, String message) {
+void _showMessage(
+  BuildContext context,
+  String message, {
+  String? actionLabel,
+  VoidCallback? onAction,
+}) {
   if (!context.mounted) return;
-  unawaited(NativeFallback.showMessage(message));
+  unawaited(
+    NativeFallback.showMessage(
+      message,
+      actionLabel: actionLabel,
+      onAction: onAction,
+    ),
+  );
 }
 
 /// 二级页/弹窗转场期间暂停首页底栏玻璃采样；转场结束前继续使用最近一帧快照，
@@ -2536,16 +2547,14 @@ class _MessagePanelState extends State<_MessagePanel> {
         fileName: fileName,
       );
       if (!mounted) return;
-      final messenger = ScaffoldMessenger.of(context);
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('已保存到下载目录：${saved.relativePath}'),
-          action: SnackBarAction(
-            label: '查看',
-            onPressed: () => ReceivedFileService.instance.openDownloads(),
-          ),
-        ),
+      final savePath = saved.absolutePath?.trim().isNotEmpty == true
+          ? saved.absolutePath!.trim()
+          : saved.relativePath;
+      _showMessage(
+        context,
+        '已保存至$savePath',
+        actionLabel: '查看',
+        onAction: () => unawaited(ReceivedFileService.instance.openDownloads()),
       );
     } on PlatformException catch (error) {
       if (error.code == 'PERMISSION_DENIED' && !permissionRetry) {

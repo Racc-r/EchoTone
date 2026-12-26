@@ -113,6 +113,11 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   bool _disconnectHandled = false;
   bool _disposed = false;
   bool _sendingFile = false;
+  bool _manualHostStopped = false;
+  bool _backgrounded = false;
+  bool _processDetached = false;
+  Future<void>? _activeFileSend;
+  Future<void>? _activeReceiveWrite;
   bool _peerHeartbeat = false;
   DateTime _lastInboundAt = DateTime.now();
   String? _pendingMessageId;
@@ -137,7 +142,23 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   bool get isHosting => _server != null;
   bool get isActive => isHosting || isConnected;
 
+  bool get _isBackgroundLifecycle {
+    final state = _lifecycleState;
+    return state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached;
+  }
+
+  bool get _canAutoReconnect =>
+      autoReconnect &&
+      !_manualHostStopped &&
+      !_processDetached &&
+      !_backgrounded &&
+      !_isBackgroundLifecycle;
+
   Future<void> startHost({String? nickname}) async {
+    _manualHostStopped = false;
+    _processDetached = false;
     await startDiscovery();
     _server?.close();
     _server = await ServerSocket.bind(InternetAddress.anyIPv4, servicePort);
@@ -433,6 +454,9 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       throw StateError('不能连接自己：本机端点不能作为分享对端');
     }
     this.autoReconnect = autoReconnect;
+    if (autoReconnect) {
+      _manualHostStopped = false;
+    }
     _reconnectPeer = peer;
     final socket = await connectLanSocket(
       peer.host,
@@ -447,9 +471,31 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _lifecycleState = state;
-    if (state == AppLifecycleState.resumed && isHosting) {
-      unawaited(_reconnectDiscovery());
+    switch (state) {
+      case AppLifecycleState.resumed:
+        _backgrounded = false;
+        if (isHosting) {
+          unawaited(_reconnectDiscovery());
+        }
+        break;
+      case AppLifecycleState.paused:
+      case AppLifecycleState.hidden:
+        _backgrounded = true;
+        _cancelReconnectTimer();
+        break;
+      case AppLifecycleState.detached:
+        _backgrounded = true;
+        _processDetached = true;
+        _cancelReconnectTimer();
+        break;
+      case AppLifecycleState.inactive:
+        break;
     }
+  }
+
+  void _cancelReconnectTimer() {
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
   }
 
   Future<void> _reconnectDiscovery() async {
@@ -458,11 +504,12 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> stopHost() async {
+    _manualHostStopped = true;
     _discoveryWanted = false;
     _advertiseTimer?.cancel();
     _advertiseTimer = null;
-    _reconnectTimer?.cancel();
-    _reconnectTimer = null;
+    _cancelReconnectTimer();
+    _reconnectPeer = null;
     _discoveryRebindTimer?.cancel();
     _discoveryRebindTimer = null;
     _networkMonitor?.stop();
@@ -480,6 +527,8 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     await _closeDiscoveryDatagram();
     _sender?.close();
     _sender = null;
+    await _waitForActiveFileIo();
+    await _cleanupShareCacheFiles();
     autoReconnect = true;
     screenChannelWanted = false;
     _resetConnectionFlags();
@@ -539,7 +588,20 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     await _socket?.flush();
   }
 
-  Future<void> sendFile(File file) async {
+  Future<void> sendFile(File file) {
+    final future = _sendFileBody(file);
+    _activeFileSend = future;
+    unawaited(
+      future.whenComplete(() {
+        if (identical(_activeFileSend, future)) {
+          _activeFileSend = null;
+        }
+      }),
+    );
+    return future;
+  }
+
+  Future<void> _sendFileBody(File file) async {
     if (!isConnected || !_authenticated) return;
     final length = await file.length();
     final name = file.uri.pathSegments.last;
@@ -816,7 +878,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
         final total = _pendingHeader!['size'] as int? ?? 0;
         final remaining = total - _pendingFile.length;
         if (remaining <= 0) {
-          _finishPendingFile();
+          _startPendingFileWrite();
           continue;
         }
         final take = math.min(remaining, bytes.length - offset);
@@ -825,7 +887,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
         _updatePendingFileProgress();
         progressUpdated = true;
         if (_pendingFile.length >= total) {
-          _finishPendingFile();
+          _startPendingFileWrite();
         }
         continue;
       }
@@ -991,6 +1053,72 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     return false;
   }
 
+  void _startPendingFileWrite() {
+    final future = _finishPendingFile();
+    _activeReceiveWrite = future;
+    unawaited(
+      future.whenComplete(() {
+        if (identical(_activeReceiveWrite, future)) {
+          _activeReceiveWrite = null;
+        }
+      }),
+    );
+  }
+
+  Future<void> _waitForActiveFileIo() async {
+    try {
+      await Future.wait<void>([
+        if (_activeFileSend != null)
+          _activeFileSend!.catchError((_) {}),
+        if (_activeReceiveWrite != null)
+          _activeReceiveWrite!.catchError((_) {}),
+      ]).timeout(const Duration(seconds: 5));
+    } catch (_) {
+      // 关闭分享时 Socket 已断开，未完成的文件读写不应阻塞缓存清理。
+    }
+  }
+
+  Future<void> _deleteDirectoryContents(Directory directory) async {
+    if (!await directory.exists()) return;
+    final entries = await directory.list(recursive: false).toList();
+    for (final entity in entries) {
+      try {
+        if (entity is File) {
+          await entity.delete();
+        } else if (entity is Directory) {
+          await entity.delete(recursive: true);
+        }
+      } catch (_) {
+        // 单个缓存文件删除失败时继续清理其余文件。
+      }
+    }
+    try {
+      await directory.delete();
+    } catch (_) {
+      // 目录仍被占用时保留空目录，下次接收文件会继续复用。
+    }
+  }
+
+  Future<void> _cleanupShareCacheFiles() async {
+    try {
+      final documents = await getApplicationDocumentsDirectory();
+      await _deleteDirectoryContents(
+        Directory('${documents.path}/received_share'),
+      );
+    } catch (error) {
+      BugReportController.instance.log('清理接收文件缓存失败：$error');
+    }
+
+    try {
+      final temporary = await getTemporaryDirectory();
+      await _deleteDirectoryContents(
+        Directory('${temporary.path}/file_picker'),
+      );
+    } catch (error) {
+      BugReportController.instance.log('清理上传文件缓存失败：$error');
+    }
+  }
+
   Future<void> _finishPendingFile() async {
     final header = _pendingHeader;
     final fileBytes = _pendingFile.toBytes();
@@ -1092,7 +1220,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     }
 
     final peer = _reconnectPeer;
-    if (wasAuthenticated && peer != null && autoReconnect) {
+    if (wasAuthenticated && peer != null && _canAutoReconnect) {
       _reconnectAttempts++;
       final seconds = math.min(10, 1 << (_reconnectAttempts - 1));
       _reconnectTimer = Timer(
@@ -1100,6 +1228,11 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
         () => _reconnect(peer),
       );
       status = '连接已断开，正在重连…';
+    } else if (wasAuthenticated &&
+        peer != null &&
+        autoReconnect &&
+        _backgrounded) {
+      status = '连接已断开，回到前台后重连';
     } else {
       status = '连接已断开';
     }
@@ -1107,7 +1240,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _reconnect(LanEndpoint peer) async {
-    if (_disposed) return;
+    if (_disposed || !_canAutoReconnect) return;
     try {
       final socket = await connectLanSocket(
         peer.host,
@@ -1120,6 +1253,10 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       status = '重连成功 ${peer.host}:${peer.port}';
     } catch (error) {
       BugReportController.instance.log('分享会话重连失败：$error');
+      if (!_canAutoReconnect) {
+        _reconnectTimer = null;
+        return;
+      }
       _reconnectAttempts++;
       final seconds = math.min(10, 1 << (_reconnectAttempts - 1));
       _reconnectTimer = Timer(
@@ -1134,8 +1271,11 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   /// 回前台或网络恢复时立即重连用户主动建立的分享通道。
   /// 投屏临时通道保持 autoReconnect=false，避免后台自动弹窗。
   void reconnectNow() {
+    if (_lifecycleState == AppLifecycleState.resumed) {
+      _backgrounded = false;
+    }
     if (_disposed ||
-        !autoReconnect ||
+        !_canAutoReconnect ||
         _socket != null ||
         _reconnectTimer != null) {
       return;
@@ -1309,6 +1449,9 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     messages.clear();
     unawaited(_multicast.release());
     unawaited(_stopBackgroundService());
+    unawaited(
+      _waitForActiveFileIo().then((_) => _cleanupShareCacheFiles()),
+    );
     super.dispose();
   }
 }

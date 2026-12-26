@@ -4,11 +4,13 @@ import 'package:flutter/services.dart';
 class SavedReceivedFile {
   final String fileName;
   final String relativePath;
+  final String? absolutePath;
   final String? uri;
 
   const SavedReceivedFile({
     required this.fileName,
     required this.relativePath,
+    this.absolutePath,
     this.uri,
   });
 
@@ -16,6 +18,7 @@ class SavedReceivedFile {
     return SavedReceivedFile(
       fileName: map['fileName'] as String? ?? '',
       relativePath: map['relativePath'] as String? ?? 'Download/EchoTone',
+      absolutePath: map['absolutePath'] as String?,
       uri: map['uri'] as String?,
     );
   }

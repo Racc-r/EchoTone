@@ -29,10 +29,20 @@ class NativeFallback {
   static bool _dialogShowing = false;
 
   /// 全局提示入口：统一使用 MIUIX Snackbar 作为 Toast 反馈样式。
-  static Future<void> showMessage(String message) async {
+  static Future<void> showMessage(
+    String message, {
+    String? actionLabel,
+    VoidCallback? onAction,
+  }) async {
     final text = message.trim();
     if (text.isEmpty) return;
-    await snackbarHostState.showSnackbar(text);
+    final result = await snackbarHostState.showSnackbar(
+      text,
+      actionLabel: actionLabel,
+    );
+    if (result == MiuixSnackbarResult.actionPerformed) {
+      onAction?.call();
+    }
   }
 
   /// 判断异常是否为原生插件/通道未注册（MissingPluginException）。
