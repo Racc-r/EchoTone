@@ -39,6 +39,8 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   static const Duration heartbeatInterval = Duration(seconds: 5);
   static const Duration heartbeatTimeout = Duration(seconds: 30);
   static const int _maxScreenFrameSendQueue = 2;
+  static const int _maxControlHeaderBytes = 1024 * 1024;
+  static const int _maxFramePayloadBytes = 1024 * 1024;
 
   ServerSocket? _server;
   Socket? _socket;
@@ -130,9 +132,16 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
   }
 
+  @visibleForTesting
+  void debugSetReceivedDirectory(Directory directory) {
+    _receivedDirectory = directory;
+  }
+
   final BytesBuilder _buffer = BytesBuilder();
   Map<String, dynamic>? _pendingHeader;
-  final BytesBuilder _pendingFile = BytesBuilder();
+  RandomAccessFile? _pendingFileHandle;
+  File? _pendingFileTarget;
+  int _pendingFileReceived = 0;
   Directory? _receivedDirectory;
 
   bool get isConnected => _socket != null;
@@ -156,9 +165,21 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       !_backgrounded &&
       !_isBackgroundLifecycle;
 
+  Future<void> _ensureReceivedDirectory() async {
+    if (_receivedDirectory != null) return;
+    try {
+      final documents = await getApplicationDocumentsDirectory();
+      _receivedDirectory =
+          Directory('${documents.path}/received_share');
+    } catch (error) {
+      BugReportController.instance.log('初始化接收文件目录失败：$error');
+    }
+  }
+
   Future<void> startHost({String? nickname}) async {
     _manualHostStopped = false;
     _processDetached = false;
+    await _ensureReceivedDirectory();
     await startDiscovery();
     _server?.close();
     _server = await ServerSocket.bind(InternetAddress.anyIPv4, servicePort);
@@ -458,6 +479,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       _manualHostStopped = false;
     }
     _reconnectPeer = peer;
+    await _ensureReceivedDirectory();
     final socket = await connectLanSocket(
       peer.host,
       peer.port,
@@ -849,6 +871,14 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     if (appended) notifyListeners();
   }
 
+  void _handleProtocolViolation(String reason) {
+    BugReportController.instance.log('分享协议异常，关闭连接：$reason');
+    _handleDisconnect(
+      error: StateError(reason),
+      reason: 'protocol violation: $reason',
+    );
+  }
+
   bool _drainBuffer() {
     final bytes = _buffer.toBytes();
     var offset = 0;
@@ -859,12 +889,21 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       if (_pendingFrameHeader != null) {
         final frameTotal =
             (_pendingFrameHeader!['payloadSize'] as num? ?? 0).toInt();
+        if (frameTotal < 0 || frameTotal > _maxFramePayloadBytes) {
+          _handleProtocolViolation('非法投屏分片大小：$frameTotal');
+          return false;
+        }
         final frameRemaining = frameTotal - _pendingFramePayload.length;
         if (frameRemaining <= 0) {
           if (_finishPendingFrame()) appended = true;
           continue;
         }
         final frameTake = math.min(frameRemaining, bytes.length - offset);
+        if (_pendingFramePayload.length + frameTake >
+            _maxFramePayloadBytes) {
+          _handleProtocolViolation('投屏分片超出内存上限');
+          return false;
+        }
         _pendingFramePayload.add(bytes.sublist(offset, offset + frameTake));
         offset += frameTake;
         progressUpdated = true;
@@ -875,18 +914,33 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       }
 
       if (_pendingHeader != null) {
-        final total = _pendingHeader!['size'] as int? ?? 0;
-        final remaining = total - _pendingFile.length;
+        final total = (_pendingHeader!['size'] as num? ?? 0).toInt();
+        if (total < 0) {
+          _handleProtocolViolation('非法文件大小：$total');
+          return false;
+        }
+        final remaining = total - _pendingFileReceived;
         if (remaining <= 0) {
           _startPendingFileWrite();
           continue;
         }
         final take = math.min(remaining, bytes.length - offset);
-        _pendingFile.add(bytes.sublist(offset, offset + take));
+        try {
+          _pendingFileHandle?.writeFromSync(
+            bytes,
+            offset,
+            offset + take,
+          );
+        } catch (error) {
+          BugReportController.instance.log('接收文件写入失败：$error');
+          _handleProtocolViolation('接收文件写入失败');
+          return false;
+        }
+        _pendingFileReceived += take;
         offset += take;
         _updatePendingFileProgress();
         progressUpdated = true;
-        if (_pendingFile.length >= total) {
+        if (_pendingFileReceived >= total) {
           _startPendingFileWrite();
         }
         continue;
@@ -899,7 +953,13 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
           break;
         }
       }
-      if (newline == null) break;
+      if (newline == null) {
+        if (_buffer.length > _maxControlHeaderBytes) {
+          _handleProtocolViolation('控制消息头过长');
+          return false;
+        }
+        break;
+      }
       final headerBytes = bytes.sublist(offset, newline);
       offset = newline + 1;
       if (headerBytes.isEmpty) continue;
@@ -940,11 +1000,33 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
         appended = true;
         _notifyReceivedMessage(message);
       } else if (header['type'] == 'file') {
+        final size = (header['size'] as num? ?? 0).toInt();
+        if (size < 0) {
+          _handleProtocolViolation('非法文件大小：$size');
+          return false;
+        }
+        try {
+          final directory = _receivedDirectory;
+          if (directory == null) {
+            throw StateError('接收目录尚未初始化');
+          }
+          directory.createSync(recursive: true);
+          final safeName = (header['fileName'] as String? ?? 'received.bin')
+              .replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+          final target = File(
+            '${directory.path}/${DateTime.now().millisecondsSinceEpoch}_$safeName',
+          );
+          _pendingFileTarget = target;
+          _pendingFileHandle = target.openSync(mode: FileMode.write);
+        } catch (error) {
+          BugReportController.instance.log('创建接收文件失败：$error');
+          _handleProtocolViolation('创建接收文件失败');
+          return false;
+        }
         _pendingHeader = header;
-        _pendingFile.clear();
+        _pendingFileReceived = 0;
         final messageId = header['messageId'] as String? ?? _nextId();
         _pendingMessageId = messageId;
-        final size = (header['size'] as num? ?? 0).toInt();
         final placeholder = ShareMessage(
           id: messageId,
           mine: false,
@@ -971,6 +1053,10 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
         );
       } else if (header['type'] == 'frame') {
         final payloadSize = (header['payloadSize'] as num? ?? 0).toInt();
+        if (payloadSize < 0 || payloadSize > _maxFramePayloadBytes) {
+          _handleProtocolViolation('非法投屏分片大小：$payloadSize');
+          return false;
+        }
         if (payloadSize == 0) {
           if (_finishFramePacket(header, Uint8List(0))) appended = true;
           continue;
@@ -1012,7 +1098,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     final header = _pendingHeader;
     if (messageId == null || header == null) return;
     final total = (header['size'] as num? ?? 0).toInt();
-    final received = _pendingFile.length;
+    final received = _pendingFileReceived;
     final progress = total <= 0 ? 1.0 : received / total;
     final index = messages.indexWhere((item) => item.id == messageId);
     if (index >= 0) {
@@ -1119,33 +1205,64 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  void _discardPendingFile() {
+    final handle = _pendingFileHandle;
+    final target = _pendingFileTarget;
+    _pendingFileHandle = null;
+    _pendingFileTarget = null;
+    _pendingFileReceived = 0;
+    if (handle != null) {
+      try {
+        handle.closeSync();
+      } catch (_) {
+        // 断开时文件句柄可能已关闭，忽略重复关闭异常。
+      }
+    }
+    if (target != null) {
+      try {
+        target.deleteSync();
+      } catch (_) {
+        // 临时接收文件删除失败不阻断断开流程，关闭分享时还会清理目录。
+      }
+    }
+  }
+
   Future<void> _finishPendingFile() async {
     final header = _pendingHeader;
-    final fileBytes = _pendingFile.toBytes();
+    final handle = _pendingFileHandle;
+    final savedFile = _pendingFileTarget;
     final messageId = _pendingMessageId;
     _pendingHeader = null;
-    _pendingFile.clear();
+    _pendingFileHandle = null;
+    _pendingFileTarget = null;
+    _pendingFileReceived = 0;
     _pendingMessageId = null;
-    if (header == null) return;
 
-    _receivedDirectory ??= Directory(
-      '${(await getApplicationDocumentsDirectory()).path}/received_share',
-    );
-    await _receivedDirectory!.create(recursive: true);
-    final safeName = (header['fileName'] as String? ?? 'received.bin')
-        .replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
-    final savedFile = File(
-      '${_receivedDirectory!.path}/${DateTime.now().millisecondsSinceEpoch}_$safeName',
-    );
-    await savedFile.writeAsBytes(fileBytes);
+    if (header == null || handle == null || savedFile == null) {
+      try {
+        handle?.closeSync();
+      } catch (_) {}
+      return;
+    }
 
+    try {
+      await handle.close();
+    } catch (error) {
+      BugReportController.instance.log('关闭接收文件失败：$error');
+      try {
+        savedFile.deleteSync();
+      } catch (_) {}
+      rethrow;
+    }
+
+    final fileSize = await savedFile.length();
     final completed = ShareMessage(
       id: messageId ?? _nextId(),
       mine: false,
       time: DateTime.now(),
       type: 'file',
       fileName: header['fileName'] as String?,
-      fileSize: fileBytes.length,
+      fileSize: fileSize,
       localPath: savedFile.path,
       progress: 1,
     );
@@ -1342,7 +1459,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   void _clearReceiveBuffer() {
     _buffer.clear();
     _pendingHeader = null;
-    _pendingFile.clear();
+    _discardPendingFile();
     _pendingMessageId = null;
     _pendingFrameHeader = null;
     _pendingFramePayload.clear();
