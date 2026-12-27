@@ -10,7 +10,9 @@ import '../core/bug_report.dart';
 import '../core/device_info.dart';
 import '../remote/control_event.dart';
 import 'connection_offer.dart';
+import 'lan_addresses.dart';
 import 'lan_endpoint.dart';
+import 'lan_socket_helpers.dart';
 
 /// 主控/被控之间的控制事件会话。
 ///
@@ -27,6 +29,9 @@ class ControlSession extends ChangeNotifier {
   static const int discoveryPort = 47822;
   static const Duration acceptanceTimeout = Duration(seconds: 60);
   static const String acceptanceTimeoutMessage = '等待被控端确认连接超时';
+  static const Duration heartbeatInterval = Duration(seconds: 5);
+  static const Duration heartbeatTimeout = Duration(seconds: 30);
+  static const Duration reconnectConnectTimeout = Duration(seconds: 5);
 
   Socket? _socket;
   StreamSubscription<List<int>>? _subscription;
@@ -43,6 +48,9 @@ class ControlSession extends ChangeNotifier {
   Timer? _reconnectTimer;
   LanEndpoint? _reconnectEndpoint;
   int _reconnectAttempts = 0;
+  Timer? _heartbeatTimer;
+  DateTime _lastInboundAt = DateTime.now();
+  bool _peerHeartbeat = false;
 
   /// 收到主控触控事件后的回调；由被控端页面/控制器注册，转交原生注入通道。
   void Function(ControlEvent event)? onControlEvent;
@@ -50,6 +58,7 @@ class ControlSession extends ChangeNotifier {
   ControlSession();
 
   bool get isConnected => _socket != null && _connected;
+  bool get isReconnecting => _reconnectTimer != null;
   bool get isHosting => false;
   bool get isActive => isConnected;
 
@@ -67,8 +76,9 @@ class ControlSession extends ChangeNotifier {
       // 主控端按换行符切分 JSON 帧；确认帧缺少换行时会一直留在缓冲区，
       // 表现为被控端已点允许、主控端仍等待确认直到超时。
       socket.add(utf8.encode('${jsonEncode({
-        'type': 'connection_accepted',
-      })}\n'));
+            'type': 'connection_accepted',
+            'heartbeat': true,
+          })}\n'));
       await socket.flush();
       BugReportController.instance.log('已发送控制连接确认');
     } catch (error) {
@@ -121,7 +131,12 @@ class ControlSession extends ChangeNotifier {
     _accepted = false;
     _acceptedCompleter = Completer<void>();
     final socket = endpoint.socket ??
-        await Socket.connect(endpoint.host, endpoint.port);
+        await connectLanSocket(
+          endpoint.host,
+          endpoint.port,
+          timeout: reconnectConnectTimeout,
+        );
+    configureLanSocket(socket);
     _attachSocket(socket, endpoint);
     _connected = true;
     notifyListeners();
@@ -151,6 +166,7 @@ class ControlSession extends ChangeNotifier {
 
   Future<void> stop() async {
     _cancelReconnect();
+    _cancelHeartbeat();
     final completer = _acceptedCompleter;
     if (completer != null && !completer.isCompleted) {
       completer.completeError(StateError('连接已取消'));
@@ -197,21 +213,27 @@ class ControlSession extends ChangeNotifier {
   }
 
   void _attachSocket(Socket socket, LanEndpoint endpoint) {
+    _cancelHeartbeat();
     _detachCurrentSocket();
+    configureLanSocket(socket);
     _socket = socket;
     _peer = endpoint;
+    _lastInboundAt = DateTime.now();
+    _peerHeartbeat = false;
     BugReportController.instance.log(
       '控制通道 Socket 已接入：${endpoint.host}:${endpoint.port}',
     );
     _buffer.clear();
     _subscription = socket.listen(
       _onSocketData,
-      onError: (_) => _handleDisconnect(),
-      onDone: _handleDisconnect,
+      onError: (error) => _handleDisconnect(error: error),
+      onDone: () => _handleDisconnect(reason: 'socket done'),
     );
+    _startHeartbeat();
   }
 
   void _onSocketData(List<int> data) {
+    _lastInboundAt = DateTime.now();
     _buffer.add(data);
     final bytes = _buffer.toBytes();
     var offset = 0;
@@ -234,6 +256,16 @@ class ControlSession extends ChangeNotifier {
       } catch (_) {
         continue;
       }
+      if (header['type'] == 'ping') {
+        _peerHeartbeat = true;
+        unawaited(_sendHeartbeatPong());
+        continue;
+      }
+      if (header['type'] == 'pong') {
+        _peerHeartbeat = true;
+        continue;
+      }
+
       if (header['type'] == ConnectionRejection.type) {
         final reason = ConnectionRejection.reasonFromHeader(header) ??
             ConnectionOfferReasons.rejected;
@@ -243,6 +275,7 @@ class ControlSession extends ChangeNotifier {
 
       if (header['type'] == 'connection_accepted') {
         _accepted = true;
+        _peerHeartbeat = header['heartbeat'] == true || _peerHeartbeat;
         BugReportController.instance.log('主控端收到控制连接确认');
         final completer = _acceptedCompleter;
         if (completer != null && !completer.isCompleted) completer.complete();
@@ -283,12 +316,14 @@ class ControlSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _handleDisconnect() {
+  void _handleDisconnect({Object? error, String reason = 'socket closed'}) {
     if (!_connected) return;
     BugReportController.instance.log(
       '控制通道断开：${_peer?.host ?? 'unknown'}:${_peer?.port ?? 0}，'
-      '已确认=$_accepted，客户端=$_clientSide',
+      '已确认=$_accepted，客户端=$_clientSide，原因=$reason'
+      '${error == null ? '' : '，错误=$error'}，自动重连=$_clientSide',
     );
+    _cancelHeartbeat();
     if (!_accepted) {
       final completer = _acceptedCompleter;
       if (completer != null && !completer.isCompleted) {
@@ -328,7 +363,11 @@ class ControlSession extends ChangeNotifier {
   Future<void> _reconnect(LanEndpoint endpoint) async {
     if (_disposed) return;
     try {
-      final socket = await Socket.connect(endpoint.host, endpoint.port);
+      final socket = await connectLanSocket(
+        endpoint.host,
+        endpoint.port,
+        timeout: reconnectConnectTimeout,
+      );
       _attachSocket(socket, endpoint);
       _connected = true;
       _reconnectAttempts = 0;
@@ -340,6 +379,61 @@ class ControlSession extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 回前台或网络恢复时立即尝试重连，不必等待指数退避定时器。
+  void reconnectNow() {
+    if (_disposed ||
+        !_clientSide ||
+        !_accepted ||
+        _connected ||
+        _reconnectTimer != null) {
+      return;
+    }
+    final endpoint = _reconnectEndpoint;
+    if (endpoint == null) return;
+    BugReportController.instance.log('控制通道回前台后立即尝试重连');
+    unawaited(_reconnect(endpoint));
+  }
+
+  void _startHeartbeat() {
+    _cancelHeartbeat();
+    _heartbeatTimer = Timer.periodic(heartbeatInterval, (_) async {
+      if (_disposed || !_connected || _socket == null) return;
+      final now = DateTime.now();
+      if (_peerHeartbeat && now.difference(_lastInboundAt) > heartbeatTimeout) {
+        BugReportController.instance.log('控制通道心跳超时，准备断开重连');
+        _handleDisconnect();
+        return;
+      }
+      await _sendHeartbeatPing();
+    });
+  }
+
+  void _cancelHeartbeat() {
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
+  }
+
+  Future<void> _sendHeartbeatPing() async {
+    final socket = _socket;
+    if (socket == null || !_connected || _disposed) return;
+    try {
+      socket.add(utf8.encode('${jsonEncode({'type': 'ping'})}\n'));
+    } catch (error) {
+      BugReportController.instance.log('控制通道心跳发送失败：$error');
+      _handleDisconnect();
+    }
+  }
+
+  Future<void> _sendHeartbeatPong() async {
+    final socket = _socket;
+    if (socket == null || !_connected || _disposed) return;
+    try {
+      socket.add(utf8.encode('${jsonEncode({'type': 'pong'})}\n'));
+    } catch (_) {
+      // 对端已无法接收时，由 Socket 错误事件统一断开。
+    }
+  }
+
   void _cancelReconnect() {
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
@@ -348,21 +442,15 @@ class ControlSession extends ChangeNotifier {
   }
 
   Future<String?> _localIPv4() async {
-    final interfaces = await NetworkInterface.list();
-    for (final interface in interfaces) {
-      for (final address in interface.addresses) {
-        if (address.type == InternetAddressType.IPv4 && !address.isLoopback) {
-          return address.address;
-        }
-      }
-    }
-    return null;
+    final addresses = await LanAddressUtils.localInterfaces();
+    return LanAddressUtils.preferredAddress(addresses);
   }
 
   @override
   void dispose() {
     _disposed = true;
     _cancelReconnect();
+    _cancelHeartbeat();
     final completer = _acceptedCompleter;
     if (completer != null && !completer.isCompleted) {
       completer.completeError(StateError('会话已释放'));

@@ -24,8 +24,10 @@ import android.provider.MediaStore
 import android.provider.Settings
 import android.telephony.TelephonyManager
 import android.graphics.Point
+import android.graphics.Rect
 import android.util.Base64
 import android.view.Surface
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.content.res.Configuration
 import android.webkit.MimeTypeMap
@@ -51,6 +53,8 @@ class MainActivity : FlutterActivity() {
         const val SCREEN_MEDIA_CHANNEL = "com.qikexing.echotone/screen_media"
         const val CONTROL_INJECTION_CHANNEL =
             "com.qikexing.echotone/control_injection"
+        const val SYSTEM_GESTURE_CHANNEL =
+            "com.qikexing.echotone/system_gesture"
         const val MESSAGE_CHANNEL_ID = "echotone_share_messages"
         const val MESSAGE_NOTIFICATION_ID_BASE = 2002
         const val OPEN_SHARE_EXTRA = "open_share"
@@ -65,6 +69,7 @@ class MainActivity : FlutterActivity() {
 
     private var messageNotificationId = 0
     private var multicastLock: WifiManager.MulticastLock? = null
+    private var fullscreenWifiLock: WifiManager.WifiLock? = null
     private val screenMediaCodec = ScreenMediaCodecController(this)
     private lateinit var flutterEngine: FlutterEngine
     private var screenMediaChannel: MethodChannel? = null
@@ -75,6 +80,12 @@ class MainActivity : FlutterActivity() {
     private var captureStartInProgress = false
     private var pendingProjectionResult: MethodChannel.Result? = null
     private var pendingLocalNetworkResult: MethodChannel.Result? = null
+    private var fullscreenGestureExclusionEnabled = false
+    private var gestureExclusionListenerRegistered = false
+    private val gestureExclusionLayoutListener =
+        ViewTreeObserver.OnGlobalLayoutListener {
+            updateSystemGestureExclusionRects()
+        }
 
     private val projectionManager: MediaProjectionManager by lazy {
         getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
@@ -94,6 +105,7 @@ class MainActivity : FlutterActivity() {
                             "width" to frame.width,
                             "height" to frame.height,
                             "sequence" to frame.sequence,
+                            "codecConfig" to frame.codecConfig,
                         ),
                     )
                 }
@@ -104,6 +116,29 @@ class MainActivity : FlutterActivity() {
                 override fun onCaptureStopped() {
                     runOnUiThread {
                         screenMediaChannel?.invokeMethod("onCaptureStopped", null)
+                    }
+                }
+            }
+        screenMediaCodec.decoderCallback =
+            object : ScreenMediaCodecController.DecoderCallback {
+                override fun onDecoderInputDropped(droppedCount: Int) {
+                    runOnUiThread {
+                        screenMediaChannel?.invokeMethod(
+                            "onDecoderInputDropped",
+                            droppedCount,
+                        )
+                    }
+                }
+
+                override fun onDecoderOutputFormatChanged(
+                    width: Int,
+                    height: Int,
+                ) {
+                    runOnUiThread {
+                        screenMediaChannel?.invokeMethod(
+                            "onDecoderOutputFormatChanged",
+                            mapOf("width" to width, "height" to height),
+                        )
                     }
                 }
             }
@@ -202,12 +237,16 @@ class MainActivity : FlutterActivity() {
                     val intent = Intent(this, RemoteControlService::class.java).apply {
                         action = RemoteControlService.ACTION_START
                     }
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        startForegroundService(intent)
-                    } else {
-                        startService(intent)
+                    try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            startForegroundService(intent)
+                        } else {
+                            startService(intent)
+                        }
+                        result.success(true)
+                    } catch (error: Throwable) {
+                        result.error("SERVICE_START_FAILED", error.message, null)
                     }
-                    result.success(true)
                 }
                 "stopService" -> {
                     val intent = Intent(this, RemoteControlService::class.java).apply {
@@ -259,6 +298,19 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     }
                     "inject" -> handleControlInjection(call, result)
+                    else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(engine.dartExecutor.binaryMessenger, SYSTEM_GESTURE_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "setFullscreenControl" -> {
+                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        runOnUiThread {
+                            result.success(setFullscreenControl(enabled))
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -321,10 +373,20 @@ class MainActivity : FlutterActivity() {
                     }
                     "decodeFrame" -> try {
                         val payload = call.argument<String>("payload").orEmpty()
-                        screenMediaCodec.decodeFrame(Base64.decode(payload, Base64.NO_WRAP))
+                        val codecConfig = call.argument<Boolean>("codecConfig") ?: false
+                        screenMediaCodec.decodeFrame(
+                            Base64.decode(payload, Base64.NO_WRAP),
+                            codecConfig,
+                        )
                         result.success(true)
                     } catch (error: Exception) {
                         result.error("DECODE_FRAME_FAILED", error.message, null)
+                    }
+                    "requestSyncFrame" -> try {
+                        screenMediaCodec.requestSyncFrame()
+                        result.success(true)
+                    } catch (error: Exception) {
+                        result.error("REQUEST_SYNC_FRAME_FAILED", error.message, null)
                     }
                     "releaseDecoder" -> try {
                         screenMediaCodec.releaseDecoder()
@@ -412,9 +474,14 @@ class MainActivity : FlutterActivity() {
                         resolver.delete(uri, null, null)
                         throw error
                     }
+                    val absolutePath = File(
+                        Environment.getExternalStorageDirectory(),
+                        "$relativePath/$fileName",
+                    ).absolutePath
                     mapOf(
                         "fileName" to fileName,
                         "relativePath" to "$relativePath/$fileName",
+                        "absolutePath" to absolutePath,
                         "uri" to uri.toString(),
                     )
                 } else {
@@ -445,6 +512,7 @@ class MainActivity : FlutterActivity() {
                         "fileName" to target.name,
                         "relativePath" to
                             "${Environment.DIRECTORY_DOWNLOADS}/EchoTone/${target.name}",
+                        "absolutePath" to target.absolutePath,
                         "uri" to target.toURI().toString(),
                     )
                 }
@@ -548,6 +616,7 @@ class MainActivity : FlutterActivity() {
             return
         }
         val action = call.argument<String>("action") ?: "tap"
+        val eventTimestampMs = call.argument<Number>("timestampMs")?.toLong()
         val unitX = (call.argument<Number>("x")?.toFloat() ?: 0f).coerceIn(0f, 1f)
         val unitY = (call.argument<Number>("y")?.toFloat() ?: 0f).coerceIn(0f, 1f)
 
@@ -568,15 +637,22 @@ class MainActivity : FlutterActivity() {
         val y = unitY * height
 
         when (action) {
-            "down", "tap" -> service.dispatchTap(x, y, 120)
+            "down" -> service.beginControlStroke(x, y, eventTimestampMs)
+            "tap" -> service.dispatchTap(x, y, 120)
             "move" -> {
                 val previous = call.argument<Map<String, Any?>>("previous")
-                val fromX = ((previous?.get("x") as? Number)?.toFloat() ?: unitX) * width
-                val fromY = ((previous?.get("y") as? Number)?.toFloat() ?: unitY) * height
-                service.dispatchSwipe(fromX, fromY, x, y, 80)
+                val fromX = ((previous?.get("x") as? Number)?.toFloat())?.times(width)
+                val fromY = ((previous?.get("y") as? Number)?.toFloat())?.times(height)
+                service.continueControlStroke(
+                    x,
+                    y,
+                    eventTimestampMs,
+                    fromX = fromX,
+                    fromY = fromY,
+                )
             }
-            "up" -> service.dispatchTap(x, y, 60)
-            "cancel" -> Unit
+            "up" -> service.finishControlStroke(x, y, eventTimestampMs)
+            "cancel" -> service.cancelControlStroke()
             else -> service.dispatchTap(x, y, 120)
         }
         result.success(true)
@@ -605,14 +681,20 @@ class MainActivity : FlutterActivity() {
         }
 
         if (rawWidth <= 0 || rawHeight <= 0) {
-            return fallbackWidth to fallbackHeight
+            return if (fallbackWidth > 0 && fallbackHeight > 0) {
+                fallbackWidth to fallbackHeight
+            } else {
+                1280 to 720
+            }
         }
 
-        val shortSide = min(rawWidth, rawHeight)
-        val longSide = max(rawWidth, rawHeight)
-        val scale = min(1.0, min(1080.0 / shortSide, 1920.0 / longSide))
-        val width = ((rawWidth * scale).roundToInt() / 2) * 2
-        val height = ((rawHeight * scale).roundToInt() / 2) * 2
+        // 用户要求自动适配机型最高显示分辨率：优先使用真实物理显示尺寸，
+        // 只做 H.264 兼容性更好的 16 像素向下对齐；若编码器不支持该尺寸，
+        // ScreenMediaCodecController 会在 configure 失败后逐级缩小兜底。
+        val alignedWidth = rawWidth - rawWidth % 16
+        val alignedHeight = rawHeight - rawHeight % 16
+        val width = if (alignedWidth >= 16) alignedWidth else rawWidth - rawWidth % 2
+        val height = if (alignedHeight >= 16) alignedHeight else rawHeight - rawHeight % 2
         return width.coerceAtLeast(2) to height.coerceAtLeast(2)
     }
 
@@ -634,7 +716,13 @@ class MainActivity : FlutterActivity() {
         val (captureWidth, captureHeight) =
             captureScreenSize(requestedWidth, requestedHeight)
         val fps = call.argument<Int>("fps") ?: 30
-        val bitrate = call.argument<Int>("bitrate") ?: 4_000_000
+        // 高分辨率屏幕按像素量动态补足码率，同时限制上限，避免弱 Wi-Fi 下码率
+        // 过高导致 TCP 排队、丢帧和关键帧风暴。
+        val adaptiveBitrate = (captureWidth.toLong() * captureHeight * fps * 0.08f)
+            .toLong()
+            .coerceIn(16_000_000L, 20_000_000L)
+        val requestedBitrate = call.argument<Int>("bitrate") ?: 16_000_000
+        val bitrate = maxOf(requestedBitrate.toLong(), adaptiveBitrate).toInt()
         val resultCode = projectionResultCode
         val data = projectionData
         val existingProjection = pendingProjection
@@ -677,7 +765,12 @@ class MainActivity : FlutterActivity() {
                         bitrate,
                     )
                     screenMediaCodec.attachProjection(projection)
-                    result.success(true)
+                    result.success(
+                        mapOf(
+                            "width" to screenMediaCodec.actualFrameWidth,
+                            "height" to screenMediaCodec.actualFrameHeight,
+                        ),
+                    )
                 } catch (error: Exception) {
                     pendingProjection = null
                     result.error(
@@ -755,7 +848,106 @@ class MainActivity : FlutterActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        // Flutter 界面继续依据最新尺寸重建布局；这里保留原生生命周期钩子，供后续独占资源焦点切换使用。
+        // Flutter 界面继续依据最新尺寸重建布局；尺寸变化后重新申请边缘手势排除区域。
+        updateSystemGestureExclusionRects()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updateSystemGestureExclusionRects()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) updateSystemGestureExclusionRects()
+    }
+
+    override fun onDestroy() {
+        if (gestureExclusionListenerRegistered) {
+            runCatching {
+                window.decorView.viewTreeObserver
+                    .removeOnGlobalLayoutListener(gestureExclusionLayoutListener)
+            }
+            gestureExclusionListenerRegistered = false
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching { window.setSystemGestureExclusionRects(emptyList()) }
+        }
+        runCatching {
+            fullscreenWifiLock?.takeIf { it.isHeld }?.release()
+            fullscreenWifiLock = null
+        }
+        super.onDestroy()
+    }
+
+    private fun setFullscreenControl(enabled: Boolean): Boolean {
+        fullscreenGestureExclusionEnabled = enabled
+        runCatching {
+            if (enabled) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+        runCatching {
+            val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            if (enabled) {
+                val lock = fullscreenWifiLock ?: wifiManager.createWifiLock(
+                    WifiManager.WIFI_MODE_FULL_HIGH_PERF,
+                    "echotone:fullscreen-screen",
+                ).apply { setReferenceCounted(false) }
+                fullscreenWifiLock = lock
+                if (!lock.isHeld) lock.acquire()
+            } else {
+                fullscreenWifiLock?.takeIf { it.isHeld }?.release()
+                fullscreenWifiLock = null
+            }
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return !enabled
+
+        val viewTreeObserver = window.decorView.viewTreeObserver
+        if (enabled) {
+            if (!gestureExclusionListenerRegistered) {
+                viewTreeObserver.addOnGlobalLayoutListener(
+                    gestureExclusionLayoutListener,
+                )
+                gestureExclusionListenerRegistered = true
+            }
+            updateSystemGestureExclusionRects()
+        } else {
+            if (gestureExclusionListenerRegistered) {
+                runCatching {
+                    viewTreeObserver.removeOnGlobalLayoutListener(
+                        gestureExclusionLayoutListener,
+                    )
+                }
+                gestureExclusionListenerRegistered = false
+            }
+            runCatching { window.setSystemGestureExclusionRects(emptyList()) }
+        }
+        return true
+    }
+
+    private fun updateSystemGestureExclusionRects() {
+        if (!fullscreenGestureExclusionEnabled ||
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return
+        }
+        val view = window.decorView
+        val width = view.width
+        val height = view.height
+        if (width <= 0 || height <= 0) return
+
+        val density = resources.displayMetrics.density
+        val edgeSize = (200 * density).toInt()
+            .coerceAtMost(min(width, height) / 2)
+        val rects = listOf(
+            Rect(0, 0, width, edgeSize),
+            Rect(0, height - edgeSize, width, height),
+            Rect(0, 0, edgeSize, height),
+            Rect(width - edgeSize, 0, width, height),
+        )
+        runCatching { window.setSystemGestureExclusionRects(rects) }
     }
 
     private fun ensureNotificationChannel() {
@@ -764,10 +956,10 @@ class MainActivity : FlutterActivity() {
         if (manager.getNotificationChannel(RemoteControlService.CHANNEL_ID) == null) {
             val channel = NotificationChannel(
                 RemoteControlService.CHANNEL_ID,
-                "EchoTone 后台分享",
+                "EchoTone 局域网连接保活",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "保持局域网分享与远程连接的后台状态提示"
+                description = "保持局域网控制、分享、消息与文件传输连接的后台状态提示"
                 setShowBadge(false)
             }
             manager.createNotificationChannel(channel)

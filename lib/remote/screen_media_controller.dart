@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:ui' show Size;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -22,11 +21,17 @@ class ScreenMediaController extends ChangeNotifier {
 
   ShareSession? _session;
   bool _captureActive = false;
+  Size? _captureSize;
   bool _decoderActive = false;
   int _frameCount = 0;
   int? _lastFrameBytes;
   int? _textureId;
-  bool _preparingDecoder = false;
+  Future<void>? _decoderPreparation;
+  int _decoderGeneration = 0;
+  Future<void> _decodeChain = Future<void>.value();
+  DateTime? _lastRemoteKeyframeRequest;
+  DateTime? _lastLocalSyncRequest;
+  final List<Uint8List> _codecConfigs = <Uint8List>[];
   String? _error;
 
   /// 已成功送入原生解码器的远端帧数。仅驱动预览占位切换，避免每帧重建整页。
@@ -54,6 +59,7 @@ class ScreenMediaController extends ChangeNotifier {
   }
 
   bool get captureActive => _captureActive;
+  Size? get captureSize => _captureSize;
   bool get decoderActive => _decoderActive;
   int get frameCount => _frameCount;
   int? get lastFrameBytes => _lastFrameBytes;
@@ -82,24 +88,31 @@ class ScreenMediaController extends ChangeNotifier {
     }
   }
 
-  Future<void> startCapture({
+  Future<Size?> startCapture({
     required int width,
     required int height,
     required int fps,
     required int bitrate,
   }) async {
-    if (!Platform.isAndroid) return;
+    if (!Platform.isAndroid) return null;
     _error = null;
     try {
-      await _channel.invokeMethod<void>('startCapture', <String, dynamic>{
-        'width': width,
-        'height': height,
-        'fps': fps,
-        'bitrate': bitrate,
-      });
+      final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'startCapture',
+        <String, dynamic>{
+          'width': width,
+          'height': height,
+          'fps': fps,
+          'bitrate': bitrate,
+        },
+      );
+      final actualWidth = (result?['width'] as num?)?.toInt() ?? width;
+      final actualHeight = (result?['height'] as num?)?.toInt() ?? height;
       _captureActive = true;
+      _captureSize = Size(actualWidth.toDouble(), actualHeight.toDouble());
       captureStatus.value = null;
       _nativeQueue.setCaptureActive(true);
+      return _captureSize;
     } catch (error) {
       _error = error.toString();
       _captureActive = false;
@@ -116,6 +129,7 @@ class ScreenMediaController extends ChangeNotifier {
       _error = error.toString();
     }
     _captureActive = false;
+    _captureSize = null;
     captureStatus.value = '屏幕采集已停止';
     _nativeQueue.setCaptureActive(false);
     _nativeQueue.clearFrameQueue();
@@ -134,24 +148,48 @@ class ScreenMediaController extends ChangeNotifier {
   Future<void> prepareDecoder({
     required int width,
     required int height,
+  }) {
+    if (!Platform.isAndroid) return Future<void>.value();
+    if (_decoderActive &&
+        videoSize.value?.width == width.toDouble() &&
+        videoSize.value?.height == height.toDouble()) {
+      return Future<void>.value();
+    }
+    final preparation = _decoderPreparation;
+    if (preparation != null) return preparation;
+
+    final future = _prepareDecoder(width: width, height: height);
+    _decoderPreparation = future;
+    future.whenComplete(() => _decoderPreparation = null);
+    return future;
+  }
+
+  Future<void> _prepareDecoder({
+    required int width,
+    required int height,
   }) async {
-    if (!Platform.isAndroid || _decoderActive || _preparingDecoder) return;
+    int generation = ++_decoderGeneration;
     _error = null;
-    _preparingDecoder = true;
     try {
+      if (_decoderActive) {
+        await releaseDecoder();
+        // releaseDecoder 会使代际自增；这里接管最新代际，避免把本次主动重建误判为竞争释放。
+        generation = _decoderGeneration;
+      }
       await createDecoderTexture();
+      if (generation != _decoderGeneration) return;
       await _channel.invokeMethod<void>('prepareDecoder', <String, dynamic>{
         'width': width,
         'height': height,
       });
+      if (generation != _decoderGeneration) return;
       _decoderActive = true;
       videoSize.value = Size(width.toDouble(), height.toDouble());
       _nativeQueue.setCaptureActive(true);
     } catch (error) {
       _error = error.toString();
       _decoderActive = false;
-    } finally {
-      _preparingDecoder = false;
+      rethrow;
     }
     notifyListeners();
   }
@@ -164,8 +202,22 @@ class ScreenMediaController extends ChangeNotifier {
     }
   }
 
-  Future<void> decodeFrame(ScreenFrame frame) async {
-    if (!Platform.isAndroid || !_decoderActive) return;
+  Future<void> decodeFrame(ScreenFrame frame) {
+    if (!Platform.isAndroid) return Future<void>.value();
+    final task = _decodeChain.then((_) => _decodeFrame(frame));
+    _decodeChain = task.catchError((Object error) {
+      BugReportController.instance.log('屏幕帧解码队列异常：$error');
+    });
+    return task;
+  }
+
+  Future<void> _decodeFrame(ScreenFrame frame) async {
+    if (!_decoderActive) {
+      if (frame.width <= 0 || frame.height <= 0) return;
+      await prepareDecoder(width: frame.width, height: frame.height);
+    }
+    if (!_decoderActive) return;
+
     if (frame.width > 0 &&
         frame.height > 0 &&
         videoSize.value?.width != frame.width.toDouble()) {
@@ -179,18 +231,77 @@ class ScreenMediaController extends ChangeNotifier {
         'width': frame.width,
         'height': frame.height,
         'codec': frame.codec.wireName,
+        'codecConfig': frame.codecConfig,
         'payload': base64Encode(frame.payload),
       });
       decodedFrameCount.value += 1;
       reportFrame(frame.payload.length);
     } catch (error) {
-      // 单帧解码失败不能中断 Socket 收帧循环；下一帧仍可继续送入解码器。
+      // 单帧解码失败不能中断 Socket 收帧循环；请求关键帧，避免花屏持续到下一个 I 帧。
       BugReportController.instance.log('屏幕帧解码失败：$error');
+      requestRemoteKeyFrame();
     }
+  }
+
+  /// 新主控端接入或请求关键帧时，先补发最近一份 SPS/PPS，
+  /// 避免主控端只收到 IDR 而缺少解码器初始化数据。
+  Future<bool> sendCachedCodecConfig() async {
+    final session = _session;
+    if (_codecConfigs.isEmpty || session == null) return false;
+    for (final config in List<Uint8List>.from(_codecConfigs)) {
+      if (config.isEmpty) continue;
+      await session.sendScreenFrame(
+        ScreenFrame(
+          sequence: -1,
+          timestamp: DateTime.now(),
+          width: _captureSize?.width.round() ?? 0,
+          height: _captureSize?.height.round() ?? 0,
+          codec: ScreenCodec.h264,
+          payload: Uint8List.fromList(config),
+          codecConfig: true,
+        ),
+      );
+    }
+    return true;
+  }
+
+  /// 主控端请求被控端编码器立即输出关键帧。
+  Future<void> requestSyncFrame() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod<void>('requestSyncFrame');
+    } catch (error) {
+      BugReportController.instance.log('请求本机屏幕关键帧失败：$error');
+    }
+  }
+
+  /// 弱网发送积压时，由被控端本地节流请求 IDR，避免关键帧风暴。
+  Future<void> requestLocalSyncFrame() async {
+    final now = DateTime.now();
+    final last = _lastLocalSyncRequest;
+    if (last != null &&
+        now.difference(last) < const Duration(milliseconds: 700)) {
+      return;
+    }
+    _lastLocalSyncRequest = now;
+    await requestSyncFrame();
+  }
+
+  /// 解码积压、丢帧或恢复连接时，通知对端尽快刷新画面。
+  void requestRemoteKeyFrame() {
+    final now = DateTime.now();
+    final last = _lastRemoteKeyframeRequest;
+    if (last != null &&
+        now.difference(last) < const Duration(milliseconds: 700)) {
+      return;
+    }
+    _lastRemoteKeyframeRequest = now;
+    _session?.sendScreenKeyframeRequest();
   }
 
   Future<void> releaseDecoder() async {
     if (!Platform.isAndroid) return;
+    _decoderGeneration++;
     try {
       await _channel.invokeMethod<void>('releaseDecoder');
     } catch (error) {
@@ -209,9 +320,8 @@ class ScreenMediaController extends ChangeNotifier {
   /// 并把画面状态切为不可操控。
   Future<void> markRemoteCaptureStopped([String reason = '']) async {
     remoteCaptureActive.value = false;
-    captureStatus.value = reason.trim().isEmpty
-        ? '被控端已停止屏幕采集，无法继续接收画面或操控'
-        : reason;
+    captureStatus.value =
+        reason.trim().isEmpty ? '被控端已停止屏幕采集，无法继续接收画面或操控' : reason;
     _nativeQueue.setCaptureActive(false);
     _nativeQueue.clearFrameQueue();
     await releaseDecoder();
@@ -238,8 +348,16 @@ class ScreenMediaController extends ChangeNotifier {
     required int width,
     required int height,
     required int sequence,
+    bool codecConfig = false,
   }) {
     final bytes = base64Decode(payload);
+    if (codecConfig) {
+      final config = Uint8List.fromList(bytes);
+      final duplicated = _codecConfigs.any(
+        (existing) => listEquals(existing, config),
+      );
+      if (!duplicated) _codecConfigs.add(config);
+    }
     final frame = ScreenFrame(
       sequence: sequence,
       timestamp: DateTime.now(),
@@ -247,6 +365,7 @@ class ScreenMediaController extends ChangeNotifier {
       height: height,
       codec: ScreenCodec.h264,
       payload: Uint8List.fromList(bytes),
+      codecConfig: codecConfig,
     );
     unawaited(_session?.sendScreenFrame(frame));
     reportFrame(bytes.length);
@@ -265,6 +384,7 @@ class ScreenMediaController extends ChangeNotifier {
     _lastFrameBytes = null;
     _textureId = null;
     textureIdNotifier.value = null;
+    _codecConfigs.clear();
     videoSize.value = null;
     remoteCaptureActive.value = false;
     captureStatus.value = null;
@@ -283,6 +403,7 @@ class ScreenMediaController extends ChangeNotifier {
         width: arguments['width'] as int,
         height: arguments['height'] as int,
         sequence: arguments['sequence'] as int,
+        codecConfig: arguments['codecConfig'] == true,
       );
     } else if (call.method == 'onCaptureStopped') {
       _captureActive = false;
@@ -291,6 +412,18 @@ class ScreenMediaController extends ChangeNotifier {
       _nativeQueue.clearFrameQueue();
       notifyListeners();
       onLocalCaptureStopped?.call();
+    } else if (call.method == 'onDecoderInputDropped') {
+      requestRemoteKeyFrame();
+    } else if (call.method == 'onDecoderOutputFormatChanged') {
+      final arguments = call.arguments as Map<dynamic, dynamic>;
+      final width = (arguments['width'] as num?)?.toInt() ?? 0;
+      final height = (arguments['height'] as num?)?.toInt() ?? 0;
+      if (width > 0 && height > 0) {
+        videoSize.value = Size(width.toDouble(), height.toDouble());
+        BugReportController.instance.log(
+          '屏幕解码器实际输出格式：${width}x$height',
+        );
+      }
     }
     return null;
   }

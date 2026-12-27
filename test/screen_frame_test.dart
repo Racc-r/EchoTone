@@ -56,6 +56,28 @@ void main() {
     expect(recovered!.payload, payload);
   });
 
+  test('SPS/PPS 配置帧保留 codecConfig 标志并可重组', () {
+    final payload = Uint8List.fromList([0x67, 0x42, 0x00, 0x1f, 0x68, 0xce]);
+    final frame = ScreenFrame(
+      sequence: -1,
+      timestamp: DateTime.now(),
+      width: 1200,
+      height: 2608,
+      codec: ScreenCodec.h264,
+      payload: payload,
+      codecConfig: true,
+    );
+
+    final packet = ScreenFramePacketizer().split(frame).single;
+    expect(packet.codecConfig, isTrue);
+    expect(packet.toHeader()['codecConfig'], isTrue);
+
+    final recovered = ScreenFrameReassembler().add(packet);
+    expect(recovered, isNotNull);
+    expect(recovered!.codecConfig, isTrue);
+    expect(recovered.payload, payload);
+  });
+
   test('空载荷帧也能生成单分片并完成重组', () {
     final frame = ScreenFrame(
       sequence: 1,
