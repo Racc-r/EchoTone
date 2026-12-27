@@ -748,6 +748,7 @@ Future<bool?> showEchoConfirmDialog(
     context: context,
     barrierDismissible: false,
     animationStyle: AnimationStyle.noAnimation,
+    routeSettings: RouteSettings(name: 'EchoConfirmDialog', arguments: title),
     builder: (context) => EchoConfirmDialog(
       icon: icon,
       title: title,
@@ -773,6 +774,7 @@ Future<T?> showEchoAlertDialog<T>(
     context: context,
     barrierDismissible: barrierDismissible,
     animationStyle: AnimationStyle.noAnimation,
+    routeSettings: RouteSettings(name: 'EchoAlertDialog', arguments: title),
     builder: (context) => EchoAlertDialog<T>(
       icon: icon,
       title: title,

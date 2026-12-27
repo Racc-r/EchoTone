@@ -102,6 +102,7 @@ class _AgreementConsentRowState extends State<_AgreementConsentRow> {
   Future<void> _openAgreement() async {
     final agreed = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
+        settings: const RouteSettings(name: 'AgreementPage'),
         builder: (context) =>
             AgreementPage(requireConsent: widget.requireConsent),
       ),
@@ -341,6 +342,7 @@ class _AccountLoginPageState extends State<AccountLoginPage>
     Navigator.of(context)
         .push<EchoAccountProfile>(
       MaterialPageRoute<EchoAccountProfile>(
+        settings: const RouteSettings(name: 'AccountRegisterPage'),
         builder: (context) => const AccountRegisterPage(),
       ),
     )
@@ -904,6 +906,7 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
       if (!mounted) return;
       await Navigator.of(context).push<AccountUser>(
         MaterialPageRoute<AccountUser>(
+          settings: const RouteSettings(name: 'RegistrationProfilePage'),
           builder: (context) => RegistrationProfilePage(
             initialUsername: registeredUser.username,
           ),
@@ -1293,6 +1296,7 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
   void _openChangePassword() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
+        settings: const RouteSettings(name: 'ChangePasswordPage'),
         builder: (context) =>
             const AccountRegisterPage(mode: AuthPageMode.changePassword),
       ),

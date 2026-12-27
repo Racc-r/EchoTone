@@ -18,6 +18,8 @@ import 'core/native_fallback.dart';
 import 'core/notification_controller.dart';
 import 'core/permission_guard.dart';
 import 'core/received_file_service.dart';
+import 'core/remote_service_controller.dart';
+import 'core/system_gesture_controller.dart';
 import 'core/update_checker.dart';
 import 'core/platform_compatibility.dart';
 import 'pair/pair_controller.dart';
@@ -48,6 +50,9 @@ void main() {
       await report.initialize();
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       report.startPerformanceMonitoring();
+      WidgetsBinding.instance.pointerRouter.addGlobalRoute((event) {
+        report.recordPointerActivity(event);
+      });
 
       // 顶层异常兜底：权限插件或初始化异常不能直接把主流程拖成闪退。
       FlutterError.onError = (details) {
@@ -184,9 +189,20 @@ TextTheme _noDecorationTextTheme(TextTheme base) {
   );
 }
 
-void _showMessage(BuildContext context, String message) {
+void _showMessage(
+  BuildContext context,
+  String message, {
+  String? actionLabel,
+  VoidCallback? onAction,
+}) {
   if (!context.mounted) return;
-  unawaited(NativeFallback.showMessage(message));
+  unawaited(
+    NativeFallback.showMessage(
+      message,
+      actionLabel: actionLabel,
+      onAction: onAction,
+    ),
+  );
 }
 
 /// 二级页/弹窗转场期间暂停首页底栏玻璃采样；转场结束前继续使用最近一帧快照，
@@ -200,6 +216,7 @@ Future<bool> _ensureAccount(BuildContext context) async {
   if (!context.mounted) return false;
   await Navigator.of(context).push<EchoAccountProfile>(
     MaterialPageRoute<EchoAccountProfile>(
+      settings: const RouteSettings(name: 'AccountLoginPage'),
       builder: (_) => const AccountLoginPage(),
     ),
   );
@@ -304,6 +321,7 @@ class _HomePageState extends State<HomePage>
   bool _connectingRemote = false;
   bool _isControlHost = false;
   bool _hostLanStarting = false;
+  String? _trustedControlHost;
   LanEndpoint? _discovered;
   String? _lastDiscoveredKey;
   int _bottomIndex = 0;
@@ -317,6 +335,11 @@ class _HomePageState extends State<HomePage>
   late final AnimationController _pageTransition;
   Timer? _permissionRefreshTimer;
   bool _permissionCheckInFlight = false;
+  bool _projectionOpen = false;
+  Size? _remoteScreenSize;
+  Timer? _screenReconnectTimer;
+  int _screenReconnectAttempts = 0;
+  Timer? _hostControlDisconnectTimer;
 
   /// 切页变换期间暂停底部玻璃的整树像素快照；导航继续使用上一帧模糊结果，
   /// 避免每帧 toImageSync 与页面透明度/位移同时抢占 GPU。
@@ -340,6 +363,7 @@ class _HomePageState extends State<HomePage>
         }
         if (_tabTransitioning && mounted) {
           setState(() => _tabTransitioning = false);
+          BugReportController.instance.setTabTransitioning(false);
         }
         WidgetsBinding.instance.addPostFrameCallback(
           (_) => _evaluateGlassBackdrop(),
@@ -351,6 +375,21 @@ class _HomePageState extends State<HomePage>
     _controlSession.addListener(_onRemoteControlConnectionChanged);
     _shareSession.onScreenCaptureStateChanged =
         _handleScreenCaptureStateChanged;
+    _shareSession.onScreenKeyframeRequested = () {
+      // 被控端收到主控端的关键帧请求时，先补发当前采集分辨率，再立即刷新 I 帧。
+      final captureSize = _screenMedia.captureSize;
+      if (_screenMedia.captureActive && captureSize != null) {
+        _shareSession.sendScreenCaptureState(
+          active: true,
+          width: captureSize.width.round(),
+          height: captureSize.height.round(),
+        );
+        unawaited(_screenMedia.sendCachedCodecConfig());
+      }
+      unawaited(_screenMedia.requestSyncFrame());
+    };
+    _shareSession.onScreenChannelDisconnected =
+        _handleScreenChannelDisconnected;
     _screenMedia.onLocalCaptureStopped = () {
       _shareSession.sendScreenCaptureState(
         active: false,
@@ -384,8 +423,7 @@ class _HomePageState extends State<HomePage>
       _lastDiscoveredKey = discoveryKey;
       if (shouldRefreshStatus) {
         setState(() {
-          _status =
-              '已发现被控端：${endpoint.displayName}（${endpoint.host}）';
+          _status = '已发现被控端：${endpoint.displayName}（${endpoint.host}）';
         });
       }
     });
@@ -407,6 +445,7 @@ class _HomePageState extends State<HomePage>
         NotificationController.instance.getInitialOpenShare().then((openShare) {
       if (!mounted || !openShare) return;
       setState(() => _bottomIndex = 1);
+      BugReportController.instance.setActiveTab('分享');
     }));
     unawaited(_checkInitialPermissions());
     WidgetsBinding.instance.addObserver(this);
@@ -444,12 +483,8 @@ class _HomePageState extends State<HomePage>
       if (!mounted) return;
 
       final becameReady = discoveryReady && !_discoveryReady;
-      if (!discoveryReady &&
-          mounted &&
-          !_remoteConnected &&
-          !_hostConnected) {
-        final localNetworkGranted =
-            await _permissions.isLocalNetworkGranted();
+      if (!discoveryReady && mounted && !_remoteConnected && !_hostConnected) {
+        final localNetworkGranted = await _permissions.isLocalNetworkGranted();
         setState(() {
           _discoveryReady = false;
           _notificationReady = notificationReady;
@@ -562,6 +597,7 @@ class _HomePageState extends State<HomePage>
     _lan.confirmIncoming = (socket, remote) async {
       final allowed = await _confirmControlIncoming(socket, remote);
       if (allowed) {
+        _trustedControlHost = remote.host;
         _shareSession.autoAcceptIncoming = true;
         _shareSession.trustedIncomingHost = remote.host;
         _controlSession.attachSocket(socket, remote);
@@ -590,9 +626,11 @@ class _HomePageState extends State<HomePage>
     }
     _session.attach(video: false, control: true, remote: endpoint);
     await _controlSession.startHost();
+    unawaited(RemoteServiceController.instance.start());
 
-    // 控制配对成功后，主控端会复用同一局域网地址连接独立的投屏/文件通道。
-    // 控制确认回调会把来源 IP 加入信任；在此之前不得对所有分享连接自动放行。
+    // 控制配对成功后，投屏/文件通道仍保持监听；主控端只在用户主动接收画面
+    // 或使用分享功能时连接。控制确认回调会把来源 IP 加入信任，在此之前不得
+    // 对所有分享连接自动放行。
     _shareSession.autoAcceptIncoming = false;
     _shareSession.trustedIncomingHost = null;
     _shareSession.confirmIncoming = _confirmShareIncoming;
@@ -608,7 +646,16 @@ class _HomePageState extends State<HomePage>
 
   Future<bool> _confirmControlIncoming(
       Socket socket, LanEndpoint endpoint) async {
+    // 同一已确认主控端断线后的自动重连不再重复弹窗；不同设备或用户曾拒绝时仍需确认。
+    if (_trustedControlHost == endpoint.host && !_controlSession.isConnected) {
+      BugReportController.instance.log(
+        '已信任主控端 ${endpoint.host} 自动重连，跳过重复确认',
+      );
+      return true;
+    }
+
     final peer = _discovered?.host == endpoint.host ? _discovered! : endpoint;
+    if (!mounted) return false;
     final result = await showEchoConfirmDialog(
       context,
       title: '连接请求',
@@ -616,7 +663,11 @@ class _HomePageState extends State<HomePage>
       confirmText: '允许',
       cancelText: '拒绝',
     );
-    return result ?? false;
+    final allowed = result ?? false;
+    if (!allowed && _trustedControlHost == endpoint.host) {
+      _trustedControlHost = null;
+    }
+    return allowed;
   }
 
   Future<bool> _confirmShareIncoming(LanEndpoint peer) async {
@@ -649,15 +700,25 @@ class _HomePageState extends State<HomePage>
     // _remoteConnected，否则被控端页面会错误显示“作为主控端已连接”。
     if (_isControlHost) {
       if (!connected && _hostConnected) {
-        _shareSession.autoAcceptIncoming = false;
-        _shareSession.trustedIncomingHost = null;
-        unawaited(_shareSession.disconnect());
         setState(() {
           _hostConnected = false;
           _hostConnectionEnded = true;
-          _status = '主控端连接已断开';
+          _status = '主控端连接短暂中断，正在等待自动恢复…';
+        });
+        _hostControlDisconnectTimer?.cancel();
+        _hostControlDisconnectTimer =
+            Timer(const Duration(seconds: 3), () async {
+          if (!mounted || _hostConnected) return;
+          _shareSession.autoAcceptIncoming = false;
+          _shareSession.trustedIncomingHost = null;
+          _shareSession.autoReconnect = false;
+          await _shareSession.disconnect();
+          if (mounted) {
+            setState(() => _status = '主控端连接已断开');
+          }
         });
       } else if (connected && !_hostConnected) {
+        _hostControlDisconnectTimer?.cancel();
         setState(() {
           _hostConnected = true;
           _hostConnectionEnded = false;
@@ -670,6 +731,7 @@ class _HomePageState extends State<HomePage>
     if (!connected) {
       final rejection = _controlSession.rejectionReason;
       if (rejection != null) {
+        _hostControlDisconnectTimer?.cancel();
         setState(() {
           _remoteConnected = false;
           _status = _connectionRejectionText(rejection);
@@ -678,19 +740,32 @@ class _HomePageState extends State<HomePage>
         return;
       }
       if (_remoteConnected) {
-        setState(() {
-          _remoteConnected = false;
-          _status = '被控端连接已断开';
-        });
-        unawaited(_screenMedia.releaseDecoder());
+        if (_controlSession.isReconnecting) {
+          // 控制通道正在自动重连时保留投屏解码器和画面通道，避免一次短暂
+          // Wi-Fi 抖动把正在进行的投屏整体拆掉。
+          setState(() => _status = '控制通道短暂中断，正在自动恢复…');
+        } else {
+          setState(() {
+            _remoteConnected = false;
+            _status = '被控端连接已断开';
+          });
+          unawaited(_screenMedia.releaseDecoder());
+        }
       }
-    } else if (connected &&
-        _controlSession.isAccepted &&
-        !_remoteConnected) {
-      setState(() {
-        _remoteConnected = true;
-        _status = '局域网连接已建立';
-      });
+    } else if (connected && _controlSession.isAccepted) {
+      final wasReconnecting = _status.contains('短暂中断');
+      if (!_remoteConnected) {
+        setState(() {
+          _remoteConnected = true;
+          _status = '局域网连接已建立';
+        });
+      } else if (wasReconnecting) {
+        setState(() => _status = '控制通道已恢复，正在恢复投屏画面…');
+      }
+      if (_projectionOpen &&
+          (!_shareSession.isConnected || !_shareSession.isAuthenticated)) {
+        unawaited(_reconnectScreenChannelIfNeeded());
+      }
     }
   }
 
@@ -762,6 +837,7 @@ class _HomePageState extends State<HomePage>
       return;
     }
     setState(() => _status = '验证码校验通过，正在连接局域网…');
+    var tcpChannelReady = false;
     try {
       if (endpoint.host == '0.0.0.0' || !endpoint.isValid) {
         setState(() => _status = '发现的被控端地址无效，请确认两台设备处于同一Wi-Fi');
@@ -775,9 +851,12 @@ class _HomePageState extends State<HomePage>
       }
       _lan.markOutgoingAttempt(endpoint);
       BugReportController.instance.log(
-        '主控端开始连接控制通道：${endpoint.host}:${endpoint.port}',
+        '主控端开始连接控制通道：${endpoint.host}:${endpoint.port}，'
+        '候选地址 ${endpoint.connectionHosts.join(', ')}，'
+        '本机地址 ${_lan.localAddresses.join(', ')}',
       );
       await endpoint.connect();
+      tcpChannelReady = true;
       _isControlHost = false;
       await _controlSession.connect(endpoint);
       BugReportController.instance.log('主控端控制通道已确认建立');
@@ -785,14 +864,29 @@ class _HomePageState extends State<HomePage>
       _session.attach(video: false, control: true, remote: endpoint);
       setState(() {
         _remoteConnected = true;
-        _status = '验证码校验通过，正在建立投屏通道…';
+        _status = '控制通道已建立，可接收被控端画面';
       });
-      unawaited(_connectScreenChannel(endpoint));
     } catch (error) {
       final rejection = _controlSession.rejectionReason;
       final errorText = error.toString();
-      final acceptanceTimeout = error is TimeoutException ||
-          errorText.contains(ControlSession.acceptanceTimeoutMessage);
+      final acceptanceTimeout = tcpChannelReady &&
+          (error is TimeoutException ||
+              errorText.contains(ControlSession.acceptanceTimeoutMessage));
+      final tcpTimeout = !tcpChannelReady &&
+          (error is TimeoutException ||
+              errorText.contains('超时') ||
+              errorText.toLowerCase().contains('timed out'));
+      final connectionRefused = errorText.contains('Connection refused') ||
+          errorText.contains('连接被拒绝');
+      final networkUnreachable = errorText.contains('Network is unreachable') ||
+          errorText.contains('No route to host') ||
+          errorText.contains('网络不可达');
+      BugReportController.instance.log(
+        '主控端连接失败：$error；TCP 已建立=$tcpChannelReady，'
+        '目标=${endpoint.host}:${endpoint.port}，'
+        '候选=${endpoint.connectionHosts.join(', ')}，'
+        '本机=${_lan.localAddresses.join(', ')}',
+      );
       _lan.clearOutgoingAttempt();
       unawaited(_controlSession.stop());
       if (!mounted) return;
@@ -801,50 +895,126 @@ class _HomePageState extends State<HomePage>
         _status = rejection != null
             ? _connectionRejectionText(rejection)
             : acceptanceTimeout
-                ? '等待被控端确认连接超时，请确认被控端已允许连接，或两台设备处于同一 Wi-Fi 后重试'
-                : errorText.contains('不能连接自己')
-                    ? '无法与自己进行连接'
-                    : '局域网连接失败：$error';
+                ? '等待被控端确认连接超时，请确认被控端已允许连接后重试'
+                : tcpTimeout
+                    ? '无法连接被控端：请确认两台手机在同一可互通 Wi-Fi，关闭 VPN/私人 DNS，路由器未开启 AP 隔离或访客网络，并保持被控端在控制页'
+                    : connectionRefused
+                        ? '被控端已被发现，但控制端口未就绪；请在被控端重新开启控制页后重试'
+                        : networkUnreachable
+                            ? '本机当前没有可用的局域网路由，请检查 Wi-Fi、移动数据、VPN 或私人 DNS 后重试'
+                            : errorText.contains('不能连接自己')
+                                ? '无法与自己进行连接'
+                                : '局域网连接失败：$error';
       });
     }
   }
 
-  Future<void> _connectScreenChannel(LanEndpoint controlEndpoint) async {
-    try {
-      final videoEndpoint = LanEndpoint(
-        host: controlEndpoint.host,
-        port: ShareSession.servicePort,
-        model: controlEndpoint.model,
-        nickname: controlEndpoint.nickname,
-        deviceId: controlEndpoint.deviceId,
-        androidId: controlEndpoint.androidId,
-        imei: controlEndpoint.imei,
-      );
-      _shareSession.attachMediaController(_screenMedia);
-      await _shareSession.connect(videoEndpoint);
+  Future<void> _ensureScreenChannel() async {
+    final controlEndpoint = _controlSession.peer;
+    if (controlEndpoint == null || !controlEndpoint.isValid) {
+      throw StateError('控制通道缺少有效对端地址');
+    }
+
+    final sameControlPeer = _shareSession.isConnected &&
+        _shareSession.isAuthenticated &&
+        _shareSession.connectedHost == controlEndpoint.host;
+    if (sameControlPeer) {
       _session.attach(
         video: true,
         control: true,
         remote: controlEndpoint,
       );
-      // 先准备解码器纹理；被控端开始采集后，帧到达即可显示，避免首帧因
-      // decoder 尚未初始化而被丢弃。
-      await _screenMedia.prepareDecoder(width: 1280, height: 720);
+      return;
+    }
+
+    if (_shareSession.isConnected) {
+      await _shareSession.disconnect();
+    }
+
+    final videoEndpoint = LanEndpoint(
+      host: controlEndpoint.host,
+      port: ShareSession.servicePort,
+      model: controlEndpoint.model,
+      nickname: controlEndpoint.nickname,
+      deviceId: controlEndpoint.deviceId,
+      androidId: controlEndpoint.androidId,
+      imei: controlEndpoint.imei,
+    );
+    _shareSession.attachMediaController(_screenMedia);
+    // 投屏通道只在用户主动接收画面时建立；不使用分享会话的后台自动重连，
+    // 但全屏页仍在前台时由本页做有限退避恢复。
+    _shareSession.screenChannelWanted = true;
+    await _shareSession.connect(videoEndpoint, autoReconnect: false);
+    _screenReconnectAttempts = 0;
+    _session.attach(
+      video: true,
+      control: true,
+      remote: controlEndpoint,
+    );
+  }
+
+  void _handleScreenChannelDisconnected() {
+    if (!_projectionOpen ||
+        !_remoteConnected ||
+        !_controlSession.isConnected ||
+        !_controlSession.isAccepted) {
+      return;
+    }
+    _scheduleScreenChannelReconnect();
+  }
+
+  void _scheduleScreenChannelReconnect() {
+    if (_screenReconnectTimer != null || !_projectionOpen) return;
+    final attempt = _screenReconnectAttempts++;
+    const delays = <int>[1, 2, 4, 5];
+    final seconds = delays[attempt.clamp(0, delays.length - 1)];
+    BugReportController.instance.log('投屏通道异常断开，${seconds}s 后尝试恢复');
+    _screenReconnectTimer = Timer(Duration(seconds: seconds), () async {
+      _screenReconnectTimer = null;
+      await _reconnectScreenChannelIfNeeded();
+    });
+  }
+
+  Future<void> _reconnectScreenChannelIfNeeded() async {
+    if (!_projectionOpen ||
+        !mounted ||
+        !_remoteConnected ||
+        !_controlSession.isConnected ||
+        !_controlSession.isAccepted) {
+      return;
+    }
+    if (_shareSession.isConnected && _shareSession.isAuthenticated) return;
+    try {
+      await _ensureScreenChannel();
+      if (!mounted) return;
+      if (!_screenMedia.decoderActive && _remoteScreenSize != null) {
+        await _screenMedia.prepareDecoder(
+          width: _remoteScreenSize!.width.round(),
+          height: _remoteScreenSize!.height.round(),
+        );
+      }
+      _screenMedia.requestRemoteKeyFrame();
       if (mounted) {
-        setState(() => _status = '局域网连接已建立，等待被控端画面…');
+        setState(() => _status = '投屏通道已恢复，等待画面…');
       }
     } catch (error) {
-      BugReportController.instance.log('投屏通道连接失败：$error');
-      if (mounted) {
-        setState(() => _status = '控制已连接，但投屏通道建立失败：$error');
-      }
+      BugReportController.instance.log('投屏通道恢复失败：$error');
+      if (_projectionOpen) _scheduleScreenChannelReconnect();
     }
   }
 
   Future<void> _disconnectRemote() async {
+    _screenReconnectTimer?.cancel();
+    _screenReconnectTimer = null;
+    _screenReconnectAttempts = 0;
+    _hostControlDisconnectTimer?.cancel();
+    _hostControlDisconnectTimer = null;
+    _projectionOpen = false;
+    _remoteScreenSize = null;
     await _discovered?.close();
     _lan.clearOutgoingAttempt();
     await _controlSession.stop();
+    _shareSession.autoReconnect = false;
     await _shareSession.disconnect();
     _shareSession.autoAcceptIncoming = false;
     _shareSession.trustedIncomingHost = null;
@@ -875,13 +1045,18 @@ class _HomePageState extends State<HomePage>
       return;
     }
     try {
-      await _screenMedia.startCapture(
-        width: 1280,
-        height: 720,
-        fps: 120,
-        bitrate: 8000000,
+      final captureSize = await _screenMedia.startCapture(
+        // 传 0 时由原生侧读取被控机真实显示分辨率，并按编码器能力兜底。
+        width: 0,
+        height: 0,
+        fps: 60,
+        bitrate: 16000000,
       );
-      _shareSession.sendScreenCaptureState(active: true);
+      _shareSession.sendScreenCaptureState(
+        active: true,
+        width: captureSize?.width.round(),
+        height: captureSize?.height.round(),
+      );
       if (mounted) setState(() {});
     } catch (error) {
       BugReportController.instance.log('屏幕采集启动失败：$error');
@@ -890,8 +1065,38 @@ class _HomePageState extends State<HomePage>
 
   Future<void> _toggleScreenDecoder() async {
     if (!_remoteConnected || !_controlSession.isConnected) return;
-    await _screenMedia.toggleDecoder(width: 1280, height: 720);
-    if (mounted) setState(() {});
+
+    if (_screenMedia.decoderActive) {
+      await _screenMedia.releaseDecoder();
+      if (mounted) setState(() {});
+      return;
+    }
+
+    try {
+      await _ensureScreenChannel();
+      if (!mounted) return;
+      // 先准备纹理；若已收到被控端真实采集分辨率，直接按真实分辨率配置解码器，
+      // 否则等首帧到达后自动配置，避免 720p 配置与高分辨率画面不匹配。
+      final screenSize = _remoteScreenSize;
+      if (screenSize != null) {
+        await _screenMedia.prepareDecoder(
+          width: screenSize.width.round(),
+          height: screenSize.height.round(),
+        );
+      } else {
+        await _screenMedia.createDecoderTexture();
+      }
+      _screenMedia.requestRemoteKeyFrame();
+      if (mounted) {
+        setState(() => _status = '投屏通道已建立，等待被控端画面…');
+      }
+    } catch (error) {
+      BugReportController.instance.log('投屏通道连接失败：$error');
+      if (mounted) {
+        _showMessage(context, '投屏通道连接失败，请重试');
+        setState(() => _status = '投屏通道建立失败：$error');
+      }
+    }
   }
 
   Future<void> _stopScreenCapture() async {
@@ -905,20 +1110,38 @@ class _HomePageState extends State<HomePage>
 
   Future<void> _handleScreenCaptureStateChanged(
     bool active,
-    String reason,
-  ) async {
+    String reason, {
+    int? width,
+    int? height,
+  }) async {
     if (!mounted) return;
     if (active) {
+      if (width != null && height != null && width > 0 && height > 0) {
+        _remoteScreenSize = Size(width.toDouble(), height.toDouble());
+      }
       _screenMedia.markRemoteCaptureStarted();
-      if (_remoteConnected &&
-          _controlSession.isAccepted &&
-          !_screenMedia.decoderActive) {
-        await _screenMedia.prepareDecoder(width: 1280, height: 720);
+      if (_remoteConnected && _controlSession.isAccepted) {
+        try {
+          final screenSize = _remoteScreenSize;
+          if (screenSize != null) {
+            await _screenMedia.prepareDecoder(
+              width: screenSize.width.round(),
+              height: screenSize.height.round(),
+            );
+          } else if (!_screenMedia.decoderActive &&
+              _screenMedia.textureId == null) {
+            await _screenMedia.createDecoderTexture();
+          }
+          _screenMedia.requestRemoteKeyFrame();
+        } catch (error) {
+          BugReportController.instance.log('按真实分辨率准备投屏解码器失败：$error');
+        }
       }
       if (mounted) setState(() {});
       return;
     }
 
+    _remoteScreenSize = null;
     await _screenMedia.markRemoteCaptureStopped(reason);
     if (_controlSession.isConnected) {
       await _controlSession.stop();
@@ -926,22 +1149,29 @@ class _HomePageState extends State<HomePage>
     if (!mounted) return;
     setState(() {
       _remoteConnected = false;
-      _status = reason.trim().isEmpty
-          ? '被控端已停止屏幕采集，已断开操控连接'
-          : reason;
+      _status = reason.trim().isEmpty ? '被控端已停止屏幕采集，已断开操控连接' : reason;
     });
   }
 
   void _openProjectionPage() {
-    Navigator.of(context).push(
+    _projectionOpen = true;
+    Navigator.of(context)
+        .push(
       MaterialPageRoute<void>(
+        settings: const RouteSettings(name: 'ProjectionPage'),
         builder: (_) => ProjectionPage(
           screenMedia: _screenMedia,
           controlSession: _controlSession,
           onClose: () => Navigator.of(context).maybePop(),
         ),
       ),
-    );
+    )
+        .whenComplete(() {
+      _projectionOpen = false;
+      _screenReconnectTimer?.cancel();
+      _screenReconnectTimer = null;
+      _shareSession.screenChannelWanted = false;
+    });
   }
 
   @override
@@ -957,6 +1187,11 @@ class _HomePageState extends State<HomePage>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(_refreshPermissions());
+      _controlSession.reconnectNow();
+      _shareSession.reconnectNow();
+      if (_projectionOpen) {
+        unawaited(_reconnectScreenChannelIfNeeded());
+      }
     }
   }
 
@@ -977,6 +1212,8 @@ class _HomePageState extends State<HomePage>
     _pageTransition.dispose();
     _uiRefreshTimer?.cancel();
     _permissionRefreshTimer?.cancel();
+    _screenReconnectTimer?.cancel();
+    _hostControlDisconnectTimer?.cancel();
     _ble.dispose();
     _lan.stop();
     _controlSession.removeListener(_onRemoteControlConnectionChanged);
@@ -1003,11 +1240,14 @@ class _HomePageState extends State<HomePage>
   void _selectTab(int index) {
     if (index == _bottomIndex) return;
     final forward = index > _bottomIndex;
+    const tabLabels = ['控制', '分享', '我的'];
+    BugReportController.instance.setActiveTab(tabLabels[index]);
     setState(() {
       _bottomIndex = index;
       _pageSlide = forward ? 1 : -1;
       _tabTransitioning = true;
     });
+    BugReportController.instance.setTabTransitioning(true);
     if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
       _pageTransition.value = 1;
     } else {
@@ -1150,8 +1390,12 @@ class _HomePageState extends State<HomePage>
                           children: [
                             _ControlPanel(
                               roleIndex: _roleIndex,
-                              onRoleChanged: (index) =>
-                                  setState(() => _roleIndex = index),
+                              onRoleChanged: (index) {
+                                BugReportController.instance.recordUserAction(
+                                  '控制页角色切换：${index == 0 ? '主控端' : '被控端'}',
+                                );
+                                setState(() => _roleIndex = index);
+                              },
                               master: MasterTab(
                                 permissionsReady: _discoveryReady,
                                 status: _status,
@@ -1609,8 +1853,7 @@ class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
 
   Future<void> _stopShare() async {
     if (_shareActionBusy || _entryAnimating) return;
-    if (_session.autoAcceptIncoming &&
-        _session.trustedIncomingHost != null) {
+    if (_session.autoAcceptIncoming && _session.trustedIncomingHost != null) {
       _showMessage(context, '主控连接期间投屏与文件通道需保持开启，请先断开主控连接');
       return;
     }
@@ -1640,6 +1883,7 @@ class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
   Future<void> _openWorkspace() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
+        settings: const RouteSettings(name: 'ShareWorkspacePage'),
         builder: (context) => _ShareWorkspacePage(session: _session),
       ),
     );
@@ -2149,14 +2393,14 @@ class _PeerCard extends StatelessWidget {
             const _PeerTag(text: '已连接', neutral: false)
           else
             MiuixTextButton(
-            '连接',
-            minHeight: 32,
-            insideMargin: const EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: 5,
+              '连接',
+              minHeight: 32,
+              insideMargin: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 5,
+              ),
+              onPressed: onConnect,
             ),
-            onPressed: onConnect,
-          ),
         ],
       ),
     );
@@ -2303,16 +2547,14 @@ class _MessagePanelState extends State<_MessagePanel> {
         fileName: fileName,
       );
       if (!mounted) return;
-      final messenger = ScaffoldMessenger.of(context);
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('已保存到下载目录：${saved.relativePath}'),
-          action: SnackBarAction(
-            label: '查看',
-            onPressed: () => ReceivedFileService.instance.openDownloads(),
-          ),
-        ),
+      final savePath = saved.absolutePath?.trim().isNotEmpty == true
+          ? saved.absolutePath!.trim()
+          : saved.relativePath;
+      _showMessage(
+        context,
+        '已保存至$savePath',
+        actionLabel: '查看',
+        onAction: () => unawaited(ReceivedFileService.instance.openDownloads()),
       );
     } on PlatformException catch (error) {
       if (error.code == 'PERMISSION_DENIED' && !permissionRetry) {
@@ -2736,6 +2978,7 @@ class _ScreenTextureView extends StatefulWidget {
 
 class _ScreenTextureViewState extends State<_ScreenTextureView> {
   Offset? _lastLocal;
+  int? _activePointer;
 
   void _emit(
     Offset local,
@@ -2766,6 +3009,41 @@ class _ScreenTextureViewState extends State<_ScreenTextureView> {
     );
   }
 
+  // 直接使用指针事件，不等待 Flutter 手势竞技场判定。横滑在达到触摸 slop
+  // 前也会持续发送 move，避免被识别成点击或被系统边缘手势抢走。
+  void _handlePointerDown(PointerDownEvent event, Size imageSize) {
+    if (_activePointer != null) return;
+    _activePointer = event.pointer;
+    _lastLocal = event.localPosition;
+    _emit(event.localPosition, imageSize, ControlAction.down);
+  }
+
+  void _handlePointerMove(PointerMoveEvent event, Size imageSize) {
+    if (_activePointer != event.pointer) return;
+    final previous = _lastLocal;
+    _lastLocal = event.localPosition;
+    _emit(
+      event.localPosition,
+      imageSize,
+      ControlAction.move,
+      previous: previous,
+    );
+  }
+
+  void _handlePointerUp(PointerUpEvent event, Size imageSize) {
+    if (_activePointer != event.pointer) return;
+    _emit(event.localPosition, imageSize, ControlAction.up);
+    _activePointer = null;
+    _lastLocal = null;
+  }
+
+  void _handlePointerCancel(PointerCancelEvent event, Size imageSize) {
+    if (_activePointer != event.pointer) return;
+    _emit(event.localPosition, imageSize, ControlAction.cancel);
+    _activePointer = null;
+    _lastLocal = null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = MiuixTheme.of(context).colors;
@@ -2786,19 +3064,20 @@ class _ScreenTextureViewState extends State<_ScreenTextureView> {
                       builder: (context, captureActive, _) {
                         final statusText = captureStatus?.trim() ?? '';
                         final stopped = statusText.isNotEmpty;
-                        final ready = textureId != null &&
-                            decodedFrames > 0 &&
-                            !stopped;
+                        final ready =
+                            textureId != null && decodedFrames > 0 && !stopped;
                         final videoWidth = videoSize?.width ?? 0;
                         final videoHeight = videoSize?.height ?? 0;
-                        final aspectRatio = videoWidth > 0 &&
-                                videoHeight > 0
+                        final aspectRatio = videoWidth > 0 && videoHeight > 0
                             ? videoWidth / videoHeight
                             : 16 / 9;
 
                         Widget content;
                         if (ready) {
-                          content = Texture(textureId: textureId);
+                          content = Texture(
+                            textureId: textureId,
+                            filterQuality: FilterQuality.medium,
+                          );
                         } else {
                           content = Container(
                             color: colors.surfaceContainerHigh,
@@ -2824,9 +3103,7 @@ class _ScreenTextureViewState extends State<_ScreenTextureView> {
                                   ),
                                 const SizedBox(height: EchoUiSpec.spaceSm),
                                 EchoText(
-                                  stopped
-                                      ? statusText
-                                      : '正在等待被控端画面…',
+                                  stopped ? statusText : '正在等待被控端画面…',
                                   textAlign: TextAlign.center,
                                   color: colors.onSurfaceVariantSummary,
                                   fontSize: EchoUiSpec.fontSizeCaption,
@@ -2841,10 +3118,28 @@ class _ScreenTextureViewState extends State<_ScreenTextureView> {
                           child: LayoutBuilder(
                             builder: (context, constraints) {
                               final imageSize = constraints.biggest;
+                              Widget screenContent = content;
+                              if (ready &&
+                                  widget.touchEnabled &&
+                                  widget.controlReady &&
+                                  captureActive) {
+                                screenContent = Listener(
+                                  behavior: HitTestBehavior.opaque,
+                                  onPointerDown: (event) =>
+                                      _handlePointerDown(event, imageSize),
+                                  onPointerMove: (event) =>
+                                      _handlePointerMove(event, imageSize),
+                                  onPointerUp: (event) =>
+                                      _handlePointerUp(event, imageSize),
+                                  onPointerCancel: (event) =>
+                                      _handlePointerCancel(event, imageSize),
+                                  child: content,
+                                );
+                              }
                               final stack = Stack(
                                 fit: StackFit.expand,
                                 children: [
-                                  content,
+                                  screenContent,
                                   if (widget.onExpand != null)
                                     Positioned(
                                       top: 8,
@@ -2853,8 +3148,7 @@ class _ScreenTextureViewState extends State<_ScreenTextureView> {
                                         color: Colors.black54,
                                         shape: const CircleBorder(),
                                         child: IconButton(
-                                          visualDensity:
-                                              VisualDensity.compact,
+                                          visualDensity: VisualDensity.compact,
                                           iconSize: 20,
                                           color: Colors.white,
                                           tooltip: '全屏',
@@ -2867,48 +3161,12 @@ class _ScreenTextureViewState extends State<_ScreenTextureView> {
                                 ],
                               );
 
-                              if (widget.touchEnabled &&
+                              final controlGesturesActive = ready &&
+                                  widget.touchEnabled &&
                                   widget.controlReady &&
-                                  captureActive &&
-                                  ready) {
-                                return GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onTapUp: (details) => _emit(
-                                    details.localPosition,
-                                    imageSize,
-                                    ControlAction.tap,
-                                  ),
-                                  onPanStart: (details) {
-                                    _lastLocal = details.localPosition;
-                                    _emit(
-                                      details.localPosition,
-                                      imageSize,
-                                      ControlAction.down,
-                                    );
-                                  },
-                                  onPanUpdate: (details) {
-                                    final previous = _lastLocal;
-                                    _lastLocal = details.localPosition;
-                                    _emit(
-                                      details.localPosition,
-                                      imageSize,
-                                      ControlAction.move,
-                                      previous: previous,
-                                    );
-                                  },
-                                  onPanEnd: (details) {
-                                    _emit(
-                                      details.localPosition,
-                                      imageSize,
-                                      ControlAction.up,
-                                    );
-                                    _lastLocal = null;
-                                  },
-                                  child: stack,
-                                );
-                              }
-
-                              if (widget.onExpand != null) {
+                                  captureActive;
+                              if (widget.onExpand != null &&
+                                  !controlGesturesActive) {
                                 return GestureDetector(
                                   behavior: HitTestBehavior.opaque,
                                   onTap: widget.onExpand,
@@ -2963,10 +3221,16 @@ class _ProjectionPageState extends State<ProjectionPage> {
   void initState() {
     super.initState();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    unawaited(
+      SystemGestureController.instance.setFullscreenControl(true),
+    );
   }
 
   @override
   void dispose() {
+    unawaited(
+      SystemGestureController.instance.setFullscreenControl(false),
+    );
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
   }
@@ -3003,9 +3267,9 @@ class _ProjectionPageState extends State<ProjectionPage> {
                     shape: const CircleBorder(),
                     child: IconButton(
                       color: Colors.white,
-                      tooltip: '关闭全屏',
+                      tooltip: '缩小',
                       onPressed: widget.onClose,
-                      icon: const Icon(Icons.close),
+                      icon: const Icon(Icons.minimize),
                     ),
                   ),
                 ),
@@ -3047,8 +3311,7 @@ class _ProjectionPageState extends State<ProjectionPage> {
 }
 
 String _hostErrorStatus(String status) {
-  if (status.contains('局域网监听启动失败') ||
-      status.contains('局域网连接失败')) {
+  if (status.contains('局域网监听启动失败') || status.contains('局域网连接失败')) {
     return status;
   }
   return '';
@@ -3428,8 +3691,8 @@ class _AnnouncementConfirmButtonState
     if (!widget.scrollController.hasClients || !mounted) return;
     final position = widget.scrollController.position;
     final scrollable = position.maxScrollExtent > 0;
-    final reachedBottom = !scrollable ||
-        position.pixels >= position.maxScrollExtent - 24;
+    final reachedBottom =
+        !scrollable || position.pixels >= position.maxScrollExtent - 24;
 
     if (scrollable != _contentScrollable ||
         (reachedBottom && !_reachedBottom)) {
@@ -3474,6 +3737,7 @@ Future<void> showUpdateAnnouncement(
     context: context,
     barrierDismissible: false,
     animationStyle: AnimationStyle.noAnimation,
+    routeSettings: const RouteSettings(name: 'UpdateAnnouncementDialog'),
     builder: (_) => UpdateAnnouncementDialog(enforceReading: enforceReading),
   );
 }
@@ -3527,6 +3791,7 @@ class _ProfileTabState extends State<ProfileTab> {
   Future<bool> _openLogin() async {
     final result = await Navigator.of(context).push<EchoAccountProfile>(
       MaterialPageRoute<EchoAccountProfile>(
+        settings: const RouteSettings(name: 'AccountLoginPage'),
         builder: (context) => const AccountLoginPage(),
       ),
     );
@@ -3546,6 +3811,7 @@ class _ProfileTabState extends State<ProfileTab> {
     if (current == null) return;
     final result = await Navigator.of(context).push<EchoAccountProfile>(
       MaterialPageRoute<EchoAccountProfile>(
+        settings: const RouteSettings(name: 'ProfileDetailPage'),
         builder: (context) => ProfileDetailPage(profile: current),
       ),
     );
@@ -3557,6 +3823,7 @@ class _ProfileTabState extends State<ProfileTab> {
   void _openFriends() {
     Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
+        settings: const RouteSettings(name: 'FriendsPage'),
         builder: (context) => const FriendsPage(),
       ),
     );
@@ -3565,6 +3832,7 @@ class _ProfileTabState extends State<ProfileTab> {
   void _openShareHistory() {
     Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
+        settings: const RouteSettings(name: 'ShareHistoryPage'),
         builder: (context) => const ShareHistoryPage(),
       ),
     );
@@ -3573,6 +3841,7 @@ class _ProfileTabState extends State<ProfileTab> {
   void _openSettings() {
     Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
+        settings: const RouteSettings(name: 'SettingsPage'),
         builder: (context) => const _SettingsPage(),
       ),
     );
@@ -3582,6 +3851,7 @@ class _ProfileTabState extends State<ProfileTab> {
     return showDialog<void>(
       context: context,
       animationStyle: AnimationStyle.noAnimation,
+      routeSettings: const RouteSettings(name: 'RewardDialog'),
       builder: (dialogContext) {
         return EchoDialogScaffold(
           icon: Icons.favorite_border,
@@ -3602,9 +3872,8 @@ class _ProfileTabState extends State<ProfileTab> {
               const SizedBox(height: EchoUiSpec.spaceMd),
               EchoText(
                 '微信赞赏码',
-                color: MiuixTheme.of(dialogContext)
-                    .colors
-                    .onSurfaceVariantSummary,
+                color:
+                    MiuixTheme.of(dialogContext).colors.onSurfaceVariantSummary,
                 fontSize: EchoUiSpec.fontSizeFootnote,
               ),
             ],
@@ -3800,8 +4069,7 @@ class _ProfileTabState extends State<ProfileTab> {
                     const EchoCardHeader(
                       icon: Icons.favorite_border,
                       title: '赞赏',
-                      subtitle:
-                          '感谢您对EchoTone的支持，您的支持就是我们持续更新的最大动力',
+                      subtitle: '感谢您对EchoTone的支持，您的支持就是我们持续更新的最大动力',
                     ),
                     const SizedBox(height: EchoUiSpec.spaceLg),
                     SizedBox(
@@ -3933,6 +4201,7 @@ class _SettingsPageState extends State<_SettingsPage> {
               onPressed: () {
                 Navigator.of(context).push(
                   MaterialPageRoute<void>(
+                    settings: const RouteSettings(name: 'FeedbackHubPage'),
                     builder: (_) => const FeedbackHubPage(),
                   ),
                 );
