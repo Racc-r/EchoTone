@@ -32,6 +32,7 @@ class ControlSession extends ChangeNotifier {
   static const Duration heartbeatInterval = Duration(seconds: 5);
   static const Duration heartbeatTimeout = Duration(seconds: 30);
   static const Duration reconnectConnectTimeout = Duration(seconds: 5);
+  static const String connectionClosedType = 'connection_closed';
 
   Socket? _socket;
   StreamSubscription<List<int>>? _subscription;
@@ -43,6 +44,7 @@ class ControlSession extends ChangeNotifier {
   bool _accepted = false;
   bool _disposed = false;
   bool _clientSide = false;
+  bool _peerEndedManually = false;
   String? _rejectionReason;
   Completer<void>? _acceptedCompleter;
   Timer? _reconnectTimer;
@@ -65,6 +67,10 @@ class ControlSession extends ChangeNotifier {
   /// 服务端在关闭连接前给出的明确拒绝原因；客户端不应自动重连。
   String? get rejectionReason => _rejectionReason;
 
+  /// 对端是否通过应用层帧明确表示由用户主动结束。弱网导致的 TCP 关闭
+  /// 仍保留自动恢复与同 IP 信任，只有显式结束才应清除信任状态。
+  bool get peerEndedManually => _peerEndedManually;
+
   /// 主控端是否已收到被控端的用户确认。TCP 连接建立只代表网络可达。
   bool get isAccepted => _accepted;
 
@@ -84,6 +90,23 @@ class ControlSession extends ChangeNotifier {
     } catch (error) {
       BugReportController.instance.log('连接确认发送失败：$error');
       _handleDisconnect();
+    }
+  }
+
+  /// 主控端主动结束时，在关闭 TCP 前通知被控端。被控端据此区分
+  /// “用户手动结束”和“弱网短暂中断”，避免同一 IP 再次连接时自动放行。
+  Future<void> sendConnectionEnded({String reason = 'user_end'}) async {
+    final socket = _socket;
+    if (socket == null || !_connected || _disposed) return;
+    try {
+      socket.add(utf8.encode('${jsonEncode({
+            'type': connectionClosedType,
+            'reason': reason,
+          })}\n'));
+      await socket.flush().timeout(const Duration(milliseconds: 500));
+      BugReportController.instance.log('已发送控制连接手动结束通知');
+    } catch (error) {
+      BugReportController.instance.log('控制连接结束通知发送失败：$error');
     }
   }
 
@@ -111,6 +134,7 @@ class ControlSession extends ChangeNotifier {
   void attachSocket(Socket socket, LanEndpoint endpoint) {
     _cancelReconnect();
     _rejectionReason = null;
+    _peerEndedManually = false;
     _accepted = true;
     _acceptedCompleter = null;
     _clientSide = false;
@@ -128,6 +152,7 @@ class ControlSession extends ChangeNotifier {
     _reconnectEndpoint = endpoint;
     _reconnectAttempts = 0;
     _rejectionReason = null;
+    _peerEndedManually = false;
     _accepted = false;
     _acceptedCompleter = Completer<void>();
     final socket = endpoint.socket ??
@@ -264,6 +289,14 @@ class ControlSession extends ChangeNotifier {
       if (header['type'] == 'pong') {
         _peerHeartbeat = true;
         continue;
+      }
+
+      if (header['type'] == connectionClosedType) {
+        final reason = header['reason']?.toString() ?? 'user_end';
+        _peerEndedManually = true;
+        BugReportController.instance.log('收到主控端手动结束控制连接：$reason');
+        _handleDisconnect(reason: 'peer manually ended: $reason');
+        return;
       }
 
       if (header['type'] == ConnectionRejection.type) {

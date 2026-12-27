@@ -700,12 +700,27 @@ class _HomePageState extends State<HomePage>
     // _remoteConnected，否则被控端页面会错误显示“作为主控端已连接”。
     if (_isControlHost) {
       if (!connected && _hostConnected) {
+        _hostControlDisconnectTimer?.cancel();
+        if (_controlSession.peerEndedManually) {
+          // 主控端主动结束不是弱网抖动：清除同 IP 自动信任，之后重新连接
+          // 必须再次经过被控端确认。
+          _trustedControlHost = null;
+          _shareSession.autoAcceptIncoming = false;
+          _shareSession.trustedIncomingHost = null;
+          _shareSession.autoReconnect = false;
+          unawaited(_shareSession.disconnect());
+          setState(() {
+            _hostConnected = false;
+            _hostConnectionEnded = true;
+            _status = '主控端已结束连接';
+          });
+          return;
+        }
         setState(() {
           _hostConnected = false;
           _hostConnectionEnded = true;
           _status = '主控端连接短暂中断，正在等待自动恢复…';
         });
-        _hostControlDisconnectTimer?.cancel();
         _hostControlDisconnectTimer =
             Timer(const Duration(seconds: 3), () async {
           if (!mounted || _hostConnected) return;
@@ -1013,6 +1028,7 @@ class _HomePageState extends State<HomePage>
     _remoteScreenSize = null;
     await _discovered?.close();
     _lan.clearOutgoingAttempt();
+    await _controlSession.sendConnectionEnded();
     await _controlSession.stop();
     _shareSession.autoReconnect = false;
     await _shareSession.disconnect();
@@ -2446,8 +2462,12 @@ class _PeerTag extends StatelessWidget {
 
 class _MessagePanel extends StatefulWidget {
   final ShareSession session;
+  final MiuixSnackbarHostState snackbarHostState;
 
-  const _MessagePanel({required this.session});
+  const _MessagePanel({
+    required this.session,
+    required this.snackbarHostState,
+  });
 
   @override
   State<_MessagePanel> createState() => _MessagePanelState();
@@ -2494,6 +2514,23 @@ class _MessagePanelState extends State<_MessagePanel> {
     });
   }
 
+  /// 文件保存等反馈只挂在“设备与消息”二级页自己的 Snackbar Host 上，
+  /// 避免使用首页全局 Host 后在二级页不可见或层级错位。
+  Future<void> _showShareMessage(
+    String message, {
+    String? actionLabel,
+    VoidCallback? onAction,
+  }) async {
+    if (!mounted) return;
+    final result = await widget.snackbarHostState.showSnackbar(
+      message,
+      actionLabel: actionLabel,
+    );
+    if (result == MiuixSnackbarResult.actionPerformed) {
+      onAction?.call();
+    }
+  }
+
   String _formatSize(int? bytes) {
     if (bytes == null) return '';
     if (bytes < 1024) return '$bytes B';
@@ -2522,7 +2559,7 @@ class _MessagePanelState extends State<_MessagePanel> {
     if (reason != null) {
       widget.session.rejectFile(name, length, reason);
       if (mounted) {
-        _showMessage(context, reason);
+        unawaited(_showShareMessage(reason));
       }
       return;
     }
@@ -2535,7 +2572,7 @@ class _MessagePanelState extends State<_MessagePanel> {
   }) async {
     final path = message.localPath;
     if (path == null || path.isEmpty || !await File(path).exists()) {
-      if (mounted) _showMessage(context, '文件已被清理，无法保存');
+      if (mounted) unawaited(_showShareMessage('文件已被清理，无法保存'));
       return;
     }
     final fileName = message.fileName?.trim().isNotEmpty == true
@@ -2550,11 +2587,13 @@ class _MessagePanelState extends State<_MessagePanel> {
       final savePath = saved.absolutePath?.trim().isNotEmpty == true
           ? saved.absolutePath!.trim()
           : saved.relativePath;
-      _showMessage(
-        context,
-        '已保存至$savePath',
-        actionLabel: '查看',
-        onAction: () => unawaited(ReceivedFileService.instance.openDownloads()),
+      unawaited(
+        _showShareMessage(
+          '已保存至$savePath',
+          actionLabel: '查看',
+          onAction: () =>
+              unawaited(ReceivedFileService.instance.openDownloads()),
+        ),
       );
     } on PlatformException catch (error) {
       if (error.code == 'PERMISSION_DENIED' && !permissionRetry) {
@@ -2565,9 +2604,10 @@ class _MessagePanelState extends State<_MessagePanel> {
         }
       }
       if (!mounted) return;
-      _showMessage(
-        context,
-        error.message?.isNotEmpty == true ? error.message! : '保存到下载目录失败',
+      unawaited(
+        _showShareMessage(
+          error.message?.isNotEmpty == true ? error.message! : '保存到下载目录失败',
+        ),
       );
     }
   }
@@ -2719,12 +2759,23 @@ class _ShareWorkspacePage extends StatefulWidget {
 
 class _ShareWorkspacePageState extends State<_ShareWorkspacePage> {
   int _sectionIndex = 0;
+  final MiuixSnackbarHostState _snackbarHostState = MiuixSnackbarHostState();
+
+  @override
+  void dispose() {
+    _snackbarHostState.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
         return MiuixScaffold(
+          snackbarHost: MiuixSnackbarHost(
+            state: _snackbarHostState,
+            builder: NativeFallback.snackbarBuilder,
+          ),
           topBar: MiuixSmallTopAppBar(
             title: '设备与消息',
             navigationIcon: IconButton(
@@ -2748,7 +2799,10 @@ class _ShareWorkspacePageState extends State<_ShareWorkspacePage> {
                 children: [
                   _PeerPanel(session: widget.session),
                   const RemoteSharePanel(),
-                  _MessagePanel(session: widget.session),
+                  _MessagePanel(
+                    session: widget.session,
+                    snackbarHostState: _snackbarHostState,
+                  ),
                 ],
               ),
             ),

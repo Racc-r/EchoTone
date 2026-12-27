@@ -25,6 +25,7 @@ class ScreenMediaController extends ChangeNotifier {
   bool _decoderActive = false;
   int _frameCount = 0;
   int? _lastFrameBytes;
+  int? _lastVideoSequence;
   int? _textureId;
   Future<void>? _decoderPreparation;
   int _decoderGeneration = 0;
@@ -231,6 +232,19 @@ class ScreenMediaController extends ChangeNotifier {
       }
     }
 
+    if (!frame.codecConfig && frame.sequence >= 0) {
+      final previousSequence = _lastVideoSequence;
+      if (previousSequence != null && frame.sequence > previousSequence + 1) {
+        BugReportController.instance.log(
+          '检测到投屏帧序号缺口：$previousSequence -> ${frame.sequence}，'
+          '丢弃缺口后的 P 帧并等待 IDR',
+        );
+        await markDecoderWaitingForKeyFrame();
+        requestRemoteKeyFrame();
+      }
+      _lastVideoSequence = frame.sequence;
+    }
+
     var decoderPrepared = false;
     if (!_decoderActive) {
       if (frame.width <= 0 || frame.height <= 0) return;
@@ -313,6 +327,17 @@ class ScreenMediaController extends ChangeNotifier {
     }
   }
 
+  /// 收到帧序号缺口或检测到参考链断裂后，让原生解码器丢弃后续 P/B 帧，
+  /// 直到下一个 IDR；避免把缺参考帧的宏块直接渲染成黑块/花屏。
+  Future<void> markDecoderWaitingForKeyFrame() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod<bool>('markDecoderWaitingForKeyFrame');
+    } catch (error) {
+      BugReportController.instance.log('通知解码器等待关键帧失败：$error');
+    }
+  }
+
   /// 弱网发送积压时，由被控端本地节流请求 IDR，避免关键帧风暴。
   Future<void> requestLocalSyncFrame() async {
     final now = DateTime.now();
@@ -361,6 +386,7 @@ class ScreenMediaController extends ChangeNotifier {
     captureStatus.value =
         reason.trim().isEmpty ? '被控端已停止屏幕采集，无法继续接收画面或操控' : reason;
     _remoteCodecConfigs.clear();
+    _lastVideoSequence = null;
     _nativeQueue.setCaptureActive(false);
     _nativeQueue.clearFrameQueue();
     await releaseDecoder();
@@ -425,6 +451,7 @@ class ScreenMediaController extends ChangeNotifier {
     textureIdNotifier.value = null;
     _codecConfigs.clear();
     _remoteCodecConfigs.clear();
+    _lastVideoSequence = null;
     videoSize.value = null;
     remoteCaptureActive.value = false;
     captureStatus.value = null;

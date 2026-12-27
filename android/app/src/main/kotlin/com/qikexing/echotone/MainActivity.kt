@@ -388,6 +388,10 @@ class MainActivity : FlutterActivity() {
                     } catch (error: Exception) {
                         result.error("REQUEST_SYNC_FRAME_FAILED", error.message, null)
                     }
+                    "markDecoderWaitingForKeyFrame" -> {
+                        screenMediaCodec.markWaitingForKeyFrame()
+                        result.success(true)
+                    }
                     "releaseDecoder" -> try {
                         screenMediaCodec.releaseDecoder()
                         result.success(true)

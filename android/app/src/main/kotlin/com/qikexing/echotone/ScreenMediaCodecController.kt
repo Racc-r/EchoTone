@@ -94,6 +94,23 @@ class ScreenMediaCodecController(private val context: Context) {
         }
     }
 
+    /// 帧序号缺口、发送端丢帧或解码器重建后，主动丢弃尚未送入 MediaCodec 的
+    /// P/B 帧，直到下一个 IDR。已经进入 MediaCodec 的连续帧位于缺口之前，
+    /// 不需要 flush，避免把正常画面也清空。
+    fun markWaitingForKeyFrame() {
+        val handler = decoderHandler ?: return
+        handler.post {
+            if (decoder == null) return@post
+            awaitingKeyFrame = true
+            val removedCount = pendingDecoderInputs.count { !it.codecConfig }
+            if (removedCount > 0) {
+                pendingDecoderInputs.removeAll { !it.codecConfig }
+                droppedDecoderInputs += removedCount
+                decoderCallback?.onDecoderInputDropped(droppedDecoderInputs)
+            }
+        }
+    }
+
     fun prepareEncoder(
         width: Int,
         height: Int,
@@ -340,7 +357,9 @@ class ScreenMediaCodecController(private val context: Context) {
                 decoder = codec
                 decoderSurface = surface
                 pendingDecoderInputs.clear()
-                awaitingKeyFrame = false
+                // 新解码器没有上一个 IDR 的参考链；在收到 IDR 前丢弃 P/B 帧，
+                // 避免重建纹理或分辨率变化后先输出一段花屏/黑块。
+                awaitingKeyFrame = true
                 droppedDecoderInputs = 0
                 lastDecoderDropCallbackMs = 0L
 
