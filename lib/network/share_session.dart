@@ -1140,7 +1140,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _startPendingFileWrite() {
-    final future = _finishPendingFile();
+    final future = _finishPendingFile().catchError((_) {});
     _activeReceiveWrite = future;
     unawaited(
       future.whenComplete(() {
