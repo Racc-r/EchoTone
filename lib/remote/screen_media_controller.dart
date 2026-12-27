@@ -32,6 +32,9 @@ class ScreenMediaController extends ChangeNotifier {
   DateTime? _lastRemoteKeyframeRequest;
   DateTime? _lastLocalSyncRequest;
   final List<Uint8List> _codecConfigs = <Uint8List>[];
+  // 对端编码器发来的 SPS/PPS，保留最近两份。解码器因分辨率变化、异常或纹理重建后，
+  // 必须先重放这些配置，否则新解码器可能把 IDR 当成无初始化数据的普通帧。
+  final List<Uint8List> _remoteCodecConfigs = <Uint8List>[];
   String? _error;
 
   /// 已成功送入原生解码器的远端帧数。仅驱动预览占位切换，避免每帧重建整页。
@@ -212,11 +215,35 @@ class ScreenMediaController extends ChangeNotifier {
   }
 
   Future<void> _decodeFrame(ScreenFrame frame) async {
+    if (frame.codecConfig) {
+      final config = Uint8List.fromList(frame.payload);
+      final duplicated = _remoteCodecConfigs.any(
+        (existing) => listEquals(existing, config),
+      );
+      if (!duplicated) {
+        _remoteCodecConfigs.add(config);
+        if (_remoteCodecConfigs.length > 2) {
+          _remoteCodecConfigs.removeRange(
+            0,
+            _remoteCodecConfigs.length - 2,
+          );
+        }
+      }
+    }
+
+    var decoderPrepared = false;
     if (!_decoderActive) {
       if (frame.width <= 0 || frame.height <= 0) return;
       await prepareDecoder(width: frame.width, height: frame.height);
+      decoderPrepared = true;
     }
     if (!_decoderActive) return;
+
+    if (decoderPrepared) {
+      await _flushRemoteCodecConfigs();
+      // 当前配置帧已包含在重放列表中，避免同一 SPS/PPS 重复入队。
+      if (frame.codecConfig) return;
+    }
 
     if (frame.width > 0 &&
         frame.height > 0 &&
@@ -234,12 +261,23 @@ class ScreenMediaController extends ChangeNotifier {
         'codecConfig': frame.codecConfig,
         'payload': base64Encode(frame.payload),
       });
-      decodedFrameCount.value += 1;
+      if (!frame.codecConfig) decodedFrameCount.value += 1;
       reportFrame(frame.payload.length);
     } catch (error) {
       // 单帧解码失败不能中断 Socket 收帧循环；请求关键帧，避免花屏持续到下一个 I 帧。
       BugReportController.instance.log('屏幕帧解码失败：$error');
       requestRemoteKeyFrame();
+    }
+  }
+
+  /// 解码器新建或重建后，先把对端最近发来的 SPS/PPS 送入原生解码器。
+  Future<void> _flushRemoteCodecConfigs() async {
+    for (final config in List<Uint8List>.from(_remoteCodecConfigs)) {
+      if (config.isEmpty) continue;
+      await _channel.invokeMethod<void>('decodeFrame', <String, dynamic>{
+        'codecConfig': true,
+        'payload': base64Encode(config),
+      });
     }
   }
 
@@ -322,6 +360,7 @@ class ScreenMediaController extends ChangeNotifier {
     remoteCaptureActive.value = false;
     captureStatus.value =
         reason.trim().isEmpty ? '被控端已停止屏幕采集，无法继续接收画面或操控' : reason;
+    _remoteCodecConfigs.clear();
     _nativeQueue.setCaptureActive(false);
     _nativeQueue.clearFrameQueue();
     await releaseDecoder();
@@ -385,6 +424,7 @@ class ScreenMediaController extends ChangeNotifier {
     _textureId = null;
     textureIdNotifier.value = null;
     _codecConfigs.clear();
+    _remoteCodecConfigs.clear();
     videoSize.value = null;
     remoteCaptureActive.value = false;
     captureStatus.value = null;

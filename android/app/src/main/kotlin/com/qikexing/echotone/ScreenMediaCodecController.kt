@@ -67,8 +67,11 @@ class ScreenMediaCodecController(private val context: Context) {
     private var frameSequence = 0
     private var actualFrameRate = 30
 
-    // 解码输入缓冲短时不可用时先在解码线程内排队，避免直接丢弃 P 帧造成花屏/闪烁。
+    // 解码输入缓冲短时不可用时先在解码线程内排队。发生积压时不能只丢最旧的 P 帧：
+    // 后续 P 帧仍引用已丢失的参考帧，会出现宏块损坏、黑块和闪烁；因此清空 P 帧并
+    // 等待下一个 IDR，codec config 始终保留。
     private val pendingDecoderInputs = ArrayDeque<DecoderInput>()
+    private var awaitingKeyFrame = false
 
     private class DecoderInput(
         val bytes: ByteArray,
@@ -337,6 +340,7 @@ class ScreenMediaCodecController(private val context: Context) {
                 decoder = codec
                 decoderSurface = surface
                 pendingDecoderInputs.clear()
+                awaitingKeyFrame = false
                 droppedDecoderInputs = 0
                 lastDecoderDropCallbackMs = 0L
 
@@ -359,25 +363,85 @@ class ScreenMediaCodecController(private val context: Context) {
         val handler = decoderHandler ?: return
         handler.post {
             val codec = decoder ?: return@post
-            pendingDecoderInputs.addLast(DecoderInput(bytes, codecConfig))
-            var droppedInThisCall = 0
-            while (pendingDecoderInputs.size > maxPendingDecoderInputs) {
-                // 不能丢弃 SPS/PPS，否则解码器可能一直等待初始化数据。
-                val oldest = pendingDecoderInputs.first()
-                if (oldest.codecConfig) break
-                pendingDecoderInputs.removeFirst()
-                droppedDecoderInputs++
-                droppedInThisCall++
+
+            // SPS/PPS 不是参考帧，积压清理时也要保留；新解码器重建后可立即重放。
+            if (codecConfig) {
+                pendingDecoderInputs.addLast(DecoderInput(bytes, true))
+                pumpDecoderInputs(codec)
+                return@post
             }
-            val nowMs = System.nanoTime() / 1_000_000L
-            if (droppedInThisCall > 0 &&
-                nowMs - lastDecoderDropCallbackMs > 500L
-            ) {
-                lastDecoderDropCallbackMs = nowMs
-                decoderCallback?.onDecoderInputDropped(droppedDecoderInputs)
+
+            // 已发生参考帧丢失时，在收到下一个 IDR 前不再送入 P/B 帧，避免解码器
+            // 基于残缺参考链输出花屏或黑块。
+            if (awaitingKeyFrame) {
+                if (!isKeyFrame(bytes)) return@post
+                awaitingKeyFrame = false
             }
+
+            val pendingVideoFrames = pendingDecoderInputs.count { !it.codecConfig }
+            if (pendingVideoFrames >= maxPendingDecoderInputs) {
+                val droppedCount = pendingVideoFrames + 1
+                pendingDecoderInputs.removeAll { !it.codecConfig }
+                awaitingKeyFrame = true
+                droppedDecoderInputs += droppedCount
+
+                val nowMs = System.nanoTime() / 1_000_000L
+                if (nowMs - lastDecoderDropCallbackMs > 500L) {
+                    lastDecoderDropCallbackMs = nowMs
+                    decoderCallback?.onDecoderInputDropped(droppedDecoderInputs)
+                }
+                return@post
+            }
+
+            pendingDecoderInputs.addLast(DecoderInput(bytes, false))
             pumpDecoderInputs(codec)
         }
+    }
+
+    /**
+     * 识别 H.264 IDR 访问单元。兼容编码器输出常见的起始码和 4 字节长度前缀两种格式；
+     * 遇到第一个 VCL NAL 后即可停止，SPS/PPS/SEI 等非图像 NAL 会继续向后查找。
+     */
+    private fun isKeyFrame(bytes: ByteArray): Boolean {
+        var offset = 0
+        var scannedNalUnits = 0
+        while (offset < bytes.size && scannedNalUnits < 8) {
+            val startCodeLength = when {
+                offset + 4 <= bytes.size &&
+                    bytes[offset] == 0.toByte() &&
+                    bytes[offset + 1] == 0.toByte() &&
+                    bytes[offset + 2] == 0.toByte() &&
+                    bytes[offset + 3] == 1.toByte() -> 4
+                offset + 3 <= bytes.size &&
+                    bytes[offset] == 0.toByte() &&
+                    bytes[offset + 1] == 0.toByte() &&
+                    bytes[offset + 2] == 1.toByte() -> 3
+                else -> 0
+            }
+
+            if (startCodeLength > 0) {
+                val nalIndex = offset + startCodeLength
+                if (nalIndex >= bytes.size) return false
+                when (val nalType = bytes[nalIndex].toInt() and 0x1F) {
+                    5 -> return true
+                    1 -> return false
+                }
+                offset = nalIndex + 1
+            } else {
+                if (offset + 5 > bytes.size) return false
+                val length = ((bytes[offset].toInt() and 0xFF) shl 24) or
+                    ((bytes[offset + 1].toInt() and 0xFF) shl 16) or
+                    ((bytes[offset + 2].toInt() and 0xFF) shl 8) or
+                    (bytes[offset + 3].toInt() and 0xFF)
+                if (length <= 0 || offset + 4 + length > bytes.size) return false
+                val nalType = bytes[offset + 4].toInt() and 0x1F
+                if (nalType == 5) return true
+                if (nalType == 1) return false
+                offset += 4 + length
+            }
+            scannedNalUnits++
+        }
+        return false
     }
 
     private fun pumpDecoderInputs(codec: MediaCodec) {
@@ -448,6 +512,7 @@ class ScreenMediaCodecController(private val context: Context) {
         runCatching { decoder?.release() }
         decoder = null
         pendingDecoderInputs.clear()
+        awaitingKeyFrame = false
         droppedDecoderInputs = 0
 
         runCatching { decoderSurface?.release() }
