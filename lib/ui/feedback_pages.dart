@@ -29,7 +29,7 @@ class FeedbackHubPage extends StatelessWidget {
           tooltip: '返回',
           onPressed: () => Navigator.of(context).maybePop(),
           icon: const EchoIcon(
-            icon: Icons.arrow_back_outlined,
+            icon: Icons.chevron_left,
             size: EchoUiSpec.iconSizeCard,
           ),
         ),
@@ -284,7 +284,7 @@ class _FeedbackFormPageState extends State<FeedbackFormPage> {
           tooltip: '返回',
           onPressed: () => Navigator.of(context).maybePop(),
           icon: const EchoIcon(
-            icon: Icons.arrow_back_outlined,
+            icon: Icons.chevron_left,
             size: EchoUiSpec.iconSizeCard,
           ),
         ),

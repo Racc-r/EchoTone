@@ -361,7 +361,7 @@ class _AccountLoginPageState extends State<AccountLoginPage>
           tooltip: '返回',
           onPressed: () => Navigator.of(context).maybePop(),
           icon: const EchoIcon(
-            icon: Icons.arrow_back_outlined,
+            icon: Icons.chevron_left,
             size: EchoUiSpec.iconSizeCard,
           ),
         ),
@@ -933,7 +933,7 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
           tooltip: '返回',
           onPressed: () => Navigator.of(context).maybePop(),
           icon: const EchoIcon(
-            icon: Icons.arrow_back_outlined,
+            icon: Icons.chevron_left,
             size: EchoUiSpec.iconSizeCard,
           ),
         ),
@@ -1561,7 +1561,7 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
           tooltip: '返回',
           onPressed: () => Navigator.of(context).maybePop(),
           icon: const EchoIcon(
-            icon: Icons.arrow_back_outlined,
+            icon: Icons.chevron_left,
             size: EchoUiSpec.iconSizeCard,
           ),
         ),
@@ -1611,7 +1611,7 @@ class FriendsPage extends StatelessWidget {
           tooltip: '返回',
           onPressed: () => Navigator.of(context).maybePop(),
           icon: const EchoIcon(
-            icon: Icons.arrow_back_outlined,
+            icon: Icons.chevron_left,
             size: EchoUiSpec.iconSizeCard,
           ),
         ),
