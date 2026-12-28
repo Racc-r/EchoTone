@@ -48,6 +48,7 @@ flutter build apk --release --no-pub
 - 用户要求打包时，默认同时构建 Debug 与 Release，除非当轮明确只构建其中一个，或明确要求仅发附件、不上传。
 - Debug APK 构建完成后，按既有偏好上传到私有 Debug GitHub Release；上传时保留旧资产，不覆盖、不删除历史 APK。
 - Release APK 的公开 GitHub Release、公告弹窗和更新日志必须单独确认。用户未提供公告或更新日志内容时，不擅自填写、不创建公开 Release。
+- GitHub Release 标题必须以“版本现已发布”结尾：公开仓使用 `EchoTone <version>版本现已发布`，Debug 仓使用 `EchoTone Debug <version>版本现已发布`；Git tag 仍只使用版本号。
 - Debug 公告默认沿用上一版正文且不询问；Release 公告每次都要单独确认。用户明确要求沿用旧公告时，只更新公告头部版本号，保留旧正文。
 - 未明确要求发版或打包时，改动留在当前迭代；README 中待发版内容合并为“下一版”，不要拆成多个未发版条目。
 - APK 是构建产物，不提交到 Git；上传资产和本地文件路径只在用户需要时报告。
