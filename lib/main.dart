@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -3600,7 +3601,7 @@ class _AccessibilityGuide extends StatelessWidget {
 }
 
 class UpdateAnnouncementDialog extends StatefulWidget {
-  static const String announcementBody = '''
+  static const String _debugAnnouncementBody = '''
 【更新公告】EchoTone BETA-0.1.0.4-261225.0.1版本现已发布，感谢大家的等待，欢迎大家通过下方安装包，安装体验新版本内容，也可在稍后通过软件内版本检测，直接升级至最新版本后，体验新版本内容。
 
 更新日志：
@@ -3612,6 +3613,24 @@ class UpdateAnnouncementDialog extends StatefulWidget {
 •修复 主控端局域网连接异常的问题
 •修复 主控端与被控端异常无法成功连接的问题
 •修复 投屏画面点击全屏后画面无法展开至最大比例的问题''';
+
+  static const String _releaseAnnouncementBody = '''
+【更新公告】EchoTone BETA-0.1.0.5-261226.0.1版本现已发布，感谢您的耐心等待。
+
+更新日志：
+•优化 返回按钮样式
+•优化 局域网连接稳定性
+•优化 投屏画面预览稳定性和清晰度
+•优化 分享页保存文件时支持弹出已保存提示
+•修复 被控端画面解码异常的问题
+•修复 部分场景下局域网连接异常的问题
+•修复 分享页收发文件时缓存文件不自动清除的问题
+•修复 手动结束连接后重新进入应用时，局域网异常触发重连的问题
+
+BETA版本当前仍存在一定的不稳定性。如您遇到任何问题，欢迎前往软件内的「我的-设置-问题反馈」中，按对应问题选项提交反馈，感谢您的理解和支持。同时，也欢迎您提出更多的建议，共创EchoTone软件体验。''';
+
+  static String get announcementBody =>
+      kReleaseMode ? _releaseAnnouncementBody : _debugAnnouncementBody;
 
   static String get announcementContentKey =>
       sha256.convert(utf8.encode(announcementBody)).toString();
