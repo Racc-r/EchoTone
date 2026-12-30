@@ -687,6 +687,7 @@ Debug 私有 Release 处理：
   - `flutter analyze lib/main.dart lib/widgets/echo_page_transitions.dart --no-pub` 无 error/warning，仅有项目既有 `package:flutter/material.dart` 废弃 info。
   - 全量 `flutter test --no-pub`：74 个测试全部通过。
 - 本轮没有修改版本号、没有构建 APK、没有上传 Release；改动留在当前迭代，等待用户明确要求打包。
+- 转场修复提交为 `cd863ba`（`Fix predictive back transition fallback`），已推送到公开仓 `origin/main` 和私有 Debug 仓 `debug/main`。
 - 仍需真机验收：Android 13+ 全面屏手势下，二级页正常进入/退出仍为原 HyperOS 滑动；进入后立刻侧滑能从当前入场位置跟手返回，中途取消能继续入场，松手提交能完成返回；`PopScope` 禁止返回的页面和首页不应被手势接管。
 
 ### 9.11 2026-12-30 同版本重建包，并将“当前 APP 版本”改为运行时自动读取
@@ -734,6 +735,7 @@ Debug 私有 Release 处理：
 
 - 针对性分析 `lib/core/app_version.dart`、`lib/core/update_checker.dart`、`lib/main.dart`、`test/app_version_test.dart` 无 error/warning，仅有项目既有 `package:flutter/material.dart` 废弃 info。
 - 全量 `flutter test --no-pub` 最终为 77 个测试全部通过（原 74 个 + 新增 3 个版本检测测试）；日志中的 path_provider、ServicesBinding 等异常文本是既有测试环境兜底输出，未导致失败。
+- 运行时版本检测提交为 `e7b1070`（`Detect installed app version at runtime`），已推送到公开仓 `origin/main` 和私有 Debug 仓 `debug/main`。
 - 构建结果：
   - 构建目录：`/home/user/Doubao/chats/38457817466959362/echotone-release-builds/build-261230-back-transition-fix/`
   - Debug 日志：`/home/user/Doubao/chats/38457817466959362/build-261230-back-transition-fix-debug.log`
