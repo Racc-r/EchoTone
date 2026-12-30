@@ -36,6 +36,7 @@ import 'account/account_controller.dart';
 import 'ui/account_profile.dart';
 import 'ui/echo_layout.dart';
 import 'ui/echo_ui.dart';
+import 'ui/echo_symbol_icons.dart';
 import 'ui/feedback_pages.dart';
 import 'ui/remote_share_panel.dart';
 import 'ui/share_history_page.dart';
@@ -1275,6 +1276,15 @@ class _HomePageState extends State<HomePage>
         final useRail = AdaptiveLayout.useSideNavigation(context, constraints);
         final legacyUi = PlatformCompatibility.instance.legacyUi;
         final navTheme = MiuixTheme.of(context);
+        final navDark = navTheme.colors.background.computeLuminance() < .5;
+        final navFill =
+            navDark ? const Color(0xFF2C2C2C) : const Color(0xFFFFFFFF);
+        // 半透明兜底与 glass 采样叠加，保持柔光玻璃的透白观感。
+        final navScrim = navFill.withValues(alpha: navDark ? 0.34 : 0.46);
+        final navMaterial = (navDark
+                ? MiuixGlassMaterials.puredThinGlassDark
+                : MiuixGlassMaterials.puredThinGlassLight)
+            .copyWith(blurRadius: 26);
 
         final Widget legacyNavigation = NavigationBar(
           selectedIndex: _bottomIndex,
@@ -1309,44 +1319,57 @@ class _HomePageState extends State<HomePage>
 
         final Widget highNavigation = Padding(
           padding: AdaptiveLayout.bottomBarPadding(constraints),
-          child: MiuixGlassNavigationBar(
-            // 转场期间停止新增采样以避免 GPU 争抢，但必须保留最近一帧快照；
-            // 传 null 会让底栏在弹窗/二级页动画中途退化为实色兜底。
-            backdrop: _glassBackdropActive ? _navBackdrop : null,
-            items: [
-              MiuixGlassNavigationItem(
-                icon: EchoIcon(
-                  icon: Icons.touch_app_outlined,
-                  size: EchoUiSpec.iconSizeNav,
-                  selected: _bottomIndex == 0,
-                  label: '控制',
-                ),
-                label: '控制',
-                contentDescription: '控制',
+          child: ClipPath(
+            clipper: const ShapeBorderClipper(shape: StadiumBorder()),
+            child: DecoratedBox(
+              decoration: ShapeDecoration(
+                color: navScrim,
+                shape: const StadiumBorder(),
               ),
-              MiuixGlassNavigationItem(
-                icon: EchoIcon(
-                  icon: Icons.screen_share_outlined,
-                  size: EchoUiSpec.iconSizeNav,
-                  selected: _bottomIndex == 1,
-                  label: '分享',
-                ),
-                label: '分享',
-                contentDescription: '分享',
+              child: MiuixGlassNavigationBar(
+                // 转场期间停止新增采样以避免 GPU 争抢，但必须保留最近一帧快照；
+                // 传 null 会让底栏在弹窗/二级页动画中途退化为实色兜底。
+                backdrop: _glassBackdropActive ? _navBackdrop : null,
+                material: navMaterial,
+                items: [
+                  MiuixGlassNavigationItem(
+                    icon: EchoIcon(
+                      icon: Icons.touch_app_outlined,
+                      vectorOverride: EchoSymbolIcons.screenMirroring,
+                      size: EchoUiSpec.iconSizeNav,
+                      selected: _bottomIndex == 0,
+                      label: '控制',
+                    ),
+                    label: '控制',
+                    contentDescription: '控制',
+                  ),
+                  MiuixGlassNavigationItem(
+                    icon: EchoIcon(
+                      icon: Icons.screen_share_outlined,
+                      vectorOverride: EchoSymbolIcons.share,
+                      size: EchoUiSpec.iconSizeNav,
+                      selected: _bottomIndex == 1,
+                      label: '分享',
+                    ),
+                    label: '分享',
+                    contentDescription: '分享',
+                  ),
+                  MiuixGlassNavigationItem(
+                    icon: EchoIcon(
+                      icon: Icons.person_outline,
+                      vectorOverride: EchoSymbolIcons.contactsCircle,
+                      size: EchoUiSpec.iconSizeNav,
+                      selected: _bottomIndex == 2,
+                      label: '我的',
+                    ),
+                    label: '我的',
+                    contentDescription: '我的',
+                  ),
+                ],
+                selectedIndex: _bottomIndex,
+                onSelect: _selectTab,
               ),
-              MiuixGlassNavigationItem(
-                icon: EchoIcon(
-                  icon: Icons.person_outline,
-                  size: EchoUiSpec.iconSizeNav,
-                  selected: _bottomIndex == 2,
-                  label: '我的',
-                ),
-                label: '我的',
-                contentDescription: '我的',
-              ),
-            ],
-            selectedIndex: _bottomIndex,
-            onSelect: _selectTab,
+            ),
           ),
         );
 
@@ -1488,6 +1511,7 @@ class _HomePageState extends State<HomePage>
                         onPressed: () => _selectTab(0),
                         icon: EchoIcon(
                           icon: Icons.touch_app_outlined,
+                          vectorOverride: EchoSymbolIcons.screenMirroring,
                           size: EchoUiSpec.iconSizeNav,
                           selected: _bottomIndex == 0,
                         ),
@@ -1498,6 +1522,7 @@ class _HomePageState extends State<HomePage>
                         onPressed: () => _selectTab(1),
                         icon: EchoIcon(
                           icon: Icons.screen_share_outlined,
+                          vectorOverride: EchoSymbolIcons.share,
                           size: EchoUiSpec.iconSizeNav,
                           selected: _bottomIndex == 1,
                         ),
@@ -1508,6 +1533,7 @@ class _HomePageState extends State<HomePage>
                         onPressed: () => _selectTab(2),
                         icon: EchoIcon(
                           icon: Icons.person_outline,
+                          vectorOverride: EchoSymbolIcons.contactsCircle,
                           size: EchoUiSpec.iconSizeNav,
                           selected: _bottomIndex == 2,
                         ),
@@ -3779,8 +3805,9 @@ class _ProfileTabState extends State<ProfileTab> {
                         ),
                       ),
                     ] else ...[
-                      const EchoCardHeader(
+                      EchoCardHeader(
                         icon: Icons.person_outline,
+                        vectorOverride: MiuixIcons.os4.contactsCircle,
                         title: '账号登录',
                         subtitle: 'EchoTone功能需登录后使用',
                       ),
@@ -3817,8 +3844,9 @@ class _ProfileTabState extends State<ProfileTab> {
                     MiuixArrowPreference(
                       title: '分享记录',
                       summary: '查看分享连接记录',
-                      startAction: const EchoIcon(
+                      startAction: EchoIcon(
                         icon: Icons.history_outlined,
+                        vectorOverride: EchoSymbolIcons.browsingHistory,
                         size: EchoUiSpec.iconSizeCard,
                         selected: true,
                       ),
@@ -3826,8 +3854,9 @@ class _ProfileTabState extends State<ProfileTab> {
                     ),
                     MiuixArrowPreference(
                       title: '好友',
-                      startAction: const EchoIcon(
+                      startAction: EchoIcon(
                         icon: Icons.group_outlined,
+                        vectorOverride: EchoSymbolIcons.community,
                         size: EchoUiSpec.iconSizeCard,
                         selected: true,
                       ),
@@ -3836,8 +3865,9 @@ class _ProfileTabState extends State<ProfileTab> {
                     MiuixArrowPreference(
                       title: '设置',
                       summary: 'EchoTone 功能设置',
-                      startAction: const EchoIcon(
+                      startAction: EchoIcon(
                         icon: Icons.settings_outlined,
+                        vectorOverride: EchoSymbolIcons.settings,
                         size: EchoUiSpec.iconSizeCard,
                         selected: true,
                       ),

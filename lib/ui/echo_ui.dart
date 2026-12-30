@@ -4,6 +4,7 @@ import 'package:flutter_miuix/miuix.dart';
 
 import '../core/platform_compatibility.dart';
 import '../network/share_message.dart';
+import 'echo_symbol_icons.dart';
 
 /// 绑定 / 换绑不可更改提示文案；确认弹窗正文与注册确认框共用本句，
 /// 避免两处文案漂移。
@@ -174,6 +175,7 @@ class EchoIcon extends StatelessWidget {
   const EchoIcon({
     super.key,
     required this.icon,
+    this.vectorOverride,
     this.size,
     this.selected = false,
     this.disabled = false,
@@ -181,6 +183,8 @@ class EchoIcon extends StatelessWidget {
   });
 
   final IconData icon;
+  /// 指定时优先使用该矢量图标，不再按 Material 图标名查第二版映射。
+  final MiuixVectorIcon? vectorOverride;
   final double? size;
   final bool selected;
   final bool disabled;
@@ -260,7 +264,7 @@ class EchoIcon extends StatelessWidget {
     } else {
       tint = colors.onSurfaceVariantSummary;
     }
-    final vector = _os4Overrides[icon];
+    final vector = vectorOverride ?? _os4Overrides[icon];
     return MiuixIcon(
       icon: vector == null ? icon : null,
       vector: vector,
@@ -448,6 +452,7 @@ class EchoCardHeader extends StatelessWidget {
   const EchoCardHeader({
     super.key,
     required this.icon,
+    this.vectorOverride,
     required this.title,
     this.subtitle,
     this.trailing,
@@ -457,6 +462,8 @@ class EchoCardHeader extends StatelessWidget {
   });
 
   final IconData icon;
+  /// 指定时优先使用该矢量图标，不再使用卡片标题的 Symbol 映射。
+  final MiuixVectorIcon? vectorOverride;
   final String title;
   final String? subtitle;
   final Widget? trailing;
@@ -464,9 +471,30 @@ class EchoCardHeader extends StatelessWidget {
   final double? titleHeight;
   final double? subtitleGap;
 
+  /// 卡片主图标与 Compose 预览保持一致：使用 Miuix Symbol 的精确字形。
+  static final Map<IconData, MiuixVectorIcon> _symbolIcons = {
+    Icons.wifi_outlined: EchoSymbolIcons.link,
+    Icons.security_outlined: EchoSymbolIcons.lock,
+    Icons.screen_share_outlined: EchoSymbolIcons.screenCapture,
+    Icons.smartphone_outlined: EchoSymbolIcons.screenMirroring,
+    Icons.person_outline: EchoSymbolIcons.contactsCircle,
+    Icons.settings_outlined: EchoSymbolIcons.settings,
+    Icons.favorite_border: EchoSymbolIcons.favorites,
+    Icons.feedback_outlined: EchoSymbolIcons.report,
+    Icons.campaign_outlined: EchoSymbolIcons.info,
+    Icons.system_update_outlined: EchoSymbolIcons.update,
+    Icons.badge_outlined: EchoSymbolIcons.contactsCircle,
+    Icons.manage_accounts_outlined: EchoSymbolIcons.contactsCircle,
+    Icons.gavel_outlined: EchoSymbolIcons.report,
+    Icons.history_outlined: EchoSymbolIcons.browsingHistory,
+    Icons.group_outlined: EchoSymbolIcons.community,
+    Icons.link_outlined: EchoSymbolIcons.link,
+  };
+
   @override
   Widget build(BuildContext context) {
     final colors = MiuixTheme.of(context).colors;
+    final symbol = vectorOverride ?? _symbolIcons[icon];
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
@@ -479,6 +507,7 @@ class EchoCardHeader extends StatelessWidget {
           ),
           child: EchoIcon(
             icon: icon,
+            vectorOverride: symbol,
             size: EchoUiSpec.iconSizeCard,
             selected: true,
           ),
