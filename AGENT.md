@@ -546,13 +546,15 @@ lib/core/native_frame_queue.dart
 - Kotlin 编译：`./gradlew :app:compileDebugKotlin` 成功；输出只有项目既有 deprecated API 警告。
 - 新增 `test/back_gesture_settings_test.dart`，覆盖手势+Android 13+ 显示与恢复、三键隐藏并重置、低版本隐藏、开关同步 Flutter 返回接管、非手势禁止开启、损坏状态文件兜底；6 个测试全部通过。
 - 完整 Flutter 测试最终为 74 个全部通过（`flutter test --no-pub`）；日志中的 path_provider/Binding 提示来自既有测试兜底，未导致失败。
-- 尚未执行 Debug/Release APK 构建、提交、推送或 GitHub Release。
+- 功能提交 `2ce0bb1`（`Add predictive back gesture setting`）已推送到公开 Release 前端仓 `Racc-r/EchoTone` 的 `main` 和私有 Debug 前端仓 `Racc-r/EchoTone_debug` 的 `main`；本文件的最终状态随后续文档提交同步。
+- 尚未执行 Debug/Release APK 构建或 GitHub Release。
 
 等待用户确认：
 
-- 用户本轮只说“更新版本号打包”，但没有给出 `versionCode`、`debugVersionCode`、`versionName`、`debugVersionName` 或当日序号；按 `AGENT.md` 第 4.1 节和用户既有版本规则，不能自行递增。
+- 打包仍被版本参数阻塞：用户本轮只说“更新版本号打包”，但没有给出 `versionCode`、`debugVersionCode`、`versionName`、`debugVersionName` 或当日序号；按 `AGENT.md` 第 4.1 节和用户既有版本规则，不能自行递增。
 - Release 公告正文和更新日志未提供；不能擅自填写或创建公开 Release。
 - 若本轮要上传 Debug 私有 Release，还需确认是否沿用既有 Debug 公告、是否构建 Release 附件以及是否上传公开 Release。
+- 代码和 AGENT 已先按前端同步规则提交并推送；APK 构建、Release 资产和公告不在本次代码提交范围内。
 
 恢复指针：
 
