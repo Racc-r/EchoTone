@@ -6,7 +6,7 @@ import '../core/connection_history_store.dart';
 import 'echo_layout.dart';
 import 'echo_ui.dart';
 
-/// 分享连接记录二级页：展示局域网设备/好友的连接方向、地址与时间。
+/// 分享连接记录二级页。
 class ShareHistoryPage extends StatefulWidget {
   const ShareHistoryPage({super.key});
 
@@ -37,6 +37,44 @@ class _ShareHistoryPageState extends State<ShareHistoryPage> {
         '${twoDigits(local.hour)}:${twoDigits(local.minute)}';
   }
 
+  Widget _emptyState() {
+    return ListView(
+      physics: const EchoFitContentScrollPhysics(),
+      padding: AdaptiveLayout.floatingNavScrollPadding(
+        context,
+        BoxConstraints.tight(MediaQuery.sizeOf(context)),
+      ),
+      children: [
+        EchoCard(
+          child: EchoEmptyState(
+            vector: MiuixIcons.os4.recent,
+            title: '暂无分享连接记录',
+            subtitle: '与局域网设备或好友建立分享连接后，记录会显示在这里。',
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _errorState() {
+    return ListView(
+      physics: const EchoFitContentScrollPhysics(),
+      padding: AdaptiveLayout.floatingNavScrollPadding(
+        context,
+        BoxConstraints.tight(MediaQuery.sizeOf(context)),
+      ),
+      children: [
+        EchoCard(
+          child: EchoEmptyState(
+            vector: MiuixIcons.os4.report,
+            title: '暂时无法读取分享记录',
+            subtitle: '请稍后下拉刷新或重新进入本页。',
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return MiuixScaffold(
@@ -53,33 +91,9 @@ class _ShareHistoryPageState extends State<ShareHistoryPage> {
               if (snapshot.connectionState == ConnectionState.waiting) {
                 return const Center(child: CircularProgressIndicator());
               }
-              if (snapshot.hasError) {
-                return _HistoryMessage(
-                  vector: MiuixIcons.os4.report,
-                  title: '暂时无法读取分享记录',
-                  subtitle: '请稍后下拉刷新或重新进入本页。',
-                );
-              }
+              if (snapshot.hasError) return _errorState();
               final records = snapshot.data ?? const <ConnectionHistoryRecord>[];
-              if (records.isEmpty) {
-                return ListView(
-                  physics: const EchoFitContentScrollPhysics(),
-                  padding: AdaptiveLayout.floatingNavScrollPadding(
-                    context,
-                    BoxConstraints.tight(MediaQuery.sizeOf(context)),
-                  ),
-                  children: [
-                    EchoCard(
-                      child: EchoEmptyState(
-                        vector: MiuixIcons.os4.recent,
-                        title: '暂无分享连接记录',
-                        subtitle: '与局域网设备或好友建立分享连接后，记录会显示在这里。',
-                      ),
-                    ),
-                  ],
-                );
-              }
-
+              if (records.isEmpty) return _emptyState();
               return ListView.separated(
                 physics: const EchoFitContentScrollPhysics(),
                 padding: AdaptiveLayout.floatingNavScrollPadding(
@@ -116,38 +130,6 @@ class _ShareHistoryPageState extends State<ShareHistoryPage> {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _HistoryMessage extends StatelessWidget {
-  const _HistoryMessage({
-    required this.vector,
-    required this.title,
-    required this.subtitle,
-  });
-
-  final MiuixVectorIcon vector;
-  final String title;
-  final String subtitle;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView(
-      physics: const EchoFitContentScrollPhysics(),
-      padding: AdaptiveLayout.floatingNavScrollPadding(
-        context,
-        BoxConstraints.tight(MediaQuery.sizeOf(context)),
-      ),
-      children: [
-        EchoCard(
-          child: EchoEmptyState(
-            vector: vector,
-            title: title,
-            subtitle: subtitle,
-          ),
-        ),
-      ],
     );
   }
 }

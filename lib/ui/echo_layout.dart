@@ -5,9 +5,6 @@ import '../core/adaptive_layout.dart';
 import 'echo_ui.dart';
 
 /// 首页与二级页共用的响应式页面骨架。
-///
-/// 安全区、透明 Material、水平边距、内容最大宽度和底部留白统一取自
-/// [AdaptiveLayout]，页面内容只关心自身业务组件，不再复制一套适配规则。
 class EchoResponsiveBody extends StatelessWidget {
   const EchoResponsiveBody({
     super.key,
@@ -21,14 +18,8 @@ class EchoResponsiveBody extends StatelessWidget {
   final EdgeInsets scaffoldPadding;
   final BoxConstraints constraints;
   final Widget child;
-
-  /// 主页悬浮玻璃底栏需要让内容滚动到栏后，由玻璃材质采样；
-  /// 二级页仍保留脚手架给出的底部安全区/底栏内边距。
-  final bool extendBehindBottomBar;
-
-  /// 表单页开启后，让滚动视口跟随输入法高度收缩，避免键盘弹出时只靠
-  /// 输入框聚焦滚动，造成页面位移与恢复时的抖动。
   final bool avoidKeyboard;
+  final bool extendBehindBottomBar;
 
   @override
   Widget build(BuildContext context) {
@@ -36,11 +27,9 @@ class EchoResponsiveBody extends StatelessWidget {
     final bodyMaxWidth = AdaptiveLayout.contentMaxWidth(constraints);
     final keyboardInset =
         avoidKeyboard ? MediaQuery.viewInsetsOf(context).bottom : 0.0;
-
-    final effectiveScaffoldPadding = extendBehindBottomBar
+    final effectivePadding = extendBehindBottomBar
         ? scaffoldPadding.copyWith(bottom: 0)
         : scaffoldPadding;
-
     return SafeArea(
       top: false,
       left: true,
@@ -49,13 +38,8 @@ class EchoResponsiveBody extends StatelessWidget {
       child: Material(
         type: MaterialType.transparency,
         child: Padding(
-          padding: effectiveScaffoldPadding +
-              EdgeInsets.fromLTRB(
-                bodyPadding,
-                0,
-                bodyPadding,
-                keyboardInset,
-              ),
+          padding: effectivePadding +
+              EdgeInsets.fromLTRB(bodyPadding, 0, bodyPadding, keyboardInset),
           child: Align(
             alignment: Alignment.topCenter,
             child: SizedBox(
@@ -71,9 +55,6 @@ class EchoResponsiveBody extends StatelessWidget {
 }
 
 /// 输入区跟随键盘上移的共享 inset 容器。
-///
-/// `MiuixScaffold` 的内容内边距只处理系统安全区；输入法高度通过
-/// [MediaQuery.viewInsetsOf] 单独提供给底部输入栏，避免首页与二级页各自复制一套键盘适配。
 class EchoKeyboardInsetPadding extends StatelessWidget {
   const EchoKeyboardInsetPadding({super.key, required this.child});
 
@@ -89,7 +70,7 @@ class EchoKeyboardInsetPadding extends StatelessWidget {
   }
 }
 
-/// 内容超出视口时才响应滚动；内容刚好放下时不允许空滑或回弹。
+/// 内容超出视口时才响应滚动。
 class EchoFitContentScrollPhysics extends ClampingScrollPhysics {
   const EchoFitContentScrollPhysics({super.parent});
 
@@ -102,7 +83,7 @@ class EchoFitContentScrollPhysics extends ClampingScrollPhysics {
       position.maxScrollExtent > 0;
 }
 
-/// 全局滚动行为：所有未单独指定物理效果的页面都使用同一套“有溢出才滚动”规则。
+/// 全局滚动行为：所有未单独指定物理效果的页面都使用同一套规则。
 class EchoAdaptiveScrollBehavior extends MaterialScrollBehavior {
   const EchoAdaptiveScrollBehavior();
 
@@ -111,8 +92,7 @@ class EchoAdaptiveScrollBehavior extends MaterialScrollBehavior {
       const EchoFitContentScrollPhysics();
 }
 
-/// 懒构建的标签页栈：首次进入只构建当前标签，访问过的标签保留状态，
-/// 避免二级页进场时同时初始化消息、设备列表和远程面板三套重页面。
+/// 懒构建的标签页栈：首次进入只构建当前标签。
 class EchoLazyIndexedStack extends StatefulWidget {
   const EchoLazyIndexedStack({
     super.key,
@@ -154,8 +134,6 @@ class _EchoLazyIndexedStackState extends State<EchoLazyIndexedStack> {
 }
 
 /// 首页角色切换与二级页“设备 / 消息”切换共用的标签栏布局。
-///
-/// 标签栏高度、标签间距、分组卡片间距和下方可滚动业务区域统一复用同一套结构。
 class EchoTabSection extends StatelessWidget {
   const EchoTabSection({
     super.key,
@@ -175,7 +153,6 @@ class EchoTabSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // HyperOS 4 连体分段轨道：同一轨道内的选中指示器随切换连续移动。
         MiuixGlassSegmentedTabRow(
           tabs: tabs,
           selectedIndex: selectedIndex,

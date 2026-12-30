@@ -3,8 +3,7 @@ import 'package:flutter_miuix/miuix.dart';
 
 import 'echo_ui.dart';
 
-/// 远程分享占位面板。好友关系、连接验证、中继转发与会话记录属于后端服务；
-/// 前端只提供“局域网 / 远程”分区入口与统一视觉骨架。
+/// 远程分享占位面板：前端只提供“局域网 / 远程”分区入口。
 class RemoteSharePanel extends StatelessWidget {
   const RemoteSharePanel({super.key});
 
@@ -19,7 +18,7 @@ class RemoteSharePanel extends StatelessWidget {
             title: '好友远程连接',
             subtitle: '远程连接仅允许已添加的好友。',
           ),
-          SizedBox(height: EchoUiSpec.spaceLg),
+          const SizedBox(height: EchoUiSpec.spaceLg),
           EchoEmptyState(
             vector: MiuixIcons.os4.community,
             title: '暂无远程设备',
