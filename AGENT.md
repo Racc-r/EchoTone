@@ -830,8 +830,9 @@ Debug 私有 Release 处理：
   - 开头：`【更新公告】EchoTone BETA-0.1.0.6-261230.0.1版本现已发布，感谢您的耐心等待。欢迎您升级至最新版本，体验新版本的全新内容。`
   - 更新日志三条：预测性返回手势动画；设置内 APP 版本随包变化；部分场景弹窗按钮文字显示不全。
   - 结尾保留 BETA 不稳定性提示、问题反馈入口和建议征集。
-- 公开 Release 资产为最终 Release APK：`EchoTone-BETA-0.1.0.6-261230.0.1.apk`。
-- 公开 Release 地址以本节末尾“最终远端结果”为准；若创建后地址或资产名变化，应在本节追加实际返回值，不能只凭预期 URL 标记完成。
+- 公开 Release 资产为最终 Release APK：`EchoTone-BETA-0.1.0.6-261230.0.1.apk`，GitHub 记录大小为 `70211584` 字节。
+- 公开 Release 已创建并上传成功：`https://github.com/Racc-r/EchoTone/releases/tag/BETA-0.1.0.6-261230.0.1`。
+- 上传后重新下载公开 Release 资产校验，SHA-256 与本地最终包一致：`bfac31025212787e53fa1db8cb9b772fa587cf36b44e6576c2e824f8b00dd7e9`。
 
 #### 9.13.5 README 全量更新
 
