@@ -1,0 +1,84 @@
+name: Build Release APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-release-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_HOME: /home/runner/.cargo
+      RUSTUP_HOME: /home/runner/.rustup
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter 3.50.1
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: 'stable'
+          cache: true
+
+      - name: Set up Rust 1.101.0 with Android targets
+        uses: dtolnay/rust-toolchain@1.101.0
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+
+      - name: Prepare Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK" ]; then SDK=/usr/local/lib/android/sdk; fi
+          echo "Using Android SDK at $SDK"
+          # rust/.cargo/config.toml points at /home/user/android-sdk/ndk/...
+          sudo mkdir -p /home/user
+          sudo ln -sfn "$SDK" /home/user/android-sdk
+          echo "ANDROID_HOME=/home/user/android-sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=/home/user/android-sdk" >> "$GITHUB_ENV"
+          echo "$SDK/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" \
+            "platform-tools" \
+            "platforms;android-37.0" \
+            "build-tools;36.0.0" \
+            "ndk;28.2.13676358"
+
+      - name: Resolve dependencies from lockfile
+        run: dart pub get --enforce-lockfile
+
+      - name: Create temporary signing key
+        run: |
+          set -euo pipefail
+          keytool -genkeypair -v \
+            -keystore android/app/release.jks \
+            -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+          cat > android/app/key.properties <<'EOF'
+          storeFile=release.jks
+          storePassword=android
+          keyAlias=androiddebugkey
+          keyPassword=android
+          EOF
+
+      - name: Build release APK
+        run: flutter build apk --release --no-pub
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: echoTone-release-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
