@@ -511,7 +511,7 @@ lib/core/native_frame_queue.dart
   - `showSwitch` 同时要求手势导航和系统能力支持；
   - `isEnabled` 是实际生效值，必须同时满足用户打开、手势导航、系统版本支持；
   - `refreshNavigationMode()` 每次进入设置页时重新读取系统导航模式；非手势或不支持时强制关闭并持久化；
-  - 初始化、导航模式刷新和用户切换后都会调用 `SystemNavigator.setFrameworkHandlesBack(!isEnabled)`，避免只依赖下一次路由通知才更新返回接管状态；
+  - 关闭状态下，初始化、导航模式刷新和用户切换后会调用 `SystemNavigator.setFrameworkHandlesBack(true)`，强制 Flutter 接管返回；开启状态下不在该控制器里全局调用 `setFrameworkHandlesBack(false)`，因为二级页仍需 Flutter 接收预测返回事件并驱动路由转场，具体逐路由状态由 `MaterialApp.onNavigationNotification` 按 `notification.canHandlePop` 同步；
   - 提供 `@visibleForTesting` 的 `debugIsAndroid` 和 `BackGestureSettings.test()`，用于在宿主非 Android 环境下验证手势导航分支。
 - 新增 `lib/core/back_gesture_store.dart`：
   - 使用应用文档目录下 `back_gesture_state.json` 保存 `predictiveBackEnabled`；
@@ -519,10 +519,12 @@ lib/core/native_frame_queue.dart
   - 提供 `@visibleForTesting` 的 `debugDirectory`，测试可写入临时目录。
 - 修改 `lib/main.dart`：
   - 启动链路在 `PlatformCompatibility.ensureInitialized()` 后执行 `BackGestureSettings.instance.initialize()`；
-  - `RemoteControlApp` 的 `MaterialApp.onNavigationNotification` 拦截 Flutter 默认返回处理：开关关闭时始终调用 `SystemNavigator.setFrameworkHandlesBack(true)`，让 Flutter 框架接管返回事件，避免根路由直接走系统预测返回预览；开关开启时保留 `notification.canHandlePop` 的框架默认行为；
+  - `RemoteControlApp` 使用 `ListenableBuilder<BackGestureSettings>` 包裹 `MediaQuery` + `MaterialApp`，开关变化时重建 `ThemeData.pageTransitionsTheme`；
+  - `MaterialApp.onNavigationNotification` 拦截 Flutter 默认返回处理：开关关闭时始终调用 `SystemNavigator.setFrameworkHandlesBack(true)`，让 Flutter 框架接管返回事件，避免根路由直接走系统预测返回预览；开关开启时保留 `notification.canHandlePop` 的框架默认行为，使二级页由 Flutter 接收预测返回事件，根路由在不可 pop 时把返回交给系统；
+  - Android 页面转场按开关动态切换：开启时使用 Flutter 官方 `PredictiveBackPageTransitionsBuilder`，关闭时继续使用项目原有 `_HyperOsPageTransitionsBuilder`；这是“开启后二级页滑动返回有跟随式转场”的必要条件，仅设置 `enableOnBackInvokedCallback=true` 或只改返回接管标志不会自动让自定义转场支持手势进度；
   - `_SettingsPageState` 持有 `BackGestureSettings.instance`，`initState()` 刷新导航模式；
   - 设置页 `Column` 改为 `ListenableBuilder`，第一条在问题反馈卡片之前插入 `_buildPredictiveBackCard()`；
-  - 卡片沿用 `EchoCard` + `EchoCardHeader` + `MiuixSwitch`，标题为“预测性返回手势”，整卡和开关均可切换；非手势/不支持时整个卡片不渲染。
+  - 该开关卡按用户第二轮视觉口径改为 `EchoCard` + 单行 `Row` + `MiuixSwitch`：不显示图标、不显示副标题，只保留标题“预测性返回手势”；标题字号为 16，字重沿用 `EchoUiSpec.fontWeightTitle`，与右侧开关在卡片内垂直居中；因不再有前置 46dp 图标盒，标题从卡片内容左边缘开始，与下方卡片左侧图标盒的最左边缘对齐；整卡和开关均可切换；非手势/不支持时整个卡片不渲染。后续新增“标题 + 尾部开关”卡片时沿用这套无图标、无副标题、垂直居中、左缘对齐的样式。
 - 修改 `android/app/src/main/kotlin/com/qikexing/echotone/MainActivity.kt`：
   - 新增通道 `com.qikexing.echotone/back_gesture`；
   - `getNavigationMode` 返回 `navigationMode`、`gestureNavigation`、`sdkInt`；
@@ -535,7 +537,8 @@ lib/core/native_frame_queue.dart
 关键技术取舍：
 
 - Android Manifest 的 `android:enableOnBackInvokedCallback` 是静态配置，公开 API 不支持运行时直接改写。本次没有采用 Activity alias + `PackageManager.setComponentEnabledSetting` + 重启切换的重方案，而是在 Manifest 允许回调的前提下，通过 Flutter `NavigationNotification` / `SystemNavigator.setFrameworkHandlesBack` 控制框架是否接管返回。
-- 关闭状态下，Flutter 持续注册返回回调，根路由不会走系统默认的返回桌面预览；开启状态下恢复 Flutter 默认导航通知行为。应用内二级页当前使用自定义 `_HyperOsPageTransitionsBuilder`，没有使用 `PredictiveBackPageTransitionsBuilder`，因此应用内转场本身不会变成手势跟随式预测动画；这是现有视觉体系的延续，不是本次开关引入的回归。
+- 关闭状态下，Flutter 持续注册返回回调，根路由不会走系统默认的返回桌面预览；开启状态下恢复 Flutter 默认导航通知行为。开启时必须同时把 Android 转场切换为 `PredictiveBackPageTransitionsBuilder`，否则系统/引擎虽然可能把返回事件交给 Flutter，原有自定义 `_HyperOsPageTransitionsBuilder` 不消费 `handleStartBackGesture` / `handleUpdateBackGestureProgress`，用户仍会感觉“开关打开后没有反应”。
+- `BackGestureSettings._syncFrameworkHandlesBack()` 不能在开启时全局设置 `false`：设置页本身是可 pop 的二级路由，全局 false 会让引擎在该路由上把返回交给系统，覆盖 `MaterialApp.onNavigationNotification` 对当前栈状态的逐路由判断。开启时该方法直接返回，由 `NavigationNotification` 负责二级页 true、根路由 false 的动态同步。
 - 若后续要求“关闭时连系统级 Manifest 预测返回能力都必须彻底关闭”，需要新增双 Activity alias 或其他原生组件切换方案，并提示用户重启应用；不能只靠 Dart 开关声称已修改 Manifest。
 - 经典三键/两键导航下不仅隐藏入口，`refreshNavigationMode()` 还会把已保存的开启状态重置为 `false`。
 - 真机验收至少覆盖：Android 13+ 全面屏手势、Android 13+ 三键导航、小米/HyperOS `force_fsg_nav_bar` 兜底、设置页第一条位置、开关重启后持久化、根页面返回桌面行为、二级页返回和弹窗返回。
@@ -568,6 +571,45 @@ lib/core/native_frame_queue.dart
 - 继续功能时先读 `lib/core/back_gesture_settings.dart`、`lib/core/back_gesture_store.dart`、`lib/main.dart` 中 `RemoteControlApp` 与 `_SettingsPage`。
 - 原生检测继续看 `MainActivity.readNavigationMode()` 和 `BACK_GESTURE_CHANNEL`。
 - 打包前先核对 `android/app/build.gradle.kts` 当前版本、用户当轮版本号、公告/更新日志和远端同步范围。
+
+### 9.6 2026-12-30 预测性返回“开启后无反应”修复与设置卡样式调整
+
+用户第二轮反馈：
+
+> “为什么现在启用了还没反应？然后啊，那个副标题你给我改一下，那个仅在全面屏手势下显示，那一大段都不要了，然后不要图标，然后这个开关类型的，就是后面有开关的这种的都要求。你就是直接把那个标题放在最中间，不是不是，不是那个位置的最最中间是上下的中间，上中下放到中间的位置，然后你把它就是稍微扩大一点，放到左侧左侧一点，然后和下面那个图那个对齐就行了，和底下那些东西都对齐就可以了，文字和那个底下那个图标的最左侧对齐就可以，然后只需要写一一个标题就可以。”
+
+排查结论：
+
+1. 初版只完成了“Flutter 框架是否接管返回”的状态控制和 Manifest 静态能力声明，但应用内二级页仍使用 `_HyperOsPageTransitionsBuilder`。该 builder 只做普通 `SlideTransition`，没有实现 Flutter 预测返回所需的 `handleStartBackGesture`、`handleUpdateBackGestureProgress`、`handleCommitBackGesture` 和 `handleCancelBackGesture`，因此在设置页等二级页滑动时看不到跟随手指的预测转场，主观感受是“打开开关没反应”。
+2. `BackGestureSettings._syncFrameworkHandlesBack()` 初版在开启时执行 `SystemNavigator.setFrameworkHandlesBack(false)`。这会在用户停留在设置页时把当前可 pop 路由的返回处理全局交给系统，和 `MaterialApp.onNavigationNotification` 按 `notification.canHandlePop` 逐路由同步的策略冲突。开启状态下不应由控制器强行写 false。
+3. 设置卡初版复用 `EchoCardHeader`，包含前置图标和长副标题；标题因为 46dp 图标盒 + 12dp 间距而向右缩进，不符合用户要求的“无图标、标题与下方卡片图标左缘对齐、垂直居中、只保留标题”。
+
+本轮代码改动：
+
+- `lib/core/back_gesture_settings.dart`：
+  - `_syncFrameworkHandlesBack()` 改为仅在关闭时强制 `SystemNavigator.setFrameworkHandlesBack(true)`；
+  - 开启时直接返回，不再全局设置 false；
+  - 二级页返回事件和转场由 Flutter 框架与 `PredictiveBackPageTransitionsBuilder` 处理，根路由仍由 `MaterialApp.onNavigationNotification` 在 `canHandlePop=false` 时交给系统。
+- `lib/main.dart`：
+  - `RemoteControlApp` 从 `Builder` 改为 `ListenableBuilder<BackGestureSettings>`，监听开关状态；
+  - `_materialTheme()` 增加 `predictiveBackEnabled` 参数，Android `pageTransitionsTheme` 在开启时使用 `PredictiveBackPageTransitionsBuilder`，关闭时继续使用 `_HyperOsPageTransitionsBuilder`；
+  - 浅色和深色主题都传入当前开关状态，保证主题重建时两套主题一致；
+  - `_buildPredictiveBackCard()` 删除 `EchoCardHeader`、图标和副标题，改为 `EchoCard` 内 `Row`：左侧 `Expanded` 标题“预测性返回手势”，字号 16、字重 `EchoUiSpec.fontWeightTitle`；右侧 `MiuixSwitch`；`crossAxisAlignment: CrossAxisAlignment.center` 保证标题和开关上下居中；
+  - 因为不再渲染前置图标盒，标题从 `EchoCard` 内容左边缘开始，与下方反馈/公告等卡片左侧图标盒的最左边缘对齐；
+  - 整卡点击切换和开关自身切换逻辑保留。
+- `test/back_gesture_settings_test.dart`：
+  - 开启状态的测试不再期望控制器调用 `setFrameworkHandlesBack(false)`，而是断言不存在 false 调用；
+  - 打开开关后同样断言不强制全局 false；
+  - 关闭开关仍断言调用 `setFrameworkHandlesBack(true)`；
+  - 三键/低版本强制关闭分支继续验证 true。
+
+本轮验证：
+
+- 针对性分析命令：`flutter analyze lib/main.dart lib/core/back_gesture_settings.dart lib/core/back_gesture_store.dart test/back_gesture_settings_test.dart --no-pub`；结果无 error/warning，仅有项目既有 `package:flutter/material.dart` 废弃 info。
+- 针对性测试：`flutter test test/back_gesture_settings_test.dart --no-pub`，6 个测试全部通过。
+- 全量测试：`flutter test --no-pub`，74 个测试全部通过；日志中的 path_provider/Binding 提示来自既有测试兜底，未导致失败。
+- 本轮没有修改版本号、没有构建 APK、没有上传 Release；用户当轮只要求修复问题和调整 UI，因此改动留在当前迭代。
+- 尚未进行真机验收。下一次打包前应在 Android 13+ 全面屏手势设备重点验证：设置页开关开启后，从设置页右滑能看到预测返回转场；滑到一半取消能回弹；提交后返回上一页；根页面右滑能预览桌面；关闭开关后恢复普通返回且不出现系统预测预览；重启后开关状态保持。若 HyperOS 系统设置中存在“预测性返回动画”开发者选项，也需确认未被 ROM 关闭。
 
 ## 10. 测试与验收清单
 
@@ -611,6 +653,8 @@ lib/core/native_frame_queue.dart
 - [ ] 公告阅读倒计时、滚动到底和返回拦截符合预期；
 - [ ] 双按钮在小屏和长文案下不裁切、不溢出；
 - [ ] 预测性返回开关仅在 Android 13+ 全面屏手势下出现，默认关闭；三键/两键下隐藏且不生效；
+- [ ] 预测性返回卡片无图标、无副标题，标题与开关垂直居中，标题左缘与下方卡片图标左缘对齐；
+- [ ] 开启后二级页滑动返回有跟随手指的预测转场，中途取消可回弹，关闭后恢复普通返回；
 - [ ] 更新检测、非法下载地址拦截和系统浏览器跳转正确。
 
 ## 11. 完成回复格式

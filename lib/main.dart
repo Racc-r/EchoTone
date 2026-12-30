@@ -228,7 +228,10 @@ Future<bool> _ensureAccount(BuildContext context) async {
 class RemoteControlApp extends StatelessWidget {
   const RemoteControlApp({super.key});
 
-  ThemeData _materialTheme(MiuixThemeData miuixTheme) {
+  ThemeData _materialTheme(
+    MiuixThemeData miuixTheme,
+    bool predictiveBackEnabled,
+  ) {
     return ThemeData(
       useMaterial3: true,
       fontFamily: 'MiSans',
@@ -239,14 +242,16 @@ class RemoteControlApp extends StatelessWidget {
         seedColor: miuixTheme.colors.primary,
         brightness: miuixTheme.brightness,
       ),
-      pageTransitionsTheme: const PageTransitionsTheme(
+      pageTransitionsTheme: PageTransitionsTheme(
         builders: {
-          TargetPlatform.android: _HyperOsPageTransitionsBuilder(),
-          TargetPlatform.iOS: _HyperOsPageTransitionsBuilder(),
-          TargetPlatform.macOS: _HyperOsPageTransitionsBuilder(),
-          TargetPlatform.fuchsia: _HyperOsPageTransitionsBuilder(),
-          TargetPlatform.linux: _HyperOsPageTransitionsBuilder(),
-          TargetPlatform.windows: _HyperOsPageTransitionsBuilder(),
+          TargetPlatform.android: predictiveBackEnabled
+              ? const PredictiveBackPageTransitionsBuilder()
+              : const _HyperOsPageTransitionsBuilder(),
+          TargetPlatform.iOS: const _HyperOsPageTransitionsBuilder(),
+          TargetPlatform.macOS: const _HyperOsPageTransitionsBuilder(),
+          TargetPlatform.fuchsia: const _HyperOsPageTransitionsBuilder(),
+          TargetPlatform.linux: const _HyperOsPageTransitionsBuilder(),
+          TargetPlatform.windows: const _HyperOsPageTransitionsBuilder(),
         },
       ),
     );
@@ -256,8 +261,11 @@ class RemoteControlApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MiuixSystemTheme(
       textStyles: _appTextStyles(),
-      child: Builder(
-        builder: (context) {
+      child: ListenableBuilder(
+        listenable: BackGestureSettings.instance,
+        builder: (context, _) {
+          final predictiveBackEnabled =
+              BackGestureSettings.instance.isEnabled;
           return MediaQuery(
             data: AdaptiveLayout.mediaQuery(context),
             child: MaterialApp(
@@ -279,8 +287,14 @@ class RemoteControlApp extends StatelessWidget {
               title: 'EchoTone',
               debugShowCheckedModeBanner: false,
               scrollBehavior: const EchoAdaptiveScrollBehavior(),
-              theme: _materialTheme(MiuixThemeData.light()),
-              darkTheme: _materialTheme(MiuixThemeData.dark()),
+              theme: _materialTheme(
+                MiuixThemeData.light(),
+                predictiveBackEnabled,
+              ),
+              darkTheme: _materialTheme(
+                MiuixThemeData.dark(),
+                predictiveBackEnabled,
+              ),
               themeMode: ThemeMode.system,
               home: DefaultTextStyle.merge(
                 style: const TextStyle(decoration: TextDecoration.none),
@@ -4073,15 +4087,22 @@ class _SettingsPageState extends State<_SettingsPage> {
       onPressed: () => unawaited(
         _backGestureSettings.setEnabled(!_backGestureSettings.enabled),
       ),
-      child: EchoCardHeader(
-        icon: Icons.arrow_back_outlined,
-        title: '预测性返回手势',
-        subtitle: '仅在全面屏手势导航下显示。开启后，滑动返回时可预览上一页或桌面；关闭后使用普通返回。',
-        trailing: MiuixSwitch(
-          value: _backGestureSettings.enabled,
-          onChanged: (value) =>
-              unawaited(_backGestureSettings.setEnabled(value)),
-        ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          const Expanded(
+            child: EchoText(
+              '预测性返回手势',
+              fontSize: 16,
+              fontWeight: EchoUiSpec.fontWeightTitle,
+            ),
+          ),
+          MiuixSwitch(
+            value: _backGestureSettings.enabled,
+            onChanged: (value) =>
+                unawaited(_backGestureSettings.setEnabled(value)),
+          ),
+        ],
       ),
     );
   }

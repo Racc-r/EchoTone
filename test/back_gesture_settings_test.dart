@@ -73,10 +73,13 @@ void main() {
     expect(settings.enabled, isTrue);
     expect(settings.isEnabled, isTrue);
     expect(
-      platformCalls.last.method,
-      'SystemNavigator.setFrameworkHandlesBack',
+      platformCalls.where(
+        (call) =>
+            call.method == 'SystemNavigator.setFrameworkHandlesBack' &&
+            call.arguments == false,
+      ),
+      isEmpty,
     );
-    expect(platformCalls.last.arguments, isFalse);
   });
 
   test('三键导航隐藏开关，并强制关闭和持久化', () async {
@@ -128,7 +131,14 @@ void main() {
     await settings.setEnabled(true);
     expect(settings.enabled, isTrue);
     expect(settings.isEnabled, isTrue);
-    expect(platformCalls.last.arguments, isFalse);
+    expect(
+      platformCalls.where(
+        (call) =>
+            call.method == 'SystemNavigator.setFrameworkHandlesBack' &&
+            call.arguments == false,
+      ),
+      isEmpty,
+    );
 
     await settings.setEnabled(false);
     expect(settings.enabled, isFalse);

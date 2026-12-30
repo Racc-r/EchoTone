@@ -123,8 +123,16 @@ class BackGestureSettings extends ChangeNotifier {
   }
 
   Future<void> _syncFrameworkHandlesBack() async {
+    if (isEnabled) {
+      // 开启后不能在这里全局把返回交给系统：二级页仍需由 Flutter 框架接收
+      // 预测返回事件并驱动路由转场。具体由 MaterialApp.onNavigationNotification
+      // 按当前 Navigator 栈和 PopScope 状态逐路由同步。
+      return;
+    }
+
     try {
-      await SystemNavigator.setFrameworkHandlesBack(!isEnabled);
+      // 关闭时强制 Flutter 接管返回，避免系统在二级页直接执行普通返回。
+      await SystemNavigator.setFrameworkHandlesBack(true);
     } catch (_) {
       // 引擎尚未就绪或当前平台不支持时，由 MaterialApp.onNavigationNotification 兜底。
     }
