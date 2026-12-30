@@ -37,6 +37,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import androidx.core.app.ActivityCompat
+import androidx.core.content.pm.PackageInfoCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -57,6 +58,7 @@ class MainActivity : FlutterActivity() {
             "com.qikexing.echotone/system_gesture"
         const val BACK_GESTURE_CHANNEL =
             "com.qikexing.echotone/back_gesture"
+        const val APP_INFO_CHANNEL = "com.qikexing.echotone/app_info"
         const val MESSAGE_CHANNEL_ID = "echotone_share_messages"
         const val MESSAGE_NOTIFICATION_ID_BASE = 2002
         const val OPEN_SHARE_EXTRA = "open_share"
@@ -322,6 +324,37 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "getNavigationMode" -> result.success(readNavigationMode())
+                    else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(engine.dartExecutor.binaryMessenger, APP_INFO_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getAppInfo" -> {
+                        try {
+                            val packageInfo =
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    packageManager.getPackageInfo(
+                                        packageName,
+                                        PackageManager.PackageInfoFlags.of(0),
+                                    )
+                                } else {
+                                    @Suppress("DEPRECATION")
+                                    packageManager.getPackageInfo(packageName, 0)
+                                }
+                            result.success(
+                                mapOf(
+                                    "packageName" to packageName,
+                                    "versionName" to packageInfo.versionName,
+                                    "versionCode" to
+                                        PackageInfoCompat.getLongVersionCode(packageInfo).toInt(),
+                                ),
+                            )
+                        } catch (error: Exception) {
+                            result.error("APP_INFO_FAILED", error.message, null)
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }

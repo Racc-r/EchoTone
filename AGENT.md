@@ -689,6 +689,69 @@ Debug 私有 Release 处理：
 - 本轮没有修改版本号、没有构建 APK、没有上传 Release；改动留在当前迭代，等待用户明确要求打包。
 - 仍需真机验收：Android 13+ 全面屏手势下，二级页正常进入/退出仍为原 HyperOS 滑动；进入后立刻侧滑能从当前入场位置跟手返回，中途取消能继续入场，松手提交能完成返回；`PopScope` 禁止返回的页面和首页不应被手势接管。
 
+### 9.11 2026-12-30 同版本重建包，并将“当前 APP 版本”改为运行时自动读取
+
+用户在 9.10 修复后要求“重新打包”，并明确选择：
+
+- 沿用当前版本号：Debug `versionCode=72` / `versionName=BETA-0.1.0.0-72.0.1`；Release `versionCode=106` / `versionName=BETA-0.1.0.6-261230.0.1`。
+- 同时构建 Debug 与 Release；Debug 上传私有 GitHub Release，Release 只作为附件交付，不创建公开 Release。
+- Release 公告和更新日志暂不修改、不填写。
+
+第一次 Debug 构建启动后被用户新消息打断；检查产物时间戳确认当时没有生成新 APK，随后先完成版本自动检测修复，再重新构建，避免把旧代码包当作本次结果。
+
+用户补充反馈：设置页“当前 APP 版本”没有随实际包版本变化；但不希望每次手工改版本常量，要求正常自动检测当前安装包版本。
+
+排查结果：
+
+- `lib/core/app_version.dart` 原先使用 `static const String versionName = String.fromEnvironment('APP_VERSION_NAME', defaultValue: UpdateChecker.currentVersionName)`，`versionCode` 同理。
+- 常规 `flutter build apk` 没有传入 `APP_VERSION_NAME` / `APP_VERSION_CODE`，因此界面会回退到 `UpdateChecker.currentVersionName=BETA-0.1.0.5-261226.0.1`、`currentVersionCode=105`，与 Gradle 实际版本不一致。
+- `lib/main.dart` 设置页直接读取 `AppVersion.versionName`，反馈和崩溃报告也读取同一来源，所以修复源头后这些位置会一起更新。
+
+本次代码修改：
+
+- 新增 Android MethodChannel：`com.qikexing.echotone/app_info`。
+  - `MainActivity.kt` 新增 `APP_INFO_CHANNEL`。
+  - `getAppInfo` 通过 `PackageManager` 读取 `packageName`、`versionName`，并用 `PackageInfoCompat.getLongVersionCode(...).toInt()` 读取整数版本号。
+  - Android 13+ 使用 `PackageManager.PackageInfoFlags.of(0)`，低版本使用已废弃但兼容的 `getPackageInfo(packageName, 0)`。
+  - 原生读取失败时通过 `result.error("APP_INFO_FAILED", ...)` 返回，Dart 侧安全回退。
+- 重写 `lib/core/app_version.dart`：
+  - 启动时 `await AppVersion.ensureInitialized()`，通过 MethodChannel 读取真实安装包信息并缓存。
+  - 仍保留 `--dart-define=APP_VERSION_NAME=...` / `APP_VERSION_CODE=...` 构建注入能力，注入值优先于运行时值。
+  - 原生通道不可用、测试环境或非 Android 平台使用兜底值：`fallbackVersionName=BETA-0.1.0.6-261230.0.1`、`fallbackVersionCode=106`；正常 Android 包不会依赖该兜底。
+  - 增加 `@visibleForTesting debugReset()`，便于单元测试重置静态缓存。
+- 修改 `lib/main.dart`：在 `WidgetsFlutterBinding.ensureInitialized()` 后、`BugReportController.initialize()` 前等待版本信息初始化，确保设置页、反馈和崩溃日志拿到运行时版本。
+- 修改 `lib/core/update_checker.dart`：
+  - 删除硬编码的 `currentVersionCode=105` 和 `currentVersionName=BETA-0.1.0.5-261226.0.1`。
+  - 更新检测比较改为 `info.versionCode <= AppVersion.versionCode`，避免实际包已是 106 时仍按旧常量 105 判断。
+- 修改 `lib/core/feedback_service.dart`：
+  - `FeedbackReport` 构造函数不再是 `const`，版本字段改为可选参数；未显式传入时在初始化列表中读取 `AppVersion.versionName` / `AppVersion.versionCode`，解决运行时 getter 不能用于 const 默认值的编译错误。
+- 新增 `test/app_version_test.dart`，覆盖：
+  - 未初始化时使用兜底版本；
+  - 原生通道返回 Debug 包信息时正确读取 `BETA-0.1.0.0-72.0.1` / `72`；
+  - 原生通道抛错时不崩溃并保留兜底值。
+
+验证状态：
+
+- 针对性分析 `lib/core/app_version.dart`、`lib/core/update_checker.dart`、`lib/main.dart`、`test/app_version_test.dart` 无 error/warning，仅有项目既有 `package:flutter/material.dart` 废弃 info。
+- 全量 `flutter test --no-pub` 最终为 77 个测试全部通过（原 74 个 + 新增 3 个版本检测测试）；日志中的 path_provider、ServicesBinding 等异常文本是既有测试环境兜底输出，未导致失败。
+- 构建结果：
+  - 构建目录：`/home/user/Doubao/chats/38457817466959362/echotone-release-builds/build-261230-back-transition-fix/`
+  - Debug 日志：`/home/user/Doubao/chats/38457817466959362/build-261230-back-transition-fix-debug.log`
+  - Release 首次后台构建异常退出且日志只留下字体 tree-shaking 输出，没有 Gradle 错误；立即重试成功，重试日志：`/home/user/Doubao/chats/38457817466959362/build-261230-back-transition-fix-release-retry.log`。未根据该次无日志失败修改代码。
+- Debug APK：`EchoTone-BETA-0.1.0.0-72.0.1.apk`
+  - 包名：`com.qikexing.echotone.debug`
+  - 校验：`versionCode=72`，`versionName=BETA-0.1.0.0-72.0.1`
+  - SHA-256：`abec663076d67b15a4ceeac985aa273b5dd89b8369ec87b79d5edd22b84304cf`
+  - 已上传私有 Debug Release `BETA-0.1.0.0-72.0.1`：`https://github.com/Racc-r/EchoTone_debug/releases/tag/BETA-0.1.0.0-72.0.1`
+  - 上传后重新下载校验，SHA-256 与本地最终包一致。
+  - 为保留旧产物，上一版标准包已在同一 Release 中归档为 `EchoTone-BETA-0.1.0.0-72.0.1-animation-rebuild2.apk`，SHA-256 为 `f2fc5b8056c4b6d1dddee3533f624a663ef013fe5c6830214652c64ce1b4abf9`；此前的 `*-gesture-beta.apk`、`*-initial.apk` 资产仍保留。
+- Release APK：`EchoTone-BETA-0.1.0.6-261230.0.1.apk`
+  - 包名：`com.qikexing.echotone`
+  - 校验：`versionCode=106`，`versionName=BETA-0.1.0.6-261230.0.1`
+  - SHA-256：`fdcaa01fadb963b0e381ea6832d098b7b8c15de1205146e63a8b87170807e512`
+  - 按用户选择只作为附件交付，未创建公开 Release，未上传公开仓 Release。
+- 本次没有修改版本号、公告正文或更新日志；构建后 `git status` 未出现 `android/app/src/main/jniLibs` 二进制差异，仍只有未跟踪的 `backend/`。
+
 ## 10. 测试与验收清单
 
 ### 10.1 提交前检查
@@ -731,6 +794,7 @@ Debug 私有 Release 处理：
 - [ ] 公告阅读倒计时、滚动到底和返回拦截符合预期；
 - [ ] 双按钮在小屏和长文案下不裁切、不溢出；
 - [ ] 预测性返回开关仅在 Android 13+ 全面屏手势下出现，默认关闭；三键/两键下隐藏且不生效；
+- [ ] 设置页“当前APP版本”运行时读取实际安装包 `versionName`，Debug/Release 包分别显示各自版本；更新检测使用实际 `versionCode`；
 - [ ] 预测性返回动画卡片标题为“预测性返回动画（Beta）”，无图标、无副标题，标题与开关垂直居中，标题左缘与下方卡片图标左缘对齐；
 - [ ] 开启后普通进入/退出仍保持原有 HyperOS 横向滑动与视差，只有预测返回手势进行中使用卡片式预测转场；
 - [ ] 二级页入场动画未结束时立即侧滑也能从当前进度跟手返回，中途取消可继续入场，提交后正常退出；

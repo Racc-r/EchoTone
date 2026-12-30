@@ -139,7 +139,7 @@ extension FeedbackCategoryX on FeedbackCategory {
 }
 
 class FeedbackReport {
-  const FeedbackReport({
+  FeedbackReport({
     required this.category,
     required this.description,
     this.problemTime = '',
@@ -148,10 +148,11 @@ class FeedbackReport {
     this.username = '',
     this.email = '',
     this.phone = '',
-    this.appVersion = AppVersion.versionName,
-    this.appVersionCode = AppVersion.versionCode,
+    String? appVersion,
+    int? appVersionCode,
     this.platform = 'android',
-  });
+  })  : appVersion = appVersion ?? AppVersion.versionName,
+        appVersionCode = appVersionCode ?? AppVersion.versionCode;
 
   final FeedbackCategory category;
   final String description;

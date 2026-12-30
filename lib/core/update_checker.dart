@@ -4,6 +4,8 @@ import 'dart:io';
 
 import 'package:url_launcher/url_launcher.dart';
 
+import 'app_version.dart';
+
 /// 后端发布版本信息。版本号、更新说明与下载地址由后端服务保存；
 /// 前端只在进入“我的”页后做一次检测并展示提醒弹窗。
 class AppReleaseInfo {
@@ -59,12 +61,6 @@ class UpdateCheckResult {
 class UpdateChecker {
   UpdateChecker._();
 
-  /// 与 android/app/build.gradle.kts 的 Release `versionCode` 保持一致。
-  /// 更新判断只比较整数 versionCode，不比较 versionName 或构建日期。
-  static const int currentVersionCode = 105;
-  static const String currentVersionName =
-      'BETA-0.1.0.5-261226.0.1';
-
   static const String _apiHost =
       'https://echotone.xingchenwang.cn/api/v1/app/release';
 
@@ -88,7 +84,7 @@ class UpdateChecker {
           !info.hasValidDownloadUrl) {
         return const UpdateCheckResult(UpdateCheckStatus.unavailable);
       }
-      if (info.versionCode <= currentVersionCode) {
+      if (info.versionCode <= AppVersion.versionCode) {
         return const UpdateCheckResult(UpdateCheckStatus.upToDate);
       }
       return UpdateCheckResult(UpdateCheckStatus.available, release: info);

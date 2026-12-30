@@ -48,6 +48,7 @@ void main() {
   runZonedGuarded(
     () async {
       WidgetsFlutterBinding.ensureInitialized();
+      await AppVersion.ensureInitialized();
       await report.initialize();
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       report.startPerformanceMonitoring();
@@ -225,8 +226,7 @@ class RemoteControlApp extends StatelessWidget {
       child: ListenableBuilder(
         listenable: BackGestureSettings.instance,
         builder: (context, _) {
-          final predictiveBackEnabled =
-              BackGestureSettings.instance.isEnabled;
+          final predictiveBackEnabled = BackGestureSettings.instance.isEnabled;
           return MediaQuery(
             data: AdaptiveLayout.mediaQuery(context),
             child: MaterialApp(
@@ -3954,8 +3954,7 @@ class _SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<_SettingsPage> {
   bool _checkingUpdate = false;
-  final BackGestureSettings _backGestureSettings =
-      BackGestureSettings.instance;
+  final BackGestureSettings _backGestureSettings = BackGestureSettings.instance;
 
   @override
   void initState() {
