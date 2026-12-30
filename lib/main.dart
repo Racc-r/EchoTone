@@ -1674,12 +1674,9 @@ class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
   late final ShareSession _session = widget.session;
   final PermissionGuard _permissions = PermissionGuard();
 
-  /// 开启分享后的序列动画：备注快速淡出，随后顶部中央圆点横向、纵向展开成按钮。
+  /// 开启分享后的序列动画：顶部中央圆点淡入并横向、纵向展开成按钮。
   late final AnimationController _sharePanelController;
 
-  /// 提示文字与按钮共用同一条 820ms 时间线：开启时先收起，关闭时在按钮缩到 0 后立即渐显。
-  late final Animation<double> _hintFade;
-  late final Animation<double> _hintSize;
   late final Animation<double> _buttonFade;
   late final Animation<double> _buttonExpand;
 
@@ -1700,19 +1697,6 @@ class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
       vsync: this,
       duration: const Duration(milliseconds: 820),
       value: _session.isActive ? 1 : 0,
-    );
-    // 开启时备注在前段快速淡出；关闭反向播放到同一区间时立即渐显，按钮收缩与文字出现之间不留停顿。
-    _hintFade = Tween<double>(begin: 1, end: 0).animate(
-      CurvedAnimation(
-        parent: _sharePanelController,
-        curve: const Interval(0.0, 0.30, curve: Curves.easeOutCubic),
-      ),
-    );
-    _hintSize = Tween<double>(begin: 1, end: 0).animate(
-      CurvedAnimation(
-        parent: _sharePanelController,
-        curve: const Interval(0.0, 0.30, curve: Curves.easeOutCubic),
-      ),
     );
     _buttonFade = Tween<double>(begin: 0, end: 1).animate(
       CurvedAnimation(
@@ -1846,7 +1830,7 @@ class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
       }
     });
 
-    // 提示与按钮共用时间线，反向播放时按钮先缩小到 0，随后文字无间隔渐显。
+    // 反向播放时按钮收缩到 0。
     if (active) {
       controller.forward(from: controller.value);
     } else {
@@ -1973,6 +1957,13 @@ class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
                           subtitle: _session.status,
                         ),
                         const SizedBox(height: EchoUiSpec.spaceLg),
+                        EchoText(
+                          '开启本机分享后，可连接同一Wi-Fi下的设备并收发消息、分享文件，或远程连接好友设备收发消息。',
+                          color: colors.onSurfaceVariantSummary,
+                          fontSize: EchoUiSpec.fontSizeFootnote,
+                          textAlign: TextAlign.start,
+                        ),
+                        const SizedBox(height: 14),
                         if (_session.isActive)
                           IgnorePointer(
                             ignoring: shareActionBlocked,
@@ -2047,12 +2038,6 @@ class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
                               final width = minSize + (maxWidth - minSize) * t;
                               final height =
                                   minSize + (finalHeight - minSize) * t;
-                              // 开启时文字在展开前段同步淡入；关闭时随收缩快速淡出。
-                              final contentOpacity = isClosing
-                                  ? (t / 0.35).clamp(0.0, 1.0).toDouble()
-                                  : (t / 0.50).clamp(0.0, 1.0).toDouble();
-                              final leadingOpacity =
-                                  isClosing ? 0.0 : 1 - contentOpacity;
                               return Align(
                                 alignment: Alignment.topCenter,
                                 child: Material(
@@ -2073,42 +2058,14 @@ class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
                                         maxWidth: double.infinity,
                                         minHeight: 0,
                                         maxHeight: double.infinity,
-                                        child: Stack(
-                                          alignment: Alignment.center,
-                                          children: [
-                                            Opacity(
-                                              opacity: contentOpacity,
-                                              child: Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  MiuixIcon(
-                                                    vector:
-                                                        MiuixIcons.os4.replace,
-                                                    size: EchoUiSpec
-                                                        .iconSizeButton,
-                                                    tint: buttonColors
-                                                        .contentColor,
-                                                    contentDescription:
-                                                        '进入设备与消息',
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                            Opacity(
-                                              opacity: leadingOpacity,
-                                              child: Transform.scale(
-                                                scale: 0.55 + 0.45 * t,
-                                                child: MiuixIcon(
-                                                  vector:
-                                                      MiuixIcons.os4.replace,
-                                                  size: EchoUiSpec
-                                                      .iconSizeButton,
-                                                  tint: buttonColors
-                                                      .contentColor,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
+                                        child: Transform.scale(
+                                          scale: 0.55 + 0.45 * t,
+                                          child: MiuixIcon(
+                                            vector: MiuixIcons.os4.replace,
+                                            size: EchoUiSpec.iconSizeButton,
+                                            tint: buttonColors.contentColor,
+                                            contentDescription: '进入设备与消息',
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -2120,27 +2077,6 @@ class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
                         },
                       ),
                     ),
-                  SizeTransition(
-                    sizeFactor: _hintSize,
-                    alignment: Alignment.topCenter,
-                    child: FadeTransition(
-                      opacity: _hintFade,
-                      child: IgnorePointer(
-                        ignoring: _hintSize.value < 0.01,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: EchoUiSpec.spaceXs,
-                              vertical: EchoUiSpec.spaceXs),
-                          child: EchoText(
-                            '开启本机分享后，可连接同一Wi-Fi下的设备并收发消息、分享文件，或远程连接好友设备收发消息。',
-                            color: colors.onSurfaceVariantSummary,
-                            fontSize: EchoUiSpec.fontSizeFootnote,
-                            textAlign: TextAlign.start,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
                 ],
               ),
             );
