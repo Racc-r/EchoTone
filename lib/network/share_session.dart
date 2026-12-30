@@ -42,33 +42,33 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   static const int _maxControlHeaderBytes = 1024 * 1024;
   static const int _maxFramePayloadBytes = 1024 * 1024;
 
-  ServerSocket? _server;
-  Socket? _socket;
-  RawDatagramSocket? _datagram;
-  StreamSubscription<RawSocketEvent>? _datagramSubscription;
-  RawDatagramSocket? _sender;
-  Timer? _advertiseTimer;
-  Timer? _reconnectTimer;
-  Timer? _discoveryRebindTimer;
+  ServerSocket? _listener;
+  Socket? _peerSocket;
+  RawDatagramSocket? _udp;
+  StreamSubscription<RawSocketEvent>? _udpSub;
+  RawDatagramSocket? _udpSender;
+  Timer? _advertise;
+  Timer? _retryTimer;
+  Timer? _rebindTimer;
   Timer? _heartbeatTimer;
-  LanNetworkMonitor? _networkMonitor;
-  StreamSubscription<List<int>>? _socketSubscription;
+  LanNetworkMonitor? _networkWatcher;
+  StreamSubscription<List<int>>? _socketSub;
 
   static const int _maxMessages = 300;
   static const Duration _peerStaleAfter = Duration(seconds: 6);
 
   final List<LanEndpoint> peers = [];
-  final Map<String, DateTime> _peerSeenAt = {};
-  Timer? _peerExpiryTimer;
+  final Map<String, DateTime> _peerSeen = {};
+  Timer? _peerExpiry;
   final List<ShareMessage> messages = [];
   final ScreenFramePacketizer _framePacketizer = ScreenFramePacketizer();
-  final ScreenFrameReassembler _frameReassembler = ScreenFrameReassembler();
+  final ScreenFrameReassembler _reassembler = ScreenFrameReassembler();
   Future<void>? _screenFrameSendChain;
   int _screenFrameQueuedCount = 0;
-  Map<String, dynamic>? _pendingFrameHeader;
-  final BytesBuilder _pendingFramePayload = BytesBuilder();
-  ScreenMediaController? _mediaController;
-  List<InternetAddress>? _cachedBroadcastAddresses;
+  Map<String, dynamic>? _frameHeader;
+  final BytesBuilder _frameBuffer = BytesBuilder();
+  ScreenMediaController? _screenMedia;
+  List<InternetAddress>? _broadcastTargets;
   LanEndpoint? localEndpoint;
   String status = '尚未开启分享';
   Future<bool> Function(LanEndpoint endpoint)? confirmIncoming;
@@ -105,28 +105,28 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
 
   /// 当前 Socket 是否服务于用户正在查看的投屏通道；用于区分主动关闭与异常断线。
   bool screenChannelWanted = false;
-  final NativeFrameQueue _nativeQueue = NativeFrameQueue();
+  final NativeFrameQueue _nativeFrames = NativeFrameQueue();
   final WifiMulticastController _multicast = WifiMulticastController.instance;
   final NotificationController _notification = NotificationController.instance;
   DeviceIdentity? _localIdentity;
-  AppLifecycleState? _lifecycleState;
+  AppLifecycleState? _appLifecycle;
 
   bool _authenticated = false;
   bool _disconnectHandled = false;
-  bool _disposed = false;
-  bool _sendingFile = false;
-  bool _manualHostStopped = false;
-  bool _backgrounded = false;
+  bool _released = false;
+  bool _uploadingFile = false;
+  bool _hostManuallyStopped = false;
+  bool _inBackground = false;
   bool _processDetached = false;
-  Future<void>? _activeFileSend;
-  Future<void>? _activeReceiveWrite;
+  Future<void>? _outgoingFile;
+  Future<void>? _incomingWrite;
   bool _peerHeartbeat = false;
   DateTime _lastInboundAt = DateTime.now();
-  String? _pendingMessageId;
-  LanEndpoint? _reconnectPeer;
-  int _reconnectAttempts = 0;
-  int _discoveryRetryAttempts = 0;
-  bool _discoveryWanted = false;
+  String? _receiveMessageId;
+  LanEndpoint? _retryTarget;
+  int _retryAttempts = 0;
+  int _discoveryRetries = 0;
+  bool _wantDiscovery = false;
 
   ShareSession() {
     WidgetsBinding.instance.addObserver(this);
@@ -137,22 +137,22 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     _receivedDirectory = directory;
   }
 
-  final BytesBuilder _buffer = BytesBuilder();
-  Map<String, dynamic>? _pendingHeader;
-  RandomAccessFile? _pendingFileHandle;
-  File? _pendingFileTarget;
-  int _pendingFileReceived = 0;
+  final BytesBuilder _readBuffer = BytesBuilder();
+  Map<String, dynamic>? _header;
+  RandomAccessFile? _receiveFile;
+  File? _receiveTarget;
+  int _receivedBytes = 0;
   Directory? _receivedDirectory;
 
-  bool get isConnected => _socket != null;
+  bool get isConnected => _peerSocket != null;
   bool get isAuthenticated => _authenticated;
-  String? get connectedHost => _safeRemoteAddress(_socket);
-  bool get isReconnecting => _reconnectTimer != null;
-  bool get isHosting => _server != null;
+  String? get connectedHost => _safeRemoteAddress(_peerSocket);
+  bool get isReconnecting => _retryTimer != null;
+  bool get isHosting => _listener != null;
   bool get isActive => isHosting || isConnected;
 
   bool get _isBackgroundLifecycle {
-    final state = _lifecycleState;
+    final state = _appLifecycle;
     return state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached;
@@ -160,9 +160,9 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
 
   bool get _canAutoReconnect =>
       autoReconnect &&
-      !_manualHostStopped &&
+      !_hostManuallyStopped &&
       !_processDetached &&
-      !_backgrounded &&
+      !_inBackground &&
       !_isBackgroundLifecycle;
 
   Future<void> _ensureReceivedDirectory() async {
@@ -177,12 +177,12 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> startHost({String? nickname}) async {
-    _manualHostStopped = false;
+    _hostManuallyStopped = false;
     _processDetached = false;
     await _ensureReceivedDirectory();
     await startDiscovery();
-    _server?.close();
-    _server = await ServerSocket.bind(InternetAddress.anyIPv4, servicePort);
+    _listener?.close();
+    _listener = await ServerSocket.bind(InternetAddress.anyIPv4, servicePort);
     final localInterfaces = await LanAddressUtils.localInterfaces();
     final localIp = LanAddressUtils.preferredAddress(localInterfaces);
     final localHosts =
@@ -192,7 +192,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     final endpoint = LanEndpoint(
       host: localIp ?? '0.0.0.0',
       hosts: localHosts,
-      port: _server!.port,
+      port: _listener!.port,
       model: identity.model,
       nickname: nickname?.trim(),
       deviceId: identity.deviceId,
@@ -201,17 +201,17 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       isLocal: true,
     );
     localEndpoint = endpoint;
-    _networkMonitor?.stop();
-    _networkMonitor = LanNetworkMonitor(_handleLocalAddressesChanged);
-    unawaited(_networkMonitor!.start());
+    _networkWatcher?.stop();
+    _networkWatcher = LanNetworkMonitor(_handleLocalAddressesChanged);
+    unawaited(_networkWatcher!.start());
     peers.removeWhere(isSelfEndpoint);
     _resetConnectionFlags();
-    _advertiseTimer?.cancel();
-    _advertiseTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+    _advertise?.cancel();
+    _advertise = Timer.periodic(const Duration(seconds: 2), (_) {
       final current = localEndpoint;
       if (current != null) unawaited(_broadcastEndpoint(current));
     });
-    _server!.listen(_onIncomingSocket);
+    _listener!.listen(_onIncomingSocket);
     unawaited(_startBackgroundService());
     status = '监听中，等待局域网设备连接…';
     notifyListeners();
@@ -279,43 +279,43 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> startDiscovery({bool rebind = false}) async {
-    _discoveryWanted = true;
+    _wantDiscovery = true;
     if (rebind) {
       await _closeDiscoveryDatagram();
     }
-    if (_datagram != null) return;
-    _discoveryRebindTimer?.cancel();
-    _discoveryRebindTimer = null;
+    if (_udp != null) return;
+    _rebindTimer?.cancel();
+    _rebindTimer = null;
     try {
-      _datagram = await RawDatagramSocket.bind(
+      _udp = await RawDatagramSocket.bind(
         InternetAddress.anyIPv4,
         discoveryPort,
       );
     } catch (error) {
-      _datagram = null;
+      _udp = null;
       BugReportController.instance.log('分享发现 UDP 监听失败：$error');
       _scheduleDiscoveryRebind();
       return;
     }
-    if (_datagram == null) return;
-    _datagram!.broadcastEnabled = true;
+    if (_udp == null) return;
+    _udp!.broadcastEnabled = true;
     try {
-      _sender ??= await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
-      _sender!.broadcastEnabled = true;
+      _udpSender ??= await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+      _udpSender!.broadcastEnabled = true;
     } catch (_) {
-      _sender = null;
+      _udpSender = null;
     }
-    if (_datagram == null) return;
+    if (_udp == null) return;
     await _multicast.acquire();
-    if (_datagram == null) return;
-    _discoveryRetryAttempts = 0;
-    _discoveryRebindTimer?.cancel();
-    _discoveryRebindTimer = null;
+    if (_udp == null) return;
+    _discoveryRetries = 0;
+    _rebindTimer?.cancel();
+    _rebindTimer = null;
     _startPeerExpiryTimer();
-    _datagramSubscription = _datagram!.listen(
+    _udpSub = _udp!.listen(
       (event) {
         if (event != RawSocketEvent.read) return;
-        final datagram = _datagram?.receive();
+        final datagram = _udp?.receive();
         if (datagram == null) return;
         () async {
           try {
@@ -334,7 +334,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
         unawaited(_rebuildDiscoveryAfterFailure());
       },
       onDone: () {
-        if (!_discoveryWanted) return;
+        if (!_wantDiscovery) return;
         BugReportController.instance.log('分享发现 UDP Socket 已关闭，将自动重建');
         unawaited(_rebuildDiscoveryAfterFailure());
       },
@@ -342,10 +342,10 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _closeDiscoveryDatagram() async {
-    final socket = _datagram;
-    final subscription = _datagramSubscription;
-    _datagram = null;
-    _datagramSubscription = null;
+    final socket = _udp;
+    final subscription = _udpSub;
+    _udp = null;
+    _udpSub = null;
     try {
       await subscription?.cancel();
     } catch (_) {
@@ -364,22 +364,22 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _scheduleDiscoveryRebind() {
-    if (!_discoveryWanted || _discoveryRebindTimer != null) return;
-    final delaySeconds = [1, 2, 4, 8, 10][_discoveryRetryAttempts.clamp(0, 4)];
-    _discoveryRetryAttempts++;
+    if (!_wantDiscovery || _rebindTimer != null) return;
+    final delaySeconds = [1, 2, 4, 8, 10][_discoveryRetries.clamp(0, 4)];
+    _discoveryRetries++;
     BugReportController.instance.log(
       '分享发现将在 ${delaySeconds}s 后重建 UDP 监听',
     );
-    _discoveryRebindTimer = Timer(Duration(seconds: delaySeconds), () async {
-      _discoveryRebindTimer = null;
-      if (!_discoveryWanted) return;
+    _rebindTimer = Timer(Duration(seconds: delaySeconds), () async {
+      _rebindTimer = null;
+      if (!_wantDiscovery) return;
       await startDiscovery(rebind: true);
     });
   }
 
   void _handleLocalAddressesChanged(List<String> addresses) {
     if (addresses.isEmpty) return;
-    _cachedBroadcastAddresses = null;
+    _broadcastTargets = null;
     final current = localEndpoint;
     if (current == null) return;
     final updated = current.copyWith(
@@ -397,7 +397,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
 
   void _removePeerByHost(String host) {
     peers.removeWhere((peer) => peer.host == host);
-    _peerSeenAt.removeWhere((key, _) => key.startsWith('$host:'));
+    _peerSeen.removeWhere((key, _) => key.startsWith('$host:'));
   }
 
   bool _samePeerIdentity(LanEndpoint a, LanEndpoint b) {
@@ -419,21 +419,21 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     } else {
       peers.add(endpoint);
     }
-    _peerSeenAt[key] = now;
+    _peerSeen[key] = now;
     notifyListeners();
   }
 
   void _startPeerExpiryTimer() {
-    _peerExpiryTimer ??= Timer.periodic(
+    _peerExpiry ??= Timer.periodic(
       const Duration(seconds: 1),
       (_) => _pruneStalePeers(),
     );
   }
 
   void _pruneStalePeers() {
-    if (_peerSeenAt.isEmpty) return;
+    if (_peerSeen.isEmpty) return;
     final now = DateTime.now();
-    final staleKeys = _peerSeenAt.entries
+    final staleKeys = _peerSeen.entries
         .where((entry) => now.difference(entry.value) > _peerStaleAfter)
         .map((entry) => entry.key)
         .toSet();
@@ -441,24 +441,24 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
 
     // 已建立的控制/分享连接不因为广播暂时丢失而从列表消失；
     // 真正断连时由 socket done/error 立即移除。
-    final connectedHost = _safeRemoteAddress(_socket);
+    final connectedHost = _safeRemoteAddress(_peerSocket);
     final removed = peers.where((peer) {
       if (peer.host == connectedHost) return false;
       return staleKeys.contains(_peerKey(peer)) ||
-          !_peerSeenAt.containsKey(_peerKey(peer));
+          !_peerSeen.containsKey(_peerKey(peer));
     }).toList();
     if (removed.isEmpty) return;
 
     for (final peer in removed) {
       peers.remove(peer);
-      _peerSeenAt.remove(_peerKey(peer));
+      _peerSeen.remove(_peerKey(peer));
     }
     notifyListeners();
   }
 
   @visibleForTesting
   void debugMarkPeerSeen(LanEndpoint peer, DateTime seenAt) {
-    _peerSeenAt[_peerKey(peer)] = seenAt;
+    _peerSeen[_peerKey(peer)] = seenAt;
   }
 
   @visibleForTesting
@@ -476,9 +476,9 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     }
     this.autoReconnect = autoReconnect;
     if (autoReconnect) {
-      _manualHostStopped = false;
+      _hostManuallyStopped = false;
     }
-    _reconnectPeer = peer;
+    _retryTarget = peer;
     await _ensureReceivedDirectory();
     final socket = await connectLanSocket(
       peer.host,
@@ -492,21 +492,21 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _lifecycleState = state;
+    _appLifecycle = state;
     switch (state) {
       case AppLifecycleState.resumed:
-        _backgrounded = false;
+        _inBackground = false;
         if (isHosting) {
           unawaited(_reconnectDiscovery());
         }
         break;
       case AppLifecycleState.paused:
       case AppLifecycleState.hidden:
-        _backgrounded = true;
+        _inBackground = true;
         _cancelReconnectTimer();
         break;
       case AppLifecycleState.detached:
-        _backgrounded = true;
+        _inBackground = true;
         _processDetached = true;
         _cancelReconnectTimer();
         break;
@@ -516,39 +516,39 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _cancelReconnectTimer() {
-    _reconnectTimer?.cancel();
-    _reconnectTimer = null;
+    _retryTimer?.cancel();
+    _retryTimer = null;
   }
 
   Future<void> _reconnectDiscovery() async {
-    _cachedBroadcastAddresses = null;
+    _broadcastTargets = null;
     await startDiscovery(rebind: true);
   }
 
   Future<void> stopHost() async {
-    _manualHostStopped = true;
-    _discoveryWanted = false;
-    _advertiseTimer?.cancel();
-    _advertiseTimer = null;
+    _hostManuallyStopped = true;
+    _wantDiscovery = false;
+    _advertise?.cancel();
+    _advertise = null;
     _cancelReconnectTimer();
-    _reconnectPeer = null;
-    _discoveryRebindTimer?.cancel();
-    _discoveryRebindTimer = null;
-    _networkMonitor?.stop();
-    _networkMonitor = null;
+    _retryTarget = null;
+    _rebindTimer?.cancel();
+    _rebindTimer = null;
+    _networkWatcher?.stop();
+    _networkWatcher = null;
     _cancelHeartbeat();
-    _peerExpiryTimer?.cancel();
-    _peerExpiryTimer = null;
-    final socket = _socket;
-    final subscription = _socketSubscription;
-    _socket = null;
-    _socketSubscription = null;
+    _peerExpiry?.cancel();
+    _peerExpiry = null;
+    final socket = _peerSocket;
+    final subscription = _socketSub;
+    _peerSocket = null;
+    _socketSub = null;
     await _closeSocket(socket, subscription);
-    await _server?.close();
-    _server = null;
+    await _listener?.close();
+    _listener = null;
     await _closeDiscoveryDatagram();
-    _sender?.close();
-    _sender = null;
+    _udpSender?.close();
+    _udpSender = null;
     await _waitForActiveFileIo();
     await _cleanupShareCacheFiles();
     autoReconnect = true;
@@ -557,12 +557,12 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     captureState.value = ScreenCaptureState.unknown;
     clearScreenFrames();
     peers.clear();
-    _peerSeenAt.clear();
-    _nativeQueue.clearPeers();
+    _peerSeen.clear();
+    _nativeFrames.clearPeers();
     localEndpoint = null;
-    _cachedBroadcastAddresses = null;
+    _broadcastTargets = null;
     messages.clear();
-    _mediaController = null;
+    _screenMedia = null;
     _clearReceiveBuffer();
     await _stopBackgroundService();
     status = '尚未开启分享';
@@ -571,16 +571,16 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
 
   /// 主动断开当前分享连接，但保留主机监听、聊天记录和已接收文件。
   Future<void> disconnect() async {
-    _reconnectTimer?.cancel();
-    _reconnectTimer = null;
+    _retryTimer?.cancel();
+    _retryTimer = null;
     _cancelHeartbeat();
-    _reconnectAttempts = 0;
-    _reconnectPeer = null;
+    _retryAttempts = 0;
+    _retryTarget = null;
     screenChannelWanted = false;
-    final socket = _socket;
-    final subscription = _socketSubscription;
-    _socket = null;
-    _socketSubscription = null;
+    final socket = _peerSocket;
+    final subscription = _socketSub;
+    _peerSocket = null;
+    _socketSub = null;
     await _closeSocket(socket, subscription);
     _clearReceiveBuffer();
     _resetConnectionFlags();
@@ -594,7 +594,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     final trimmed = text.trim();
     if (trimmed.isEmpty || !isConnected || !_authenticated) return;
     final message = ShareMessage(
-      id: _nextId(),
+      id: _messageSeq(),
       mine: true,
       time: DateTime.now(),
       type: 'text',
@@ -606,17 +606,17 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     final payload = utf8.encode(
       '${jsonEncode({'type': 'text', 'text': trimmed})}\n',
     );
-    _socket?.add(payload);
-    await _socket?.flush();
+    _peerSocket?.add(payload);
+    await _peerSocket?.flush();
   }
 
   Future<void> sendFile(File file) {
     final future = _sendFileBody(file);
-    _activeFileSend = future;
+    _outgoingFile = future;
     unawaited(
       future.whenComplete(() {
-        if (identical(_activeFileSend, future)) {
-          _activeFileSend = null;
+        if (identical(_outgoingFile, future)) {
+          _outgoingFile = null;
         }
       }),
     );
@@ -628,7 +628,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     final length = await file.length();
     final name = file.uri.pathSegments.last;
     final message = ShareMessage(
-      id: _nextId(),
+      id: _messageSeq(),
       mine: true,
       time: DateTime.now(),
       type: 'file',
@@ -646,28 +646,28 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       'size': length,
       'messageId': message.id,
     };
-    _socket?.add(utf8.encode('${jsonEncode(header)}\n'));
+    _peerSocket?.add(utf8.encode('${jsonEncode(header)}\n'));
 
     var sentBytes = 0;
-    _sendingFile = true;
+    _uploadingFile = true;
     try {
       await for (final chunk in file.openRead()) {
-        _socket?.add(chunk);
-        await _socket?.flush();
+        _peerSocket?.add(chunk);
+        await _peerSocket?.flush();
         sentBytes += chunk.length;
         final progress = length <= 0 ? 1.0 : sentBytes / length;
         _replaceMessage(message.id, message.copyWith(progress: progress));
         notifyListeners();
       }
     } finally {
-      _sendingFile = false;
+      _uploadingFile = false;
     }
   }
 
   /// 记录被本地审核拦截的文件消息；远程审核由后端服务执行。
   void rejectFile(String name, int size, String reason) {
     final message = ShareMessage(
-      id: _nextId(),
+      id: _messageSeq(),
       mine: true,
       time: DateTime.now(),
       type: 'file',
@@ -687,7 +687,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   /// P 帧并请求关键帧，避免视频数据在 TCP 发送缓冲中无限堆积，把心跳和控制
   /// 消息堵在后面，最终表现为投屏时突然心跳超时断开。
   Future<void> sendScreenFrame(ScreenFrame frame) {
-    final socket = _socket;
+    final socket = _peerSocket;
     if (!isConnected || !_authenticated || socket == null) {
       return Future<void>.value();
     }
@@ -695,7 +695,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
         _screenFrameQueuedCount >= _maxScreenFrameSendQueue) {
       // 发送侧是被控端时，让本地编码器立刻补 IDR；主控端没有编码器，
       // 该调用在原生侧为空操作。
-      _mediaController?.requestLocalSyncFrame();
+      _screenMedia?.requestLocalSyncFrame();
       return Future<void>.value();
     }
 
@@ -731,7 +731,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     int? width,
     int? height,
   }) {
-    final socket = _socket;
+    final socket = _peerSocket;
     if (socket == null || !_authenticated) return false;
     try {
       final payload = <String, dynamic>{
@@ -751,7 +751,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
 
   /// 请求被控端立即编码一个关键帧，用于丢帧、解码器积压或重连后快速恢复画面。
   bool sendScreenKeyframeRequest() {
-    final socket = _socket;
+    final socket = _peerSocket;
     if (socket == null || !_authenticated) return false;
     try {
       socket.add(utf8.encode(
@@ -766,16 +766,16 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
 
   /// 清空尚未解码的画面分片，避免停止采集后旧帧继续出画。
   void clearScreenFrames() {
-    _frameReassembler.reset();
-    _nativeQueue.resetReassembler();
-    _nativeQueue.clearFrameQueue();
-    _pendingFrameHeader = null;
-    _pendingFramePayload.clear();
+    _reassembler.reset();
+    _nativeFrames.resetReassembler();
+    _nativeFrames.clearFrameQueue();
+    _frameHeader = null;
+    _frameBuffer.clear();
   }
 
   /// 绑定投屏编解码控制器；收到重组完成的远端帧后交给解码器输出到纹理 Surface。
   void attachMediaController(ScreenMediaController? controller) {
-    _mediaController = controller;
+    _screenMedia = controller;
     controller?.attachSession(this);
   }
 
@@ -820,43 +820,43 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> _attachClientSocket(Socket socket, LanEndpoint peer) async {
     _cancelHeartbeat();
-    final oldSocket = _socket;
-    final oldSubscription = _socketSubscription;
-    _socket = null;
-    _socketSubscription = null;
+    final oldSocket = _peerSocket;
+    final oldSubscription = _socketSub;
+    _peerSocket = null;
+    _socketSub = null;
     await _closeSocket(oldSocket, oldSubscription);
     configureLanSocket(socket);
-    _socket = socket;
+    _peerSocket = socket;
     _resetConnectionFlags();
     _lastInboundAt = DateTime.now();
     _peerHeartbeat = false;
-    _reconnectPeer = peer;
+    _retryTarget = peer;
     _upsertDiscoveredPeer(peer);
-    _socketSubscription = socket.listen(
+    _socketSub = socket.listen(
       _onSocketData,
       onError: (error) => _handleDisconnect(error: error),
       onDone: () => _handleDisconnect(reason: 'socket done'),
     );
     _authenticated = true;
-    _reconnectAttempts = 0;
+    _retryAttempts = 0;
     _startHeartbeat();
     onPeerConnected?.call(peer, incoming: false);
   }
 
   Future<void> _attachHostSocket(Socket socket) async {
     _cancelHeartbeat();
-    final oldSocket = _socket;
-    final oldSubscription = _socketSubscription;
-    _socket = null;
-    _socketSubscription = null;
+    final oldSocket = _peerSocket;
+    final oldSubscription = _socketSub;
+    _peerSocket = null;
+    _socketSub = null;
     await _closeSocket(oldSocket, oldSubscription);
     configureLanSocket(socket);
-    _socket = socket;
+    _peerSocket = socket;
     _resetConnectionFlags();
     _lastInboundAt = DateTime.now();
     _peerHeartbeat = false;
     _authenticated = true;
-    _socketSubscription = socket.listen(
+    _socketSub = socket.listen(
       _onSocketData,
       onError: (error) => _handleDisconnect(error: error),
       onDone: () => _handleDisconnect(reason: 'socket done'),
@@ -866,7 +866,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
 
   void _onSocketData(List<int> data) {
     _lastInboundAt = DateTime.now();
-    _buffer.add(data);
+    _readBuffer.add(data);
     final appended = _drainBuffer();
     if (appended) notifyListeners();
   }
@@ -880,53 +880,53 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   bool _drainBuffer() {
-    final bytes = _buffer.toBytes();
+    final bytes = _readBuffer.toBytes();
     var offset = 0;
     var appended = false;
     var progressUpdated = false;
 
     while (offset < bytes.length) {
-      if (_pendingFrameHeader != null) {
+      if (_frameHeader != null) {
         final frameTotal =
-            (_pendingFrameHeader!['payloadSize'] as num? ?? 0).toInt();
+            (_frameHeader!['payloadSize'] as num? ?? 0).toInt();
         if (frameTotal < 0 || frameTotal > _maxFramePayloadBytes) {
           _handleProtocolViolation('非法投屏分片大小：$frameTotal');
           return false;
         }
-        final frameRemaining = frameTotal - _pendingFramePayload.length;
+        final frameRemaining = frameTotal - _frameBuffer.length;
         if (frameRemaining <= 0) {
           if (_finishPendingFrame()) appended = true;
           continue;
         }
         final frameTake = math.min(frameRemaining, bytes.length - offset);
-        if (_pendingFramePayload.length + frameTake >
+        if (_frameBuffer.length + frameTake >
             _maxFramePayloadBytes) {
           _handleProtocolViolation('投屏分片超出内存上限');
           return false;
         }
-        _pendingFramePayload.add(bytes.sublist(offset, offset + frameTake));
+        _frameBuffer.add(bytes.sublist(offset, offset + frameTake));
         offset += frameTake;
         progressUpdated = true;
-        if (_pendingFramePayload.length >= frameTotal) {
+        if (_frameBuffer.length >= frameTotal) {
           if (_finishPendingFrame()) appended = true;
         }
         continue;
       }
 
-      if (_pendingHeader != null) {
-        final total = (_pendingHeader!['size'] as num? ?? 0).toInt();
+      if (_header != null) {
+        final total = (_header!['size'] as num? ?? 0).toInt();
         if (total < 0) {
           _handleProtocolViolation('非法文件大小：$total');
           return false;
         }
-        final remaining = total - _pendingFileReceived;
+        final remaining = total - _receivedBytes;
         if (remaining <= 0) {
           _startPendingFileWrite();
           continue;
         }
         final take = math.min(remaining, bytes.length - offset);
         try {
-          _pendingFileHandle?.writeFromSync(
+          _receiveFile?.writeFromSync(
             bytes,
             offset,
             offset + take,
@@ -936,11 +936,11 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
           _handleProtocolViolation('接收文件写入失败');
           return false;
         }
-        _pendingFileReceived += take;
+        _receivedBytes += take;
         offset += take;
         _updatePendingFileProgress();
         progressUpdated = true;
-        if (_pendingFileReceived >= total) {
+        if (_receivedBytes >= total) {
           _startPendingFileWrite();
         }
         continue;
@@ -954,7 +954,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
         }
       }
       if (newline == null) {
-        if (_buffer.length > _maxControlHeaderBytes) {
+        if (_readBuffer.length > _maxControlHeaderBytes) {
           _handleProtocolViolation('控制消息头过长');
           return false;
         }
@@ -990,7 +990,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
 
       if (header['type'] == 'text') {
         final message = ShareMessage(
-          id: _nextId(),
+          id: _messageSeq(),
           mine: false,
           time: DateTime.now(),
           type: 'text',
@@ -1016,17 +1016,17 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
           final target = File(
             '${directory.path}/${DateTime.now().millisecondsSinceEpoch}_$safeName',
           );
-          _pendingFileTarget = target;
-          _pendingFileHandle = target.openSync(mode: FileMode.write);
+          _receiveTarget = target;
+          _receiveFile = target.openSync(mode: FileMode.write);
         } catch (error) {
           BugReportController.instance.log('创建接收文件失败：$error');
           _handleProtocolViolation('创建接收文件失败');
           return false;
         }
-        _pendingHeader = header;
-        _pendingFileReceived = 0;
-        final messageId = header['messageId'] as String? ?? _nextId();
-        _pendingMessageId = messageId;
+        _header = header;
+        _receivedBytes = 0;
+        final messageId = header['messageId'] as String? ?? _messageSeq();
+        _receiveMessageId = messageId;
         final placeholder = ShareMessage(
           id: messageId,
           mine: false,
@@ -1061,13 +1061,13 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
           if (_finishFramePacket(header, Uint8List(0))) appended = true;
           continue;
         }
-        _pendingFrameHeader = header;
-        _pendingFramePayload.clear();
+        _frameHeader = header;
+        _frameBuffer.clear();
         final frameTake = math.min(payloadSize, bytes.length - offset);
-        _pendingFramePayload.add(bytes.sublist(offset, offset + frameTake));
+        _frameBuffer.add(bytes.sublist(offset, offset + frameTake));
         offset += frameTake;
         progressUpdated = true;
-        if (_pendingFramePayload.length >= payloadSize) {
+        if (_frameBuffer.length >= payloadSize) {
           if (_finishPendingFrame()) appended = true;
         }
       }
@@ -1075,8 +1075,8 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
 
     if (offset > 0) {
       final leftover = bytes.sublist(offset);
-      _buffer.clear();
-      _buffer.add(leftover);
+      _readBuffer.clear();
+      _readBuffer.add(leftover);
     }
     return appended || progressUpdated;
   }
@@ -1094,11 +1094,11 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _updatePendingFileProgress() {
-    final messageId = _pendingMessageId;
-    final header = _pendingHeader;
+    final messageId = _receiveMessageId;
+    final header = _header;
     if (messageId == null || header == null) return;
     final total = (header['size'] as num? ?? 0).toInt();
-    final received = _pendingFileReceived;
+    final received = _receivedBytes;
     final progress = total <= 0 ? 1.0 : received / total;
     final index = messages.indexWhere((item) => item.id == messageId);
     if (index >= 0) {
@@ -1107,10 +1107,10 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   bool _finishPendingFrame() {
-    final header = _pendingFrameHeader;
-    final payload = _pendingFramePayload.toBytes();
-    _pendingFrameHeader = null;
-    _pendingFramePayload.clear();
+    final header = _frameHeader;
+    final payload = _frameBuffer.toBytes();
+    _frameHeader = null;
+    _frameBuffer.clear();
     return _finishFramePacket(header, payload);
   }
 
@@ -1128,12 +1128,12 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     );
     // SPS/PPS 通常只有一个小包，且 Rust 重组 FFI 暂不传递 codecConfig 标志；
     // 直接走 Dart 重组，确保它以解码器配置帧而不是普通视频帧入队。
-    final nativeFrame = packet.codecConfig ? null : _nativeQueue.reassemblePacket(packet);
-    final frame = nativeFrame ?? _frameReassembler.add(packet);
+    final nativeFrame = packet.codecConfig ? null : _nativeFrames.reassemblePacket(packet);
+    final frame = nativeFrame ?? _reassembler.add(packet);
     if (frame != null) {
       // 重组完成后立即送入原生解码器；不在 Dart/Rust 再保留整帧队列，
       // 避免弱网积压时占用大量内存，解码侧的短时缓冲由原生队列控制。
-      unawaited(_mediaController?.decodeFrame(frame));
+      unawaited(_screenMedia?.decodeFrame(frame));
       return true;
     }
     return false;
@@ -1141,11 +1141,11 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
 
   void _startPendingFileWrite() {
     final future = _finishPendingFile().catchError((_) {});
-    _activeReceiveWrite = future;
+    _incomingWrite = future;
     unawaited(
       future.whenComplete(() {
-        if (identical(_activeReceiveWrite, future)) {
-          _activeReceiveWrite = null;
+        if (identical(_incomingWrite, future)) {
+          _incomingWrite = null;
         }
       }),
     );
@@ -1154,10 +1154,10 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> _waitForActiveFileIo() async {
     try {
       await Future.wait<void>([
-        if (_activeFileSend != null)
-          _activeFileSend!.catchError((_) {}),
-        if (_activeReceiveWrite != null)
-          _activeReceiveWrite!.catchError((_) {}),
+        if (_outgoingFile != null)
+          _outgoingFile!.catchError((_) {}),
+        if (_incomingWrite != null)
+          _incomingWrite!.catchError((_) {}),
       ]).timeout(const Duration(seconds: 5));
     } catch (_) {
       // 关闭分享时 Socket 已断开，未完成的文件读写不应阻塞缓存清理。
@@ -1206,11 +1206,11 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _discardPendingFile() {
-    final handle = _pendingFileHandle;
-    final target = _pendingFileTarget;
-    _pendingFileHandle = null;
-    _pendingFileTarget = null;
-    _pendingFileReceived = 0;
+    final handle = _receiveFile;
+    final target = _receiveTarget;
+    _receiveFile = null;
+    _receiveTarget = null;
+    _receivedBytes = 0;
     if (handle != null) {
       try {
         handle.closeSync();
@@ -1228,15 +1228,15 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _finishPendingFile() async {
-    final header = _pendingHeader;
-    final handle = _pendingFileHandle;
-    final savedFile = _pendingFileTarget;
-    final messageId = _pendingMessageId;
-    _pendingHeader = null;
-    _pendingFileHandle = null;
-    _pendingFileTarget = null;
-    _pendingFileReceived = 0;
-    _pendingMessageId = null;
+    final header = _header;
+    final handle = _receiveFile;
+    final savedFile = _receiveTarget;
+    final messageId = _receiveMessageId;
+    _header = null;
+    _receiveFile = null;
+    _receiveTarget = null;
+    _receivedBytes = 0;
+    _receiveMessageId = null;
 
     if (header == null || handle == null || savedFile == null) {
       try {
@@ -1257,7 +1257,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
 
     final fileSize = await savedFile.length();
     final completed = ShareMessage(
-      id: messageId ?? _nextId(),
+      id: messageId ?? _messageSeq(),
       mine: false,
       time: DateTime.now(),
       type: 'file',
@@ -1314,17 +1314,17 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     _disconnectHandled = true;
 
     final wasAuthenticated = _authenticated;
-    final disconnectedHost = _safeRemoteAddress(_socket);
+    final disconnectedHost = _safeRemoteAddress(_peerSocket);
     BugReportController.instance.log(
       '分享通道断开：$disconnectedHost，原因=$reason'
       '${error == null ? '' : '，错误=$error'}，已认证=$wasAuthenticated，'
       '投屏期望=$screenChannelWanted',
     );
-    final socket = _socket;
-    final subscription = _socketSubscription;
+    final socket = _peerSocket;
+    final subscription = _socketSub;
     _cancelHeartbeat();
-    _socket = null;
-    _socketSubscription = null;
+    _peerSocket = null;
+    _socketSub = null;
     unawaited(_closeSocket(socket, subscription));
     _clearReceiveBuffer();
     captureState.value = ScreenCaptureState.unknown;
@@ -1336,11 +1336,11 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
       onScreenChannelDisconnected?.call();
     }
 
-    final peer = _reconnectPeer;
+    final peer = _retryTarget;
     if (wasAuthenticated && peer != null && _canAutoReconnect) {
-      _reconnectAttempts++;
-      final seconds = math.min(10, 1 << (_reconnectAttempts - 1));
-      _reconnectTimer = Timer(
+      _retryAttempts++;
+      final seconds = math.min(10, 1 << (_retryAttempts - 1));
+      _retryTimer = Timer(
         Duration(seconds: seconds),
         () => _reconnect(peer),
       );
@@ -1348,7 +1348,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     } else if (wasAuthenticated &&
         peer != null &&
         autoReconnect &&
-        _backgrounded) {
+        _inBackground) {
       status = '连接已断开，回到前台后重连';
     } else {
       status = '连接已断开';
@@ -1357,7 +1357,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _reconnect(LanEndpoint peer) async {
-    if (_disposed || !_canAutoReconnect) return;
+    if (_released || !_canAutoReconnect) return;
     try {
       final socket = await connectLanSocket(
         peer.host,
@@ -1365,18 +1365,18 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
         timeout: reconnectConnectTimeout,
       );
       await _attachClientSocket(socket, peer);
-      _reconnectAttempts = 0;
-      _reconnectTimer = null;
+      _retryAttempts = 0;
+      _retryTimer = null;
       status = '重连成功 ${peer.host}:${peer.port}';
     } catch (error) {
       BugReportController.instance.log('分享会话重连失败：$error');
       if (!_canAutoReconnect) {
-        _reconnectTimer = null;
+        _retryTimer = null;
         return;
       }
-      _reconnectAttempts++;
-      final seconds = math.min(10, 1 << (_reconnectAttempts - 1));
-      _reconnectTimer = Timer(
+      _retryAttempts++;
+      final seconds = math.min(10, 1 << (_retryAttempts - 1));
+      _retryTimer = Timer(
         Duration(seconds: seconds),
         () => _reconnect(peer),
       );
@@ -1388,16 +1388,16 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   /// 回前台或网络恢复时立即重连用户主动建立的分享通道。
   /// 投屏临时通道保持 autoReconnect=false，避免后台自动弹窗。
   void reconnectNow() {
-    if (_lifecycleState == AppLifecycleState.resumed) {
-      _backgrounded = false;
+    if (_appLifecycle == AppLifecycleState.resumed) {
+      _inBackground = false;
     }
-    if (_disposed ||
+    if (_released ||
         !_canAutoReconnect ||
-        _socket != null ||
-        _reconnectTimer != null) {
+        _peerSocket != null ||
+        _retryTimer != null) {
       return;
     }
-    final peer = _reconnectPeer;
+    final peer = _retryTarget;
     if (peer == null) return;
     BugReportController.instance.log('分享通道回前台后立即尝试重连');
     unawaited(_reconnect(peer));
@@ -1406,7 +1406,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   void _startHeartbeat() {
     _cancelHeartbeat();
     _heartbeatTimer = Timer.periodic(heartbeatInterval, (_) async {
-      if (_disposed || !_authenticated || _socket == null) return;
+      if (_released || !_authenticated || _peerSocket == null) return;
       final now = DateTime.now();
       if (_peerHeartbeat && now.difference(_lastInboundAt) > heartbeatTimeout) {
         BugReportController.instance.log('分享通道心跳超时，准备断开重连');
@@ -1414,9 +1414,9 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
         return;
       }
       // 文件或屏幕帧正在分块传输时不插入心跳，避免接收端把心跳字节当成文件载荷。
-      if (_sendingFile ||
-          _pendingHeader != null ||
-          _pendingFrameHeader != null) {
+      if (_uploadingFile ||
+          _header != null ||
+          _frameHeader != null) {
         return;
       }
       await _sendHeartbeatPing();
@@ -1429,8 +1429,8 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _sendHeartbeatPing() async {
-    final socket = _socket;
-    if (socket == null || !_authenticated || _disposed) return;
+    final socket = _peerSocket;
+    if (socket == null || !_authenticated || _released) return;
     try {
       socket.add(utf8.encode('${jsonEncode({'type': 'ping'})}\n'));
     } catch (error) {
@@ -1440,8 +1440,8 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _sendHeartbeatPong() async {
-    final socket = _socket;
-    if (socket == null || !_authenticated || _disposed) return;
+    final socket = _peerSocket;
+    if (socket == null || !_authenticated || _released) return;
     try {
       socket.add(utf8.encode('${jsonEncode({'type': 'pong'})}\n'));
     } catch (_) {
@@ -1457,19 +1457,19 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _clearReceiveBuffer() {
-    _buffer.clear();
-    _pendingHeader = null;
+    _readBuffer.clear();
+    _header = null;
     _discardPendingFile();
-    _pendingMessageId = null;
-    _pendingFrameHeader = null;
-    _pendingFramePayload.clear();
-    _frameReassembler.reset();
-    _nativeQueue.resetReassembler();
-    _nativeQueue.clearFrameQueue();
+    _receiveMessageId = null;
+    _frameHeader = null;
+    _frameBuffer.clear();
+    _reassembler.reset();
+    _nativeFrames.resetReassembler();
+    _nativeFrames.clearFrameQueue();
   }
 
   Future<void> _broadcastEndpoint(LanEndpoint endpoint) async {
-    final sender = _sender ?? _datagram;
+    final sender = _udpSender ?? _udp;
     if (sender == null) return;
     final payload = utf8.encode(jsonEncode(endpoint.toMap()));
     final targets = await _broadcastAddresses();
@@ -1484,7 +1484,7 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<List<InternetAddress>> _broadcastAddresses() async {
-    final cached = _cachedBroadcastAddresses;
+    final cached = _broadcastTargets;
     if (cached != null) return cached;
 
     final addresses = <InternetAddress>[];
@@ -1511,15 +1511,15 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     if (addresses.isEmpty) {
       addresses.add(InternetAddress('255.255.255.255'));
     }
-    _cachedBroadcastAddresses = addresses;
+    _broadcastTargets = addresses;
     return addresses;
   }
 
   void _notifyReceivedMessage(ShareMessage message) {
     if (message.mine) return;
-    if (_lifecycleState == AppLifecycleState.resumed) return;
+    if (_appLifecycle == AppLifecycleState.resumed) return;
 
-    final peer = _safeRemoteAddress(_socket) ?? '局域网设备';
+    final peer = _safeRemoteAddress(_peerSocket) ?? '局域网设备';
     final preview = _messagePreview(message);
     unawaited(
       _notification.showShareMessage(peer: peer, preview: preview),
@@ -1535,34 +1535,34 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     return '${text.substring(0, 60)}…';
   }
 
-  String _nextId() {
-    final nativeId = _nativeQueue.nextNativeMessageId();
+  String _messageSeq() {
+    final nativeId = _nativeFrames.nextNativeMessageId();
     if (nativeId > 0) return 'rust-$nativeId';
     return '${DateTime.now().microsecondsSinceEpoch}-${math.Random().nextInt(100000)}';
   }
 
   @override
   void dispose() {
-    _disposed = true;
-    _discoveryWanted = false;
+    _released = true;
+    _wantDiscovery = false;
     WidgetsBinding.instance.removeObserver(this);
-    _advertiseTimer?.cancel();
-    _reconnectTimer?.cancel();
-    _discoveryRebindTimer?.cancel();
-    _networkMonitor?.stop();
+    _advertise?.cancel();
+    _retryTimer?.cancel();
+    _rebindTimer?.cancel();
+    _networkWatcher?.stop();
     _cancelHeartbeat();
-    _peerExpiryTimer?.cancel();
-    _peerExpiryTimer = null;
-    _socketSubscription?.cancel();
-    _socket?.close();
-    _server?.close();
-    _datagramSubscription?.cancel();
-    _datagram?.close();
-    _sender?.close();
-    _sender = null;
-    _cachedBroadcastAddresses = null;
+    _peerExpiry?.cancel();
+    _peerExpiry = null;
+    _socketSub?.cancel();
+    _peerSocket?.close();
+    _listener?.close();
+    _udpSub?.cancel();
+    _udp?.close();
+    _udpSender?.close();
+    _udpSender = null;
+    _broadcastTargets = null;
     peers.clear();
-    _peerSeenAt.clear();
+    _peerSeen.clear();
     messages.clear();
     unawaited(_multicast.release());
     unawaited(_stopBackgroundService());
