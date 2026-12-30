@@ -52,7 +52,7 @@ class NativeFallback {
       title: title,
       message: message,
       actionText: '我知道了',
-      vector: MiuixIcons.os4.report,
+      icon: Icons.warning_amber_outlined,
     ).whenComplete(() => _dialogShowing = false);
   }
 

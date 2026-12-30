@@ -10,6 +10,10 @@ import 'echo_layout.dart';
 import 'echo_ui.dart';
 
 /// 注册流程专属的资料完善页。
+///
+/// 它不同于登录后使用的 [ProfileDetailPage]：注册完成后只收集首次设置的
+/// 用户名、昵称和简介，不展示手机号/邮箱绑定、账号安全、退出登录等
+/// 登录后资料管理功能。
 class RegistrationProfilePage extends StatefulWidget {
   const RegistrationProfilePage({
     super.key,
@@ -43,6 +47,7 @@ class _RegistrationProfilePageState extends State<RegistrationProfilePage> {
     final username = _username.text.trim();
     final nickname = _nickname.text.trim();
     final bio = _bio.text.trim();
+
     final usernameError = validateRegistrationUsername(username);
     if (usernameError != null) {
       setState(() => _error = usernameError);
@@ -56,6 +61,7 @@ class _RegistrationProfilePageState extends State<RegistrationProfilePage> {
       setState(() => _error = '个人简介不能超过 20 个字');
       return;
     }
+
     setState(() {
       _error = null;
       _busy = true;
@@ -77,42 +83,43 @@ class _RegistrationProfilePageState extends State<RegistrationProfilePage> {
     }
   }
 
-  Widget _leading(MiuixVectorIcon vector) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 12, right: 10),
-      child: EchoIcon(vector: vector),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final colors = MiuixTheme.of(context).colors;
-    final viewConstraints = BoxConstraints.tight(MediaQuery.sizeOf(context));
     return MiuixScaffold(
-      topBar: const EchoPageTopBar(title: '完善账号资料'),
+      topBar: MiuixSmallTopAppBar(
+        title: '完善账号资料',
+        navigationIcon: IconButton(
+          tooltip: '返回',
+          onPressed: () => Navigator.of(context).maybePop(),
+          icon: const EchoIcon(
+            icon: Icons.chevron_left,
+            size: EchoUiSpec.iconSizeCard,
+          ),
+        ),
+      ),
       snackbarHost: NativeFallback.buildSnackbarHost(),
       content: (padding) => EchoResponsiveBody(
         scaffoldPadding: padding,
-        constraints: viewConstraints,
+        constraints: BoxConstraints.tight(MediaQuery.sizeOf(context)),
         avoidKeyboard: true,
         child: SingleChildScrollView(
           physics: const EchoFitContentScrollPhysics(),
           padding: AdaptiveLayout.floatingNavScrollPadding(
             context,
-            viewConstraints,
+            BoxConstraints.tight(MediaQuery.sizeOf(context)),
           ),
           child: EchoCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                EchoCardHeader(
-                  vector: MiuixIcons.os4.contactsCircle,
+                const EchoCardHeader(
+                  icon: Icons.badge_outlined,
                   title: '设置你的账号资料',
                 ),
                 const SizedBox(height: EchoUiSpec.spaceSm),
                 EchoText(
                   '这些信息会展示在你的个人资料中，之后仍可在登录后的个人资料页修改。',
-                  color: colors.onSurfaceVariantSummary,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
                   fontSize: EchoUiSpec.fontSizeCaption,
                 ),
                 const SizedBox(height: EchoUiSpec.spaceXl),
@@ -120,13 +127,16 @@ class _RegistrationProfilePageState extends State<RegistrationProfilePage> {
                   controller: _username,
                   keyboardType: TextInputType.text,
                   label: '用户名',
-                  leadingIcon: _leading(MiuixIcons.os4.email),
+                  leadingIcon: const Padding(
+                    padding: EdgeInsets.only(left: 12, right: 10),
+                    child: EchoIcon(icon: Icons.alternate_email_outlined),
+                  ),
                   singleLine: true,
                 ),
                 const SizedBox(height: EchoUiSpec.spaceXs),
                 EchoText(
                   '3–24 位，可使用字母、数字、下划线和短横线。',
-                  color: colors.onSurfaceVariantSummary,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
                   fontSize: EchoUiSpec.fontSizeFootnote,
                 ),
                 const SizedBox(height: EchoUiSpec.spaceLg),
@@ -134,14 +144,20 @@ class _RegistrationProfilePageState extends State<RegistrationProfilePage> {
                   controller: _nickname,
                   keyboardType: TextInputType.name,
                   label: '昵称（可选）',
-                  leadingIcon: _leading(MiuixIcons.os4.contactsCircle),
+                  leadingIcon: const Padding(
+                    padding: EdgeInsets.only(left: 12, right: 10),
+                    child: EchoIcon(icon: Icons.badge_outlined),
+                  ),
                   singleLine: true,
                 ),
                 const SizedBox(height: EchoUiSpec.spaceLg),
                 MiuixTextField(
                   controller: _bio,
                   label: '个人简介（可选）',
-                  leadingIcon: _leading(MiuixIcons.os4.notes),
+                  leadingIcon: const Padding(
+                    padding: EdgeInsets.only(left: 12, right: 10),
+                    child: EchoIcon(icon: Icons.notes_outlined),
+                  ),
                   minLines: 1,
                   maxLines: 2,
                 ),
@@ -149,7 +165,7 @@ class _RegistrationProfilePageState extends State<RegistrationProfilePage> {
                   const SizedBox(height: EchoUiSpec.spaceMd),
                   EchoText(
                     _error!,
-                    color: colors.error,
+                    color: Theme.of(context).colorScheme.error,
                     fontSize: EchoUiSpec.fontSizeCaption,
                   ),
                 ],
@@ -170,8 +186,8 @@ class _RegistrationProfilePageState extends State<RegistrationProfilePage> {
                           ),
                           const SizedBox(width: EchoUiSpec.spaceSm),
                         ],
-                        EchoIcon(
-                          vector: MiuixIcons.os4.ok,
+                        const EchoIcon(
+                          icon: Icons.check_outlined,
                           size: EchoUiSpec.iconSizeButton,
                         ),
                         const SizedBox(width: EchoUiSpec.spaceSm),

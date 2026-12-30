@@ -5,7 +5,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_miuix/miuix.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../ui/echo_ui.dart';
@@ -681,7 +680,7 @@ class BugReportController with WidgetsBindingObserver {
         routeSettings: const RouteSettings(name: 'AutoFeedbackDialog'),
         builder: (dialogContext) {
           return EchoDialogScaffold(
-            vector: MiuixIcons.os4.report,
+            icon: Icons.error_outline_rounded,
             title: '您可能遇到了一些问题',
             content: const EchoText(
               '您可能在使用软件的过程中遇到了一些问题，请您点击底部“生成日志”按钮，'

@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:flutter_miuix/miuix.dart';
+import 'package:flutter/material.dart';
 
 import '../account/account_controller.dart';
 import '../account/api_client.dart';
@@ -52,13 +52,13 @@ extension FeedbackCategoryX on FeedbackCategory {
           '如您在使用软件的过程中，遇到“网络异常”等服务器网络相关提示的问题，请点击此项前往提交问题反馈。',
       };
 
-  MiuixVectorIcon get miuixIcon => switch (this) {
-        FeedbackCategory.popup => MiuixIcons.os4.report,
-        FeedbackCategory.lag => MiuixIcons.os4.stopwatch,
-        FeedbackCategory.crash => MiuixIcons.os4.report,
-        FeedbackCategory.ui => MiuixIcons.os4.theme,
-        FeedbackCategory.lan => MiuixIcons.os4.link,
-        FeedbackCategory.network => MiuixIcons.os4.cloudFill,
+  IconData get icon => switch (this) {
+        FeedbackCategory.popup => Icons.feedback_outlined,
+        FeedbackCategory.lag => Icons.speed_outlined,
+        FeedbackCategory.crash => Icons.bug_report_outlined,
+        FeedbackCategory.ui => Icons.animation_outlined,
+        FeedbackCategory.lan => Icons.wifi_outlined,
+        FeedbackCategory.network => Icons.cloud_off_outlined,
       };
 
   bool get hasLogSection => this != FeedbackCategory.network;

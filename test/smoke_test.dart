@@ -50,7 +50,7 @@ void main() {
     expect(
       find.ancestor(
         of: landscapeControlTitle,
-        matching: find.byType(SingleChildScrollView),
+        matching: find.byType(MiuixTopAppBar),
       ),
       findsOneWidget,
     );
@@ -67,7 +67,7 @@ void main() {
       if (label == '我的') {
         expect(
           find.ancestor(
-            of: find.text('我的'),
+            of: find.text('分享记录'),
             matching: find.byType(ListView),
           ),
           findsOneWidget,

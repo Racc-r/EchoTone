@@ -8,7 +8,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
 
-/// 普通二级页的 HyperOS 横向滑动与视差转场。
+/// EchoTone 原有 HyperOS 风格二级页进出场转场。
+///
+/// 预测性返回手势进行中时不使用该转场；普通 push、按钮返回和系统返回键
+/// 仍保持这里的横向滑动与视差效果。
 class EchoHyperOsPageTransitionsBuilder extends PageTransitionsBuilder {
   const EchoHyperOsPageTransitionsBuilder();
 
@@ -49,8 +52,11 @@ class EchoHyperOsPageTransitionsBuilder extends PageTransitionsBuilder {
   }
 }
 
-/// Android 预测性返回转场：普通进出场沿用 [EchoHyperOsPageTransitionsBuilder]，
-/// 手势返回使用共享元素卡片动画，并允许打断仍在进行中的入场动画。
+/// 保留 Flutter 官方 Android 预测性返回共享元素卡片动画，同时：
+///
+/// 1. 非手势的普通进出场继续使用 [EchoHyperOsPageTransitionsBuilder]；
+/// 2. 允许在二级页入场动画尚未结束时开始侧滑，并从当前入场进度继续
+///    跟随手指返回，避免刚进入页面立即侧滑时没有预测动画。
 class EchoPredictiveBackPageTransitionsBuilder extends PageTransitionsBuilder {
   const EchoPredictiveBackPageTransitionsBuilder({
     this.fallbackTransitionBuilder = const EchoHyperOsPageTransitionsBuilder(),
@@ -71,16 +77,16 @@ class EchoPredictiveBackPageTransitionsBuilder extends PageTransitionsBuilder {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
-    return _PredictiveBackGestureDetector(
+    return _EchoPredictiveBackGestureDetector(
       route: route,
       builder: (
         BuildContext context,
-        _PredictiveBackPhase phase,
+        _EchoPredictiveBackPhase phase,
         PredictiveBackEvent? startBackEvent,
         PredictiveBackEvent? currentBackEvent,
       ) {
         if (route.popGestureInProgress) {
-          return _PredictiveBackCardTransition(
+          return _EchoPredictiveBackSharedElementPageTransition(
             animation: animation,
             phase: phase,
             secondaryAnimation: secondaryAnimation,
@@ -102,14 +108,14 @@ class EchoPredictiveBackPageTransitionsBuilder extends PageTransitionsBuilder {
   }
 }
 
-typedef _PredictiveBackWidgetBuilder = Widget Function(
+typedef _EchoPredictiveBackGestureDetectorWidgetBuilder = Widget Function(
   BuildContext context,
-  _PredictiveBackPhase phase,
+  _EchoPredictiveBackPhase phase,
   PredictiveBackEvent? startBackEvent,
   PredictiveBackEvent? currentBackEvent,
 );
 
-enum _PredictiveBackPhase {
+enum _EchoPredictiveBackPhase {
   idle,
   start,
   update,
@@ -117,24 +123,24 @@ enum _PredictiveBackPhase {
   cancel,
 }
 
-class _PredictiveBackGestureDetector extends StatefulWidget {
-  const _PredictiveBackGestureDetector({
+class _EchoPredictiveBackGestureDetector extends StatefulWidget {
+  const _EchoPredictiveBackGestureDetector({
     required this.route,
     required this.builder,
   });
 
-  final _PredictiveBackWidgetBuilder builder;
+  final _EchoPredictiveBackGestureDetectorWidgetBuilder builder;
   final PageRoute<dynamic> route;
 
   @override
-  State<_PredictiveBackGestureDetector> createState() =>
-      _PredictiveBackGestureDetectorState();
+  State<_EchoPredictiveBackGestureDetector> createState() =>
+      _EchoPredictiveBackGestureDetectorState();
 }
 
-class _PredictiveBackGestureDetectorState
-    extends State<_PredictiveBackGestureDetector>
+class _EchoPredictiveBackGestureDetectorState
+    extends State<_EchoPredictiveBackGestureDetector>
     with WidgetsBindingObserver {
-  _PredictiveBackPhase _phase = _PredictiveBackPhase.idle;
+  _EchoPredictiveBackPhase _phase = _EchoPredictiveBackPhase.idle;
   PredictiveBackEvent? _startBackEvent;
   PredictiveBackEvent? _currentBackEvent;
 
@@ -162,7 +168,7 @@ class _PredictiveBackGestureDetectorState
     return animation.status == AnimationStatus.forward;
   }
 
-  void _setPhase(_PredictiveBackPhase phase) {
+  void _setPhase(_EchoPredictiveBackPhase phase) {
     if (_phase != phase && mounted) {
       setState(() => _phase = phase);
     }
@@ -188,7 +194,7 @@ class _PredictiveBackGestureDetectorState
 
     _gestureStartRouteValue = widget.route.animation?.value ?? 1;
     widget.route.handleStartBackGesture(progress: _gestureStartRouteValue);
-    _setPhase(_PredictiveBackPhase.start);
+    _setPhase(_EchoPredictiveBackPhase.start);
     _setStartEvent(backEvent);
     _setCurrentEvent(backEvent);
     return true;
@@ -196,7 +202,7 @@ class _PredictiveBackGestureDetectorState
 
   @override
   void handleUpdateBackGestureProgress(PredictiveBackEvent backEvent) {
-    _setPhase(_PredictiveBackPhase.update);
+    _setPhase(_EchoPredictiveBackPhase.update);
 
     final progress = clampDouble(
       _gestureStartRouteValue * (1 - backEvent.progress),
@@ -209,7 +215,7 @@ class _PredictiveBackGestureDetectorState
 
   @override
   void handleCancelBackGesture() {
-    _setPhase(_PredictiveBackPhase.cancel);
+    _setPhase(_EchoPredictiveBackPhase.cancel);
     widget.route.handleCancelBackGesture();
     _setStartEvent(null);
     _setCurrentEvent(null);
@@ -217,7 +223,7 @@ class _PredictiveBackGestureDetectorState
 
   @override
   void handleCommitBackGesture() {
-    _setPhase(_PredictiveBackPhase.commit);
+    _setPhase(_EchoPredictiveBackPhase.commit);
     widget.route.handleCommitBackGesture();
     _setStartEvent(null);
     _setCurrentEvent(null);
@@ -239,7 +245,7 @@ class _PredictiveBackGestureDetectorState
   Widget build(BuildContext context) {
     final effectivePhase = widget.route.popGestureInProgress
         ? _phase
-        : _PredictiveBackPhase.idle;
+        : _EchoPredictiveBackPhase.idle;
     return widget.builder(
       context,
       effectivePhase,
@@ -249,9 +255,13 @@ class _PredictiveBackGestureDetectorState
   }
 }
 
-/// Android 预测性返回的共享元素卡片转场。
-class _PredictiveBackCardTransition extends StatefulWidget {
-  const _PredictiveBackCardTransition({
+/// Android 预测性返回共享元素转场。
+///
+/// 实现参考 Flutter 3.50 的 `PredictiveBackPageTransitionsBuilder`，
+/// 保留官方卡片缩放、圆角和提交动画；仅替换非手势回退转场并放宽入场中
+/// 断限制。
+class _EchoPredictiveBackSharedElementPageTransition extends StatefulWidget {
+  const _EchoPredictiveBackSharedElementPageTransition({
     required this.animation,
     required this.secondaryAnimation,
     required this.phase,
@@ -262,51 +272,51 @@ class _PredictiveBackCardTransition extends StatefulWidget {
 
   final Animation<double> animation;
   final Animation<double> secondaryAnimation;
-  final _PredictiveBackPhase phase;
+  final _EchoPredictiveBackPhase phase;
   final PredictiveBackEvent? startBackEvent;
   final PredictiveBackEvent? currentBackEvent;
   final Widget child;
 
   @override
-  State<_PredictiveBackCardTransition> createState() =>
-      _PredictiveBackCardTransitionState();
+  State<_EchoPredictiveBackSharedElementPageTransition> createState() =>
+      _EchoPredictiveBackSharedElementPageTransitionState();
 }
 
-class _PredictiveBackCardTransitionState
-    extends State<_PredictiveBackCardTransition>
+class _EchoPredictiveBackSharedElementPageTransitionState
+    extends State<_EchoPredictiveBackSharedElementPageTransition>
     with SingleTickerProviderStateMixin {
-  static const double _minScale = 0.90;
-  static const double _divisionFactor = 20.0;
-  static const double _margin = 8.0;
-  static const double _yPositionFactor = 0.1;
+  static const double _kMinScale = 0.90;
+  static const double _kDivisionFactor = 20.0;
+  static const double _kMargin = 8.0;
+  static const double _kYPositionFactor = 0.1;
 
-  static const int _commitMilliseconds = 400;
-  static const Curve _curve = Curves.easeInOutCubicEmphasized;
-  static const Interval _commitInterval = Interval(
+  static const int _kCommitMilliseconds = 400;
+  static const Curve _kCurve = Curves.easeInOutCubicEmphasized;
+  static const Interval _kCommitInterval = Interval(
     0.0,
-    _commitMilliseconds /
+    _kCommitMilliseconds /
         FadeForwardsPageTransitionsBuilder.kTransitionMilliseconds,
-    curve: _curve,
+    curve: _kCurve,
   );
 
-  static const double _deviceBorderRadius = 32.0;
+  static const double _kDeviceBorderRadius = 32.0;
 
-  final Tween<double> _radiusTween =
-      Tween<double>(begin: 0.0, end: _deviceBorderRadius);
-  final Tween<double> _fadeTween = Tween<double>(begin: 1.0, end: 0.0);
-  final Tween<double> _scaleTween = Tween<double>(begin: 1.0, end: _minScale);
+  final Tween<double> _borderRadiusTween =
+      Tween<double>(begin: 0.0, end: _kDeviceBorderRadius);
+  final Tween<double> _opacityTween = Tween<double>(begin: 1.0, end: 0.0);
+  final Tween<double> _scaleTween = Tween<double>(begin: 1.0, end: _kMinScale);
 
-  final ProxyAnimation _commitAnim = ProxyAnimation();
-  final ProxyAnimation _bounceAnim = ProxyAnimation();
-  double _lastBounceValue = 0.0;
+  final ProxyAnimation _commitAnimation = ProxyAnimation();
+  final ProxyAnimation _bounceAnimation = ProxyAnimation();
+  double _lastBounceAnimationValue = 0.0;
   final ProxyAnimation _animation = ProxyAnimation();
 
-  CurvedAnimation? _forwardCurve;
-  CurvedAnimation? _reversedCurve;
-  late Animation<Offset> _positionAnim;
-  Offset _lastOffset = Offset.zero;
+  CurvedAnimation? _curvedAnimation;
+  CurvedAnimation? _curvedAnimationReversed;
+  late Animation<Offset> _positionAnimation;
+  Offset _lastDrag = Offset.zero;
 
-  double _yShift(double screenHeight) {
+  double _getYShiftPosition(double screenHeight) {
     final double startTouchY = widget.startBackEvent?.touchOffset?.dy ?? 0;
     final double currentTouchY = widget.currentBackEvent?.touchOffset?.dy ?? 0;
     final double rawYShift = currentTouchY - startTouchY;
@@ -314,86 +324,86 @@ class _PredictiveBackCardTransitionState
           clampDouble(rawYShift.abs() / screenHeight, 0.0, 1.0),
         ) *
         rawYShift.sign *
-        (screenHeight / _divisionFactor - _margin);
+        (screenHeight / _kDivisionFactor - _kMargin);
 
     return clampDouble(easedYShift, -screenHeight / 10, screenHeight / 10);
   }
 
-  void _syncAnimations(Size screenSize) {
+  void _updateAnimations(Size screenSize) {
     _animation.parent = switch (widget.phase) {
-      _PredictiveBackPhase.commit => _reversedCurve,
+      _EchoPredictiveBackPhase.commit => _curvedAnimationReversed,
       _ => widget.animation,
     };
 
-    _bounceAnim.parent = switch (widget.phase) {
-      _PredictiveBackPhase.commit => Tween<double>(
+    _bounceAnimation.parent = switch (widget.phase) {
+      _EchoPredictiveBackPhase.commit => Tween<double>(
           begin: 0.0,
-          end: _lastBounceValue,
-        ).animate(_forwardCurve!),
+          end: _lastBounceAnimationValue,
+        ).animate(_curvedAnimation!),
       _ => ReverseAnimation(widget.animation),
     };
 
-    _commitAnim.parent = switch (widget.phase) {
-      _PredictiveBackPhase.commit => _animation,
+    _commitAnimation.parent = switch (widget.phase) {
+      _EchoPredictiveBackPhase.commit => _animation,
       _ => kAlwaysDismissedAnimation,
     };
 
-    final double xShift = screenSize.width / _divisionFactor - _margin;
-    _positionAnim = _animation.drive(switch (widget.phase) {
-      _PredictiveBackPhase.commit => Tween<Offset>(
-          begin: _lastOffset,
-          end: Offset(screenSize.height * _yPositionFactor, 0.0),
+    final double xShift = screenSize.width / _kDivisionFactor - _kMargin;
+    _positionAnimation = _animation.drive(switch (widget.phase) {
+      _EchoPredictiveBackPhase.commit => Tween<Offset>(
+          begin: _lastDrag,
+          end: Offset(screenSize.height * _kYPositionFactor, 0.0),
         ),
       _ => Tween<Offset>(
           begin: switch (widget.currentBackEvent?.swipeEdge) {
             SwipeEdge.left =>
-              Offset(xShift, _yShift(screenSize.height)),
+              Offset(xShift, _getYShiftPosition(screenSize.height)),
             SwipeEdge.right =>
-              Offset(-xShift, _yShift(screenSize.height)),
-            null => Offset(xShift, _yShift(screenSize.height)),
+              Offset(-xShift, _getYShiftPosition(screenSize.height)),
+            null => Offset(xShift, _getYShiftPosition(screenSize.height)),
           },
           end: Offset.zero,
         ),
     });
   }
 
-  void _syncCurvedAnimations() {
-    _forwardCurve?.dispose();
-    _reversedCurve?.dispose();
-    _forwardCurve =
-        CurvedAnimation(parent: widget.animation, curve: _commitInterval);
-    _reversedCurve = CurvedAnimation(
+  void _updateCurvedAnimations() {
+    _curvedAnimation?.dispose();
+    _curvedAnimationReversed?.dispose();
+    _curvedAnimation =
+        CurvedAnimation(parent: widget.animation, curve: _kCommitInterval);
+    _curvedAnimationReversed = CurvedAnimation(
       parent: ReverseAnimation(widget.animation),
-      curve: _commitInterval,
+      curve: _kCommitInterval,
     );
   }
 
   @override
   void didUpdateWidget(
-    _PredictiveBackCardTransition oldWidget,
+    _EchoPredictiveBackSharedElementPageTransition oldWidget,
   ) {
     super.didUpdateWidget(oldWidget);
 
     if (widget.animation != oldWidget.animation) {
-      _syncCurvedAnimations();
+      _updateCurvedAnimations();
     }
     if (widget.phase != oldWidget.phase &&
-        widget.phase == _PredictiveBackPhase.commit) {
-      _syncAnimations(MediaQuery.sizeOf(context));
+        widget.phase == _EchoPredictiveBackPhase.commit) {
+      _updateAnimations(MediaQuery.sizeOf(context));
     }
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _syncCurvedAnimations();
-    _syncAnimations(MediaQuery.sizeOf(context));
+    _updateCurvedAnimations();
+    _updateAnimations(MediaQuery.sizeOf(context));
   }
 
   @override
   void dispose() {
-    _forwardCurve?.dispose();
-    _reversedCurve?.dispose();
+    _curvedAnimation?.dispose();
+    _curvedAnimationReversed?.dispose();
     super.dispose();
   }
 
@@ -402,23 +412,23 @@ class _PredictiveBackCardTransitionState
     return AnimatedBuilder(
       animation: widget.animation,
       builder: (BuildContext context, Widget? child) {
-        _lastBounceValue = _bounceAnim.value;
+        _lastBounceAnimationValue = _bounceAnimation.value;
         return Transform.scale(
-          scale: _scaleTween.evaluate(_bounceAnim),
+          scale: _scaleTween.evaluate(_bounceAnimation),
           child: Transform.translate(
             offset: switch (widget.phase) {
-              _PredictiveBackPhase.commit => _positionAnim.value,
-              _ => _lastOffset = Offset(
-                  _positionAnim.value.dx,
-                  _yShift(MediaQuery.heightOf(context)),
+              _EchoPredictiveBackPhase.commit => _positionAnimation.value,
+              _ => _lastDrag = Offset(
+                  _positionAnimation.value.dx,
+                  _getYShiftPosition(MediaQuery.heightOf(context)),
                 ),
             },
             child: Opacity(
-              opacity: _fadeTween.evaluate(_commitAnim),
+              opacity: _opacityTween.evaluate(_commitAnimation),
               child: ClipRRect(
                 borderRadius: MediaQuery.displayCornerRadiiOf(context) ??
                     BorderRadius.circular(
-                      _radiusTween.evaluate(_bounceAnim),
+                      _borderRadiusTween.evaluate(_bounceAnimation),
                     ),
                 child: child,
               ),

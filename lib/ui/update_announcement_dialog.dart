@@ -61,17 +61,17 @@ class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
 
   @override
   void dispose() {
-    _scrollController
-      ..removeListener(_evaluateScrollable)
-      ..dispose();
+    _scrollController.removeListener(_evaluateScrollable);
+    _scrollController.dispose();
     super.dispose();
   }
 
   void _evaluateScrollable() {
     if (!_scrollController.hasClients || !mounted) return;
     final scrollable = _scrollController.position.maxScrollExtent > 0;
-    if (scrollable == _contentScrollable) return;
-    setState(() => _contentScrollable = scrollable);
+    if (scrollable != _contentScrollable) {
+      setState(() => _contentScrollable = scrollable);
+    }
   }
 
   Future<void> _confirm() async {
@@ -89,7 +89,7 @@ class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
     return PopScope(
       canPop: !widget.enforceReading || !_contentScrollable,
       child: EchoDialogScaffold(
-        vector: MiuixIcons.os4.notifications,
+        icon: Icons.campaign_outlined,
         title: '更新公告',
         content: Scrollbar(
           controller: _scrollController,
@@ -114,6 +114,8 @@ class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
   }
 }
 
+/// 公告倒计时与滚动到底状态只驱动按钮自身，避免每秒重建整个弹窗，
+/// 进而在进场动画期间引起文字测量、按钮状态切换或界面闪烁。
 class _AnnouncementConfirmButton extends StatefulWidget {
   const _AnnouncementConfirmButton({
     required this.scrollController,
@@ -168,6 +170,7 @@ class _AnnouncementConfirmButtonState
     final scrollable = position.maxScrollExtent > 0;
     final reachedBottom =
         !scrollable || position.pixels >= position.maxScrollExtent - 24;
+
     if (scrollable != _contentScrollable ||
         (reachedBottom && !_reachedBottom)) {
       setState(() {
@@ -183,17 +186,20 @@ class _AnnouncementConfirmButtonState
     return _reachedBottom && _remainingSeconds == 0;
   }
 
-  String get _buttonLabel {
-    if (!widget.enforceReading || !_contentScrollable) return '我知道了';
-    if (_remainingSeconds > 0) return '请阅读 $_remainingSeconds 秒';
-    return _reachedBottom ? '我知道了' : '请继续阅读至底部';
-  }
-
   @override
   Widget build(BuildContext context) {
+    final canSkip = !widget.enforceReading || !_contentScrollable;
+    final buttonLabel = canSkip
+        ? '我知道了'
+        : _remainingSeconds > 0
+            ? '请阅读 $_remainingSeconds 秒'
+            : _reachedBottom
+                ? '我知道了'
+                : '请继续阅读至底部';
+
     return EchoDialogScaffold.fullWidthAction(
       context,
-      label: _buttonLabel,
+      label: buttonLabel,
       hapticFeedback: false,
       onPressed: _canConfirm ? widget.onConfirm : null,
     );
