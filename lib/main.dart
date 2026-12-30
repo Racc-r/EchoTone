@@ -1276,15 +1276,6 @@ class _HomePageState extends State<HomePage>
         final useRail = AdaptiveLayout.useSideNavigation(context, constraints);
         final legacyUi = PlatformCompatibility.instance.legacyUi;
         final navTheme = MiuixTheme.of(context);
-        final navDark = navTheme.colors.background.computeLuminance() < .5;
-        final navFill =
-            navDark ? const Color(0xFF2C2C2C) : const Color(0xFFFFFFFF);
-        // 半透明兜底与 glass 采样叠加，保持柔光玻璃的透白观感。
-        final navScrim = navFill.withValues(alpha: navDark ? 0.34 : 0.46);
-        final navMaterial = (navDark
-                ? MiuixGlassMaterials.puredThinGlassDark
-                : MiuixGlassMaterials.puredThinGlassLight)
-            .copyWith(blurRadius: 26);
 
         final Widget legacyNavigation = NavigationBar(
           selectedIndex: _bottomIndex,
@@ -1319,57 +1310,47 @@ class _HomePageState extends State<HomePage>
 
         final Widget highNavigation = Padding(
           padding: AdaptiveLayout.bottomBarPadding(constraints),
-          child: ClipPath(
-            clipper: const ShapeBorderClipper(shape: StadiumBorder()),
-            child: DecoratedBox(
-              decoration: ShapeDecoration(
-                color: navScrim,
-                shape: const StadiumBorder(),
+          child: MiuixGlassNavigationBar(
+            // 转场期间停止新增采样以避免 GPU 争抢，但必须保留最近一帧快照；
+            // 传 null 会让底栏在弹窗/二级页动画中途退化为实色兜底。
+            backdrop: _glassBackdropActive ? _navBackdrop : null,
+            items: [
+              MiuixGlassNavigationItem(
+                icon: EchoIcon(
+                  icon: Icons.touch_app_outlined,
+                  vectorOverride: EchoSymbolIcons.screenMirroring,
+                  size: EchoUiSpec.iconSizeNav,
+                  selected: _bottomIndex == 0,
+                  label: '控制',
+                ),
+                label: '控制',
+                contentDescription: '控制',
               ),
-              child: MiuixGlassNavigationBar(
-                // 转场期间停止新增采样以避免 GPU 争抢，但必须保留最近一帧快照；
-                // 传 null 会让底栏在弹窗/二级页动画中途退化为实色兜底。
-                backdrop: _glassBackdropActive ? _navBackdrop : null,
-                material: navMaterial,
-                items: [
-                  MiuixGlassNavigationItem(
-                    icon: EchoIcon(
-                      icon: Icons.touch_app_outlined,
-                      vectorOverride: EchoSymbolIcons.screenMirroring,
-                      size: EchoUiSpec.iconSizeNav,
-                      selected: _bottomIndex == 0,
-                      label: '控制',
-                    ),
-                    label: '控制',
-                    contentDescription: '控制',
-                  ),
-                  MiuixGlassNavigationItem(
-                    icon: EchoIcon(
-                      icon: Icons.screen_share_outlined,
-                      vectorOverride: EchoSymbolIcons.share,
-                      size: EchoUiSpec.iconSizeNav,
-                      selected: _bottomIndex == 1,
-                      label: '分享',
-                    ),
-                    label: '分享',
-                    contentDescription: '分享',
-                  ),
-                  MiuixGlassNavigationItem(
-                    icon: EchoIcon(
-                      icon: Icons.person_outline,
-                      vectorOverride: EchoSymbolIcons.contactsCircle,
-                      size: EchoUiSpec.iconSizeNav,
-                      selected: _bottomIndex == 2,
-                      label: '我的',
-                    ),
-                    label: '我的',
-                    contentDescription: '我的',
-                  ),
-                ],
-                selectedIndex: _bottomIndex,
-                onSelect: _selectTab,
+              MiuixGlassNavigationItem(
+                icon: EchoIcon(
+                  icon: Icons.screen_share_outlined,
+                  vectorOverride: EchoSymbolIcons.share,
+                  size: EchoUiSpec.iconSizeNav,
+                  selected: _bottomIndex == 1,
+                  label: '分享',
+                ),
+                label: '分享',
+                contentDescription: '分享',
               ),
-            ),
+              MiuixGlassNavigationItem(
+                icon: EchoIcon(
+                  icon: Icons.person_outline,
+                  vectorOverride: EchoSymbolIcons.contactsCircle,
+                  size: EchoUiSpec.iconSizeNav,
+                  selected: _bottomIndex == 2,
+                  label: '我的',
+                ),
+                label: '我的',
+                contentDescription: '我的',
+              ),
+            ],
+            selectedIndex: _bottomIndex,
+            onSelect: _selectTab,
           ),
         );
 
@@ -3805,9 +3786,8 @@ class _ProfileTabState extends State<ProfileTab> {
                         ),
                       ),
                     ] else ...[
-                      EchoCardHeader(
+                      const EchoCardHeader(
                         icon: Icons.person_outline,
-                        vectorOverride: MiuixIcons.os4.contactsCircle,
                         title: '账号登录',
                         subtitle: 'EchoTone功能需登录后使用',
                       ),

@@ -12,6 +12,7 @@ import '../core/native_fallback.dart';
 import '../core/verification_code.dart';
 import 'agreement_page.dart';
 import 'echo_layout.dart';
+import 'echo_symbol_icons.dart';
 import 'echo_ui.dart';
 import 'registration_profile_page.dart';
 
@@ -397,8 +398,9 @@ class _AccountLoginPageState extends State<AccountLoginPage>
                               borderRadius: BorderRadius.circular(
                                   EchoUiSpec.chipCornerRadius),
                             ),
-                            child: const EchoIcon(
+                            child: EchoIcon(
                               icon: Icons.account_circle_outlined,
+                              vectorOverride: EchoSymbolIcons.contactsCircle,
                               size: EchoUiSpec.iconSizeCard,
                               selected: true,
                             ),
