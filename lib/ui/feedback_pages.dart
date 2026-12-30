@@ -23,17 +23,7 @@ class FeedbackHubPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MiuixScaffold(
-      topBar: MiuixSmallTopAppBar(
-        title: '问题反馈',
-        navigationIcon: IconButton(
-          tooltip: '返回',
-          onPressed: () => Navigator.of(context).maybePop(),
-          icon: const EchoIcon(
-            icon: Icons.chevron_left,
-            size: EchoUiSpec.iconSizeCard,
-          ),
-        ),
-      ),
+      topBar: const EchoPageTopBar(title: '问题反馈'),
       content: (padding) => EchoResponsiveBody(
         scaffoldPadding: padding,
         constraints: BoxConstraints.tight(MediaQuery.sizeOf(context)),
@@ -59,11 +49,11 @@ class FeedbackHubPage extends StatelessWidget {
                 );
               },
               child: EchoCardHeader(
-                icon: category.icon,
+                vector: category.miuixIcon,
                 title: category.entryTitle,
                 subtitle: category.entrySubtitle,
-                trailing: const EchoIcon(
-                  icon: Icons.chevron_right_outlined,
+                trailing: EchoIcon(
+                  vector: MiuixIcons.os4.chevronForward,
                   size: EchoUiSpec.iconSizeCard,
                 ),
               ),
@@ -169,7 +159,7 @@ class _FeedbackFormPageState extends State<FeedbackFormPage> {
         title: '提交成功',
         message: '反馈已提交，感谢你的支持。',
         actionText: '好的',
-        icon: Icons.check_circle_outline,
+        vector: MiuixIcons.os4.ok,
       );
       if (mounted) Navigator.of(context).maybePop();
     } catch (error) {
@@ -278,17 +268,7 @@ class _FeedbackFormPageState extends State<FeedbackFormPage> {
   Widget build(BuildContext context) {
     final isPopup = widget.category == FeedbackCategory.popup;
     return MiuixScaffold(
-      topBar: MiuixSmallTopAppBar(
-        title: widget.category.entryTitle,
-        navigationIcon: IconButton(
-          tooltip: '返回',
-          onPressed: () => Navigator.of(context).maybePop(),
-          icon: const EchoIcon(
-            icon: Icons.chevron_left,
-            size: EchoUiSpec.iconSizeCard,
-          ),
-        ),
-      ),
+      topBar: EchoPageTopBar(title: widget.category.entryTitle),
       content: (padding) => EchoResponsiveBody(
         scaffoldPadding: padding,
         constraints: BoxConstraints.tight(MediaQuery.sizeOf(context)),

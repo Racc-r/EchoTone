@@ -205,17 +205,7 @@ class _AgreementPageState extends State<AgreementPage> {
     );
 
     return MiuixScaffold(
-      topBar: MiuixSmallTopAppBar(
-        title: '用户注册协议',
-        navigationIcon: IconButton(
-          tooltip: '返回',
-          onPressed: () => Navigator.of(context).maybePop(),
-          icon: const EchoIcon(
-            icon: Icons.chevron_left,
-            size: EchoUiSpec.iconSizeCard,
-          ),
-        ),
-      ),
+      topBar: const EchoPageTopBar(title: '用户注册协议'),
       content: (padding) => EchoResponsiveBody(
         scaffoldPadding: padding,
         constraints: viewConstraints,
@@ -235,15 +225,15 @@ class _AgreementPageState extends State<AgreementPage> {
                               ? () => Navigator.of(context).pop(true)
                               : null,
                           colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                          child: const Row(
+                          child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               EchoIcon(
-                                icon: Icons.check_outlined,
+                                vector: MiuixIcons.os4.ok,
                                 size: EchoUiSpec.iconSizeButton,
                               ),
-                              SizedBox(width: EchoUiSpec.spaceSm),
-                              EchoText('我已完整阅读并同意'),
+                              const SizedBox(width: EchoUiSpec.spaceSm),
+                              const EchoText('我已完整阅读并同意'),
                             ],
                           ),
                         ),

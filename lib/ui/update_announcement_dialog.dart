@@ -89,7 +89,7 @@ class _UpdateAnnouncementDialogState extends State<UpdateAnnouncementDialog> {
     return PopScope(
       canPop: !widget.enforceReading || !_contentScrollable,
       child: EchoDialogScaffold(
-        icon: Icons.campaign_outlined,
+        vector: MiuixIcons.os4.notifications,
         title: '更新公告',
         content: Scrollbar(
           controller: _scrollController,

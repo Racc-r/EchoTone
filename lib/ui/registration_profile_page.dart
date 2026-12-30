@@ -86,17 +86,7 @@ class _RegistrationProfilePageState extends State<RegistrationProfilePage> {
   @override
   Widget build(BuildContext context) {
     return MiuixScaffold(
-      topBar: MiuixSmallTopAppBar(
-        title: '完善账号资料',
-        navigationIcon: IconButton(
-          tooltip: '返回',
-          onPressed: () => Navigator.of(context).maybePop(),
-          icon: const EchoIcon(
-            icon: Icons.chevron_left,
-            size: EchoUiSpec.iconSizeCard,
-          ),
-        ),
-      ),
+      topBar: const EchoPageTopBar(title: '完善账号资料'),
       snackbarHost: NativeFallback.buildSnackbarHost(),
       content: (padding) => EchoResponsiveBody(
         scaffoldPadding: padding,
@@ -112,14 +102,14 @@ class _RegistrationProfilePageState extends State<RegistrationProfilePage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const EchoCardHeader(
-                  icon: Icons.badge_outlined,
+                EchoCardHeader(
+                  vector: MiuixIcons.os4.contactsCircle,
                   title: '设置你的账号资料',
                 ),
                 const SizedBox(height: EchoUiSpec.spaceSm),
                 EchoText(
                   '这些信息会展示在你的个人资料中，之后仍可在登录后的个人资料页修改。',
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  color: MiuixTheme.of(context).colors.onSurfaceVariantSummary,
                   fontSize: EchoUiSpec.fontSizeCaption,
                 ),
                 const SizedBox(height: EchoUiSpec.spaceXl),
@@ -127,16 +117,18 @@ class _RegistrationProfilePageState extends State<RegistrationProfilePage> {
                   controller: _username,
                   keyboardType: TextInputType.text,
                   label: '用户名',
-                  leadingIcon: const Padding(
-                    padding: EdgeInsets.only(left: 12, right: 10),
-                    child: EchoIcon(icon: Icons.alternate_email_outlined),
+                  leadingIcon: Padding(
+                    padding: const EdgeInsets.only(left: 12, right: 10),
+                    child: EchoIcon(
+                      vector: MiuixIcons.os4.email,
+                    ),
                   ),
                   singleLine: true,
                 ),
                 const SizedBox(height: EchoUiSpec.spaceXs),
                 EchoText(
                   '3–24 位，可使用字母、数字、下划线和短横线。',
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  color: MiuixTheme.of(context).colors.onSurfaceVariantSummary,
                   fontSize: EchoUiSpec.fontSizeFootnote,
                 ),
                 const SizedBox(height: EchoUiSpec.spaceLg),
@@ -144,9 +136,11 @@ class _RegistrationProfilePageState extends State<RegistrationProfilePage> {
                   controller: _nickname,
                   keyboardType: TextInputType.name,
                   label: '昵称（可选）',
-                  leadingIcon: const Padding(
-                    padding: EdgeInsets.only(left: 12, right: 10),
-                    child: EchoIcon(icon: Icons.badge_outlined),
+                  leadingIcon: Padding(
+                    padding: const EdgeInsets.only(left: 12, right: 10),
+                    child: EchoIcon(
+                      vector: MiuixIcons.os4.contactsCircle,
+                    ),
                   ),
                   singleLine: true,
                 ),
@@ -154,9 +148,11 @@ class _RegistrationProfilePageState extends State<RegistrationProfilePage> {
                 MiuixTextField(
                   controller: _bio,
                   label: '个人简介（可选）',
-                  leadingIcon: const Padding(
-                    padding: EdgeInsets.only(left: 12, right: 10),
-                    child: EchoIcon(icon: Icons.notes_outlined),
+                  leadingIcon: Padding(
+                    padding: const EdgeInsets.only(left: 12, right: 10),
+                    child: EchoIcon(
+                      vector: MiuixIcons.os4.notes,
+                    ),
                   ),
                   minLines: 1,
                   maxLines: 2,
@@ -165,7 +161,7 @@ class _RegistrationProfilePageState extends State<RegistrationProfilePage> {
                   const SizedBox(height: EchoUiSpec.spaceMd),
                   EchoText(
                     _error!,
-                    color: Theme.of(context).colorScheme.error,
+                    color: MiuixTheme.of(context).colors.error,
                     fontSize: EchoUiSpec.fontSizeCaption,
                   ),
                 ],
@@ -186,8 +182,8 @@ class _RegistrationProfilePageState extends State<RegistrationProfilePage> {
                           ),
                           const SizedBox(width: EchoUiSpec.spaceSm),
                         ],
-                        const EchoIcon(
-                          icon: Icons.check_outlined,
+                        EchoIcon(
+                          vector: MiuixIcons.os4.ok,
                           size: EchoUiSpec.iconSizeButton,
                         ),
                         const SizedBox(width: EchoUiSpec.spaceSm),

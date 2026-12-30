@@ -91,7 +91,7 @@ Future<void> showUpdateAvailableDialog(
     message: message,
     confirmText: '立即更新',
     cancelText: '稍后更新',
-    icon: Icons.system_update_outlined,
+    vector: MiuixIcons.os4.update,
   );
   if (goUpdate != true) return;
 
@@ -102,7 +102,7 @@ Future<void> showUpdateAvailableDialog(
       title: '无法打开下载',
       message: '请用手机浏览器访问：\n${release.releaseUrl}',
       actionText: '知道了',
-      icon: Icons.cloud_off_outlined,
+      vector: MiuixIcons.os4.cloudFill,
     );
   }
 }
@@ -1266,26 +1266,13 @@ class _HomePageState extends State<HomePage>
         final useRail = AdaptiveLayout.useSideNavigation(context, constraints);
         final legacyUi = PlatformCompatibility.instance.legacyUi;
         final navTheme = MiuixTheme.of(context);
-        final navDark = navTheme.colors.background.computeLuminance() < .5;
-        final navFill =
-            navDark ? const Color(0xFF2C2C2C) : const Color(0xFFFFFFFF);
-        // 只做半透明兜底；真正的模糊与内容反射由 MiuixGlass 采样完成。
-        // 不使用不透明底色，避免主页面内容滚到栏后时仍像一块普通实色栏。
-        final navScrim = navFill.withValues(alpha: navDark ? 0.34 : 0.46);
-        // 底栏使用整面薄玻璃反射材质：白色混色层压住背景灰调，
-        // softLight/hardLight 提供整体镜面反光，不使用边缘描边或轮廓光。
-        final navMaterial = (navDark
-                ? MiuixGlassMaterials.puredThinGlassDark
-                : MiuixGlassMaterials.puredThinGlassLight)
-            .copyWith(blurRadius: 26);
-
         final Widget legacyNavigation = NavigationBar(
           selectedIndex: _bottomIndex,
           onDestinationSelected: _selectTab,
           destinations: [
             NavigationDestination(
               icon: EchoIcon(
-                icon: Icons.touch_app_outlined,
+                vector: MiuixIcons.os4.screenMirroring,
                 size: EchoUiSpec.iconSizeNav,
                 selected: _bottomIndex == 0,
               ),
@@ -1293,7 +1280,7 @@ class _HomePageState extends State<HomePage>
             ),
             NavigationDestination(
               icon: EchoIcon(
-                icon: Icons.screen_share_outlined,
+                vector: MiuixIcons.os4.share,
                 size: EchoUiSpec.iconSizeNav,
                 selected: _bottomIndex == 1,
               ),
@@ -1301,7 +1288,7 @@ class _HomePageState extends State<HomePage>
             ),
             NavigationDestination(
               icon: EchoIcon(
-                icon: Icons.person_outline,
+                vector: MiuixIcons.os4.contactsCircle,
                 size: EchoUiSpec.iconSizeNav,
                 selected: _bottomIndex == 2,
               ),
@@ -1312,60 +1299,55 @@ class _HomePageState extends State<HomePage>
 
         final Widget highNavigation = Padding(
           padding: AdaptiveLayout.bottomBarPadding(constraints),
-          child: ClipPath(
-            clipper: const ShapeBorderClipper(shape: StadiumBorder()),
-            child: DecoratedBox(
-              decoration: ShapeDecoration(
-                color: navScrim,
-                shape: const StadiumBorder(),
+          child: MiuixGlassNavigationBar(
+            // 转场期间停止新增采样以避免 GPU 争抢，但必须保留最近一帧快照；
+            // 传 null 会让底栏在弹窗/二级页动画中途退化为实色兜底。
+            backdrop: _glassBackdropActive ? _navBackdrop : null,
+            items: [
+              MiuixGlassNavigationItem(
+                icon: EchoIcon(
+                  vector: MiuixIcons.os4.screenMirroring,
+                  size: EchoUiSpec.iconSizeNav,
+                  selected: _bottomIndex == 0,
+                  label: '控制',
+                ),
+                label: '控制',
+                contentDescription: '控制',
               ),
-              child: MiuixGlassNavigationBar(
-                // 转场期间停止新增采样以避免 GPU 争抢，但必须保留最近一帧快照；
-                // 传 null 会让底栏在弹窗/二级页动画中途退化为实色兜底。
-                backdrop: _glassBackdropActive ? _navBackdrop : null,
-                material: navMaterial,
-                items: [
-                  MiuixGlassNavigationItem(
-                    icon: EchoIcon(
-                      icon: Icons.touch_app_outlined,
-                      size: EchoUiSpec.iconSizeNav,
-                      selected: _bottomIndex == 0,
-                      label: '控制',
-                    ),
-                    label: '控制',
-                    contentDescription: '控制',
-                  ),
-                  MiuixGlassNavigationItem(
-                    icon: EchoIcon(
-                      icon: Icons.screen_share_outlined,
-                      size: EchoUiSpec.iconSizeNav,
-                      selected: _bottomIndex == 1,
-                      label: '分享',
-                    ),
-                    label: '分享',
-                    contentDescription: '分享',
-                  ),
-                  MiuixGlassNavigationItem(
-                    icon: EchoIcon(
-                      icon: Icons.person_outline,
-                      size: EchoUiSpec.iconSizeNav,
-                      selected: _bottomIndex == 2,
-                      label: '我的',
-                    ),
-                    label: '我的',
-                    contentDescription: '我的',
-                  ),
-                ],
-                selectedIndex: _bottomIndex,
-                onSelect: _selectTab,
+              MiuixGlassNavigationItem(
+                icon: EchoIcon(
+                  vector: MiuixIcons.os4.share,
+                  size: EchoUiSpec.iconSizeNav,
+                  selected: _bottomIndex == 1,
+                  label: '分享',
+                ),
+                label: '分享',
+                contentDescription: '分享',
               ),
-            ),
+              MiuixGlassNavigationItem(
+                icon: EchoIcon(
+                  vector: MiuixIcons.os4.contactsCircle,
+                  size: EchoUiSpec.iconSizeNav,
+                  selected: _bottomIndex == 2,
+                  label: '我的',
+                ),
+                label: '我的',
+                contentDescription: '我的',
+              ),
+            ],
+            selectedIndex: _bottomIndex,
+            onSelect: _selectTab,
           ),
         );
 
         return MiuixScaffold(
           containerColor: navTheme.colors.surface,
-          topBar: const MiuixSmallTopAppBar(title: 'EchoTone'),
+          topBar: legacyUi
+              ? const MiuixSmallTopAppBar(title: 'EchoTone')
+              : MiuixGlassTopAppBar(
+                  title: 'EchoTone',
+                  backdrop: _glassBackdropActive ? _navBackdrop : null,
+                ),
           snackbarHost: NativeFallback.buildSnackbarHost(),
           bottomBar: useRail ? null : (legacyUi ? legacyNavigation : null),
           content: (padding) {
@@ -1463,18 +1445,27 @@ class _HomePageState extends State<HomePage>
                 ? NavigationRail(
                     selectedIndex: _bottomIndex,
                     onDestinationSelected: _selectTab,
-                    destinations: const [
+                    destinations: [
                       NavigationRailDestination(
-                        icon: Icon(Icons.touch_app_outlined),
-                        label: Text('控制'),
+                        icon: EchoIcon(
+                          vector: MiuixIcons.os4.screenMirroring,
+                          size: EchoUiSpec.iconSizeNav,
+                        ),
+                        label: const Text('控制'),
                       ),
                       NavigationRailDestination(
-                        icon: Icon(Icons.screen_share_outlined),
-                        label: Text('分享'),
+                        icon: EchoIcon(
+                          vector: MiuixIcons.os4.share,
+                          size: EchoUiSpec.iconSizeNav,
+                        ),
+                        label: const Text('分享'),
                       ),
                       NavigationRailDestination(
-                        icon: Icon(Icons.person_outline),
-                        label: Text('我的'),
+                        icon: EchoIcon(
+                          vector: MiuixIcons.os4.contactsCircle,
+                          size: EchoUiSpec.iconSizeNav,
+                        ),
+                        label: const Text('我的'),
                       ),
                     ],
                   )
@@ -1567,9 +1558,9 @@ class _OptionalLayerBackdropCapture extends StatelessWidget {
 
 class _PageTitle extends StatelessWidget {
   final String title;
-  final IconData icon;
+  final MiuixVectorIcon vector;
 
-  const _PageTitle({required this.title, required this.icon});
+  const _PageTitle({required this.title, required this.vector});
 
   @override
   Widget build(BuildContext context) {
@@ -1578,7 +1569,7 @@ class _PageTitle extends StatelessWidget {
       child: Row(
         children: [
           EchoIcon(
-            icon: icon,
+            vector: vector,
             size: EchoUiSpec.iconSizeCard,
             selected: true,
           ),
@@ -1617,9 +1608,9 @@ class _ControlPanel extends StatelessWidget {
       context,
       viewConstraints,
     );
-    const title = _PageTitle(
+    final title = _PageTitle(
       title: '控制设备',
-      icon: Icons.touch_app_outlined,
+      vector: MiuixIcons.os4.screenMirroring,
     );
 
     return Column(
@@ -1962,9 +1953,9 @@ class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const _PageTitle(
+                  _PageTitle(
                     title: '分享',
-                    icon: Icons.screen_share_outlined,
+                    vector: MiuixIcons.os4.share,
                   ),
                   const SizedBox(height: EchoUiSpec.cardGap),
                   EchoCard(
@@ -1972,7 +1963,7 @@ class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         EchoCardHeader(
-                          icon: Icons.wifi_outlined,
+                          vector: MiuixIcons.os4.link,
                           title: '局域网聊天与文件传输',
                           subtitle: _session.status,
                         ),
@@ -1984,11 +1975,11 @@ class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
                               width: double.infinity,
                               child: EchoButton(
                                 onPressed: _stopShare,
-                                child: const Row(
+                                child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     EchoIcon(
-                                      icon: Icons.stop_circle_outlined,
+                                      vector: MiuixIcons.os4.close,
                                       size: EchoUiSpec.iconSizeButton,
                                     ),
                                     SizedBox(width: EchoUiSpec.spaceSm),
@@ -2007,11 +1998,11 @@ class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
                                 onPressed: _startShare,
                                 colors: MiuixButtonDefaults.buttonColorsPrimary(
                                     context),
-                                child: const Row(
+                                child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     EchoIcon(
-                                      icon: Icons.wifi_tethering_outlined,
+                                      vector: MiuixIcons.os4.screenMirroring,
                                       size: EchoUiSpec.iconSizeButton,
                                     ),
                                     SizedBox(width: EchoUiSpec.spaceSm),
@@ -2085,11 +2076,11 @@ class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
                                               child: Row(
                                                 mainAxisSize: MainAxisSize.min,
                                                 children: [
-                                                  Icon(
-                                                    Icons.swap_horiz_outlined,
+                                                  MiuixIcon(
+                                                    vector: MiuixIcons.os4.replace,
                                                     size: EchoUiSpec
                                                         .iconSizeButton,
-                                                    color: buttonColors
+                                                    tint: buttonColors
                                                         .contentColor,
                                                   ),
                                                   const SizedBox(
@@ -2107,11 +2098,11 @@ class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
                                               opacity: leadingOpacity,
                                               child: Transform.scale(
                                                 scale: 0.55 + 0.45 * t,
-                                                child: Icon(
-                                                  Icons.swap_horiz_outlined,
+                                                child: MiuixIcon(
+                                                  vector: MiuixIcons.os4.replace,
                                                   size:
                                                       EchoUiSpec.iconSizeButton,
-                                                  color:
+                                                  tint:
                                                       buttonColors.contentColor,
                                                 ),
                                               ),
@@ -2250,9 +2241,9 @@ class _PeerPanelState extends State<_PeerPanel> {
           localIndex = 1;
         }
         if (peers.isEmpty) {
-          return const EchoEmptyState(
+          return EchoEmptyState(
             key: ValueKey('peers-empty'),
-            icon: Icons.devices_outlined,
+            vector: MiuixIcons.os4.layers,
             title: '等待发现局域网设备…',
             subtitle: '同一 Wi-Fi 下开启分享的设备会出现在这里',
           );
@@ -2298,8 +2289,8 @@ class _LocalPeerCard extends StatelessWidget {
               color: colors.surfaceContainerHigh,
               borderRadius: BorderRadius.circular(EchoUiSpec.chipCornerRadius),
             ),
-            child: const EchoIcon(
-              icon: Icons.smartphone_outlined,
+            child: EchoIcon(
+              vector: MiuixIcons.os4.screenCapture,
               size: EchoUiSpec.iconSizeCard,
               disabled: true,
             ),
@@ -2361,8 +2352,8 @@ class _PeerCard extends StatelessWidget {
               color: colors.surfaceContainerHigh,
               borderRadius: BorderRadius.circular(EchoUiSpec.chipCornerRadius),
             ),
-            child: const EchoIcon(
-              icon: Icons.devices_outlined,
+            child: EchoIcon(
+              vector: MiuixIcons.os4.layers,
               size: EchoUiSpec.iconSizeCard,
               selected: true,
             ),
@@ -2608,8 +2599,8 @@ class _MessagePanelState extends State<_MessagePanel> {
           children: [
             Expanded(
               child: widget.session.messages.isEmpty
-                  ? const EchoEmptyState(
-                      icon: Icons.chat_bubble_outline,
+                  ? EchoEmptyState(
+                      vector: MiuixIcons.os4.messages,
                       title: '暂无消息',
                       subtitle:
                           '开启本机分享后，可连接同一Wi-Fi下的设备并收发消息、分享文件，或远程连接好友设备收发消息。',
@@ -2648,9 +2639,9 @@ class _MessagePanelState extends State<_MessagePanel> {
                   child: Center(
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 480),
-                      child: MiuixCard(
-                        cornerRadius: EchoUiSpec.controlCornerRadius,
-                        insideMargin: const EdgeInsets.symmetric(
+                      child: EchoGlassPanel(
+                        cornerRadius: EchoUiSpec.cardCornerRadius,
+                        padding: const EdgeInsets.symmetric(
                           horizontal: EchoUiSpec.spaceSm,
                           vertical: 4,
                         ),
@@ -2695,8 +2686,8 @@ class _MessagePanelState extends State<_MessagePanel> {
                                 minWidth: AdaptiveLayout.minTouchTarget,
                                 minHeight: AdaptiveLayout.minTouchTarget,
                                 onPressed: _pickAndSendFile,
-                                child: const EchoIcon(
-                                  icon: Icons.attach_file_outlined,
+                                child: EchoIcon(
+                                  vector: MiuixIcons.os4.file,
                                   size: EchoUiSpec.iconSizeButton,
                                   label: '选择要发送的文件',
                                 ),
@@ -2712,7 +2703,7 @@ class _MessagePanelState extends State<_MessagePanel> {
                                     ? _sendMessage
                                     : null,
                                 child: EchoIcon(
-                                  icon: Icons.send_outlined,
+                                  vector: MiuixIcons.os4.send,
                                   size: EchoUiSpec.iconSizeButton,
                                   disabled: !widget.session.isConnected,
                                   label: '发送消息',
@@ -2762,17 +2753,7 @@ class _ShareWorkspacePageState extends State<_ShareWorkspacePage> {
             state: _snackbarHostState,
             builder: NativeFallback.snackbarBuilder,
           ),
-          topBar: MiuixSmallTopAppBar(
-            title: '设备与消息',
-            navigationIcon: IconButton(
-              tooltip: '返回',
-              onPressed: () => Navigator.of(context).maybePop(),
-              icon: const EchoIcon(
-                icon: Icons.chevron_left,
-                size: EchoUiSpec.iconSizeCard,
-              ),
-            ),
-          ),
+          topBar: const EchoPageTopBar(title: '设备与消息'),
           content: (padding) => EchoResponsiveBody(
             scaffoldPadding: padding,
             constraints: constraints,
@@ -2844,8 +2825,8 @@ class MasterTab extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const EchoCardHeader(
-                icon: Icons.security_outlined,
+              EchoCardHeader(
+                vector: MiuixIcons.os4.lock,
                 title: '验证码配对',
                 subtitle: '需获取网络及定位权限才可使用：网络与定位均用于发现同一 Wi-Fi 或近距离配对设备。',
               ),
@@ -2854,9 +2835,9 @@ class MasterTab extends StatelessWidget {
                 controller: codeController,
                 keyboardType: TextInputType.number,
                 label: '输入对端 6 位验证码',
-                leadingIcon: const Padding(
+                leadingIcon: Padding(
                   padding: EdgeInsets.only(left: 12, right: 10),
-                  child: EchoIcon(icon: Icons.dialpad_outlined),
+                  child: EchoIcon(vector: MiuixIcons.os4.all),
                 ),
                 singleLine: true,
                 onSubmitted: (_) => onConnect(),
@@ -2882,9 +2863,9 @@ class MasterTab extends StatelessWidget {
                         )
                       else
                         EchoIcon(
-                          icon: connected
-                              ? Icons.link_off_outlined
-                              : Icons.link_outlined,
+                          vector: connected
+                              ? MiuixIcons.os4.remove
+                              : MiuixIcons.os4.link,
                           size: EchoUiSpec.iconSizeButton,
                         ),
                       const SizedBox(width: EchoUiSpec.spaceSm),
@@ -2913,8 +2894,8 @@ class MasterTab extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const EchoCardHeader(
-                icon: Icons.screen_share_outlined,
+              EchoCardHeader(
+                vector: MiuixIcons.os4.share,
                 title: '被控端画面操控',
                 subtitle: '需要连接到被控端后才可开启接收投屏。',
               ),
@@ -2936,9 +2917,9 @@ class MasterTab extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       EchoIcon(
-                        icon: decoderActive
-                            ? Icons.videocam_off_outlined
-                            : Icons.videocam_outlined,
+                        vector: decoderActive
+                            ? MiuixIcons.os4.hide
+                            : MiuixIcons.os4.recording,
                         size: EchoUiSpec.iconSizeButton,
                       ),
                       const SizedBox(width: EchoUiSpec.spaceSm),
@@ -2956,11 +2937,11 @@ class MasterTab extends StatelessWidget {
             width: double.infinity,
             child: EchoButton(
               onPressed: onOpenSettings,
-              child: const Row(
+              child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   EchoIcon(
-                    icon: Icons.settings_outlined,
+                    vector: MiuixIcons.os4.settings,
                     size: EchoUiSpec.iconSizeButton,
                   ),
                   SizedBox(width: EchoUiSpec.spaceSm),
@@ -3136,10 +3117,10 @@ class _ScreenTextureViewState extends State<_ScreenTextureView> {
                                     ),
                                   )
                                 else
-                                  Icon(
-                                    Icons.screen_share_outlined,
+                                  MiuixIcon(
+                                    vector: MiuixIcons.os4.share,
                                     size: 30,
-                                    color: colors.onSurfaceVariantSummary,
+                                    tint: colors.onSurfaceVariantSummary,
                                   ),
                                 const SizedBox(height: EchoUiSpec.spaceSm),
                                 EchoText(
@@ -3193,8 +3174,8 @@ class _ScreenTextureViewState extends State<_ScreenTextureView> {
                                           color: Colors.white,
                                           tooltip: '全屏',
                                           onPressed: widget.onExpand,
-                                          icon: const Icon(
-                                              Icons.fullscreen_outlined),
+                                          icon: MiuixIcon(
+                                              vector: MiuixIcons.os4.screenCapture),
                                         ),
                                       ),
                                     ),
@@ -3309,7 +3290,7 @@ class _ProjectionPageState extends State<ProjectionPage> {
                       color: Colors.white,
                       tooltip: '缩小',
                       onPressed: widget.onClose,
-                      icon: const Icon(Icons.minimize),
+                      icon: MiuixIcon(vector: MiuixIcons.os4.expandLess),
                     ),
                   ),
                 ),
@@ -3436,8 +3417,8 @@ class _HostTabState extends State<HostTab> with WidgetsBindingObserver {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const EchoCardHeader(
-                icon: Icons.smartphone_outlined,
+              EchoCardHeader(
+                vector: MiuixIcons.os4.screenCapture,
                 title: '本机作为被控端',
                 subtitle: '开启本机屏幕共享，主控端输入验证码后即可查看并操控这台手机（需启用无障碍权限）。',
               ),
@@ -3502,8 +3483,8 @@ class _HostTabState extends State<HostTab> with WidgetsBindingObserver {
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         else
-                          const EchoIcon(
-                            icon: Icons.qr_code_2_outlined,
+                          EchoIcon(
+                            vector: MiuixIcons.os4.scan,
                             size: EchoUiSpec.iconSizeButton,
                           ),
                         const SizedBox(width: EchoUiSpec.spaceSm),
@@ -3521,9 +3502,9 @@ class _HostTabState extends State<HostTab> with WidgetsBindingObserver {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       EchoIcon(
-                        icon: widget.captureActive
-                            ? Icons.cast_connected_outlined
-                            : Icons.cast_outlined,
+                        vector: widget.captureActive
+                            ? MiuixIcons.os4.screenCapture
+                            : MiuixIcons.os4.screenMirroring,
                         size: EchoUiSpec.iconSizeButton,
                       ),
                       const SizedBox(width: EchoUiSpec.spaceSm),
@@ -3564,16 +3545,16 @@ class _AccessibilityGuide extends StatelessWidget {
             confirmText: '确认并前往',
             confirmButtonWidth: 120,
             cancelText: '取消',
-            icon: Icons.settings_accessibility_outlined,
+            vector: MiuixIcons.os4.settings,
           );
           if (confirmed != true) return;
           onOpenSettings();
         },
-        child: const Row(
+        child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             EchoIcon(
-              icon: Icons.settings_accessibility_outlined,
+              vector: MiuixIcons.os4.settings,
               size: EchoUiSpec.iconSizeButton,
             ),
             SizedBox(width: EchoUiSpec.spaceSm),
@@ -3697,7 +3678,7 @@ class _ProfileTabState extends State<ProfileTab> {
       routeSettings: const RouteSettings(name: 'RewardDialog'),
       builder: (dialogContext) {
         return EchoDialogScaffold(
-          icon: Icons.favorite_border,
+          vector: MiuixIcons.os4.favorites,
           title: '扫码投喂鸡腿',
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -3740,9 +3721,9 @@ class _ProfileTabState extends State<ProfileTab> {
       viewConstraints,
     );
     final colors = MiuixTheme.of(context).colors;
-    const title = _PageTitle(
+    final title = _PageTitle(
       title: '我的',
-      icon: Icons.person_outline,
+      vector: MiuixIcons.os4.contactsCircle,
     );
 
     return Column(
@@ -3779,8 +3760,8 @@ class _ProfileTabState extends State<ProfileTab> {
                               borderRadius: BorderRadius.circular(
                                   EchoUiSpec.chipCornerRadius),
                             ),
-                            child: const EchoIcon(
-                              icon: Icons.person_outline,
+                            child: EchoIcon(
+                              vector: MiuixIcons.os4.contactsCircle,
                               size: EchoUiSpec.iconSizeCard,
                               selected: true,
                             ),
@@ -3815,11 +3796,11 @@ class _ProfileTabState extends State<ProfileTab> {
                           onPressed: _openProfileDetail,
                           colors:
                               MiuixButtonDefaults.buttonColorsPrimary(context),
-                          child: const Row(
+                          child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               EchoIcon(
-                                icon: Icons.manage_accounts_outlined,
+                                vector: MiuixIcons.os4.contactsCircle,
                                 size: EchoUiSpec.iconSizeButton,
                               ),
                               SizedBox(width: EchoUiSpec.spaceSm),
@@ -3829,8 +3810,8 @@ class _ProfileTabState extends State<ProfileTab> {
                         ),
                       ),
                     ] else ...[
-                      const EchoCardHeader(
-                        icon: Icons.person_outline,
+                      EchoCardHeader(
+                        vector: MiuixIcons.os4.contactsCircle,
                         title: '账号登录',
                         subtitle: 'EchoTone功能需登录后使用',
                       ),
@@ -3841,11 +3822,11 @@ class _ProfileTabState extends State<ProfileTab> {
                           onPressed: _openLogin,
                           colors:
                               MiuixButtonDefaults.buttonColorsPrimary(context),
-                          child: const Row(
+                          child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               EchoIcon(
-                                icon: Icons.login_outlined,
+                                vector: MiuixIcons.os4.import,
                                 size: EchoUiSpec.iconSizeButton,
                               ),
                               SizedBox(width: EchoUiSpec.spaceSm),
@@ -3861,12 +3842,12 @@ class _ProfileTabState extends State<ProfileTab> {
               const SizedBox(height: EchoUiSpec.cardGap),
               EchoCard(
                 onPressed: _openShareHistory,
-                child: const EchoCardHeader(
-                  icon: Icons.history_outlined,
+                child: EchoCardHeader(
+                  vector: MiuixIcons.os4.recent,
                   title: '分享记录',
                   subtitle: '查看分享连接记录',
                   trailing: EchoIcon(
-                    icon: Icons.chevron_right_outlined,
+                    vector: MiuixIcons.os4.chevronForward,
                     size: EchoUiSpec.iconSizeSmall,
                   ),
                 ),
@@ -3874,17 +3855,17 @@ class _ProfileTabState extends State<ProfileTab> {
               const SizedBox(height: EchoUiSpec.cardGap),
               EchoCard(
                 onPressed: _profile == null ? null : _openFriends,
-                child: const Align(
+                child: Align(
                   alignment: Alignment.center,
                   heightFactor: 1,
                   child: Padding(
                     padding: EdgeInsets.only(top: EchoUiSpec.spaceSm),
                     child: EchoCardHeader(
-                      icon: Icons.group_outlined,
+                      vector: MiuixIcons.os4.community,
                       title: '好友',
                       largeTitle: true,
                       trailing: EchoIcon(
-                        icon: Icons.chevron_right_outlined,
+                        vector: MiuixIcons.os4.chevronForward,
                         size: EchoUiSpec.iconSizeSmall,
                       ),
                     ),
@@ -3894,12 +3875,12 @@ class _ProfileTabState extends State<ProfileTab> {
               const SizedBox(height: EchoUiSpec.cardGap),
               EchoCard(
                 onPressed: _openSettings,
-                child: const EchoCardHeader(
-                  icon: Icons.settings_outlined,
+                child: EchoCardHeader(
+                  vector: MiuixIcons.os4.settings,
                   title: '设置',
                   subtitle: 'EchoTone 功能设置',
                   trailing: EchoIcon(
-                    icon: Icons.chevron_right_outlined,
+                    vector: MiuixIcons.os4.chevronForward,
                     size: EchoUiSpec.iconSizeSmall,
                   ),
                 ),
@@ -3909,8 +3890,8 @@ class _ProfileTabState extends State<ProfileTab> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const EchoCardHeader(
-                      icon: Icons.favorite_border,
+                    EchoCardHeader(
+                      vector: MiuixIcons.os4.favorites,
                       title: '赞赏',
                       subtitle: '感谢您对EchoTone的支持，您的支持就是我们持续更新的最大动力',
                     ),
@@ -3921,11 +3902,11 @@ class _ProfileTabState extends State<ProfileTab> {
                         onPressed: _showRewardDialog,
                         colors:
                             MiuixButtonDefaults.buttonColorsPrimary(context),
-                        child: const Row(
+                        child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             EchoIcon(
-                              icon: Icons.local_dining_outlined,
+                              vector: MiuixIcons.os4.gift,
                               size: EchoUiSpec.iconSizeButton,
                             ),
                             SizedBox(width: EchoUiSpec.spaceSm),
@@ -3981,7 +3962,7 @@ class _SettingsPageState extends State<_SettingsPage> {
           title: '已是最新版本',
           message: '当前版本暂未发现可用更新。',
           actionText: '知道了',
-          icon: Icons.verified_outlined,
+          vector: MiuixIcons.os4.ok,
         );
       case UpdateCheckStatus.unavailable:
         await showEchoAlertDialog(
@@ -3989,7 +3970,7 @@ class _SettingsPageState extends State<_SettingsPage> {
           title: '暂时无法检测版本',
           message: '版本检测服务暂不可用或网络异常，请稍后再试。',
           actionText: '知道了',
-          icon: Icons.cloud_off_outlined,
+          vector: MiuixIcons.os4.cloudFill,
         );
     }
   }
@@ -3997,17 +3978,7 @@ class _SettingsPageState extends State<_SettingsPage> {
   @override
   Widget build(BuildContext context) {
     return MiuixScaffold(
-      topBar: MiuixSmallTopAppBar(
-        title: '设置',
-        navigationIcon: IconButton(
-          tooltip: '返回',
-          onPressed: () => Navigator.of(context).maybePop(),
-          icon: const EchoIcon(
-            icon: Icons.chevron_left,
-            size: EchoUiSpec.iconSizeCard,
-          ),
-        ),
-      ),
+      topBar: const EchoPageTopBar(title: '设置'),
       content: (padding) => EchoResponsiveBody(
         scaffoldPadding: padding,
         constraints: BoxConstraints.tight(MediaQuery.sizeOf(context)),
@@ -4072,8 +4043,8 @@ class _SettingsPageState extends State<_SettingsPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const EchoCardHeader(
-            icon: Icons.feedback_outlined,
+          EchoCardHeader(
+            vector: MiuixIcons.os4.report,
             title: '问题反馈',
             subtitle: '如您在使用软件的过程中遇到了异常问题，欢迎向我们反馈。我们会尽快处理您的反馈内容。',
           ),
@@ -4090,11 +4061,11 @@ class _SettingsPageState extends State<_SettingsPage> {
                   ),
                 );
               },
-              child: const Row(
+              child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   EchoIcon(
-                    icon: Icons.forum_outlined,
+                    vector: MiuixIcons.os4.messages,
                     size: EchoUiSpec.iconSizeButton,
                   ),
                   SizedBox(width: EchoUiSpec.spaceSm),
@@ -4113,8 +4084,8 @@ class _SettingsPageState extends State<_SettingsPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const EchoCardHeader(
-            icon: Icons.campaign_outlined,
+          EchoCardHeader(
+            vector: MiuixIcons.os4.notifications,
             title: '更新公告',
             subtitle: '查看本次版本的更新说明。',
           ),
@@ -4125,11 +4096,11 @@ class _SettingsPageState extends State<_SettingsPage> {
               onPressed: () =>
                   showUpdateAnnouncement(context, enforceReading: false),
               colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-              child: const Row(
+              child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   EchoIcon(
-                    icon: Icons.campaign_outlined,
+                    vector: MiuixIcons.os4.notifications,
                     size: EchoUiSpec.iconSizeButton,
                   ),
                   SizedBox(width: EchoUiSpec.spaceSm),
@@ -4148,8 +4119,8 @@ class _SettingsPageState extends State<_SettingsPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const EchoCardHeader(
-            icon: Icons.system_update_outlined,
+          EchoCardHeader(
+            vector: MiuixIcons.os4.update,
             title: '版本检测',
             subtitle: '检测软件是否有版本升级',
           ),
@@ -4169,8 +4140,8 @@ class _SettingsPageState extends State<_SettingsPage> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   else
-                    const EchoIcon(
-                      icon: Icons.download_for_offline_outlined,
+                    EchoIcon(
+                      vector: MiuixIcons.os4.download,
                       size: EchoUiSpec.iconSizeButton,
                     ),
                   const SizedBox(width: EchoUiSpec.spaceSm),
@@ -4219,8 +4190,8 @@ class _CodeBadge extends StatelessWidget {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const EchoIcon(
-                icon: Icons.password_outlined,
+              EchoIcon(
+                vector: MiuixIcons.os4.lock,
                 size: EchoUiSpec.iconSizeSmall,
               ),
               const SizedBox(width: EchoUiSpec.spaceSm),

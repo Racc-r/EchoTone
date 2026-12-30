@@ -175,10 +175,11 @@ class EchoTabSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        MiuixTabRow(
+        // HyperOS 4 连体分段轨道：同一轨道内的选中指示器随切换连续移动。
+        MiuixGlassSegmentedTabRow(
           tabs: tabs,
-          selectedTabIndex: selectedIndex,
-          onTabSelected: onSelected,
+          selectedIndex: selectedIndex,
+          onSelect: onSelected,
         ),
         const SizedBox(height: EchoUiSpec.cardGap),
         Expanded(child: child),

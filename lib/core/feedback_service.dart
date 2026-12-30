@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
 
 import '../account/account_controller.dart';
 import '../account/api_client.dart';
@@ -87,21 +87,21 @@ extension FeedbackCategoryX on FeedbackCategory {
     }
   }
 
-  /// 每个入口使用不同的 Material 图标，便于用户快速区分。
-  IconData get icon {
+  /// 每个入口使用不同的 HyperOS 4 矢量图标，便于用户快速区分。
+  MiuixVectorIcon get miuixIcon {
     switch (this) {
       case FeedbackCategory.popup:
-        return Icons.feedback_outlined;
+        return MiuixIcons.os4.report;
       case FeedbackCategory.lag:
-        return Icons.speed_outlined;
+        return MiuixIcons.os4.stopwatch;
       case FeedbackCategory.crash:
-        return Icons.bug_report_outlined;
+        return MiuixIcons.os4.report;
       case FeedbackCategory.ui:
-        return Icons.animation_outlined;
+        return MiuixIcons.os4.theme;
       case FeedbackCategory.lan:
-        return Icons.wifi_outlined;
+        return MiuixIcons.os4.link;
       case FeedbackCategory.network:
-        return Icons.cloud_off_outlined;
+        return MiuixIcons.os4.cloudFill;
     }
   }
 

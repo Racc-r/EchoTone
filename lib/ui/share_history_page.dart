@@ -40,17 +40,7 @@ class _ShareHistoryPageState extends State<ShareHistoryPage> {
   @override
   Widget build(BuildContext context) {
     return MiuixScaffold(
-      topBar: MiuixSmallTopAppBar(
-        title: '分享记录',
-        navigationIcon: IconButton(
-          tooltip: '返回',
-          onPressed: () => Navigator.of(context).maybePop(),
-          icon: const EchoIcon(
-            icon: Icons.chevron_left,
-            size: EchoUiSpec.iconSizeCard,
-          ),
-        ),
-      ),
+      topBar: const EchoPageTopBar(title: '分享记录'),
       content: (padding) => EchoResponsiveBody(
         scaffoldPadding: padding,
         constraints: BoxConstraints.tight(MediaQuery.sizeOf(context)),
@@ -64,8 +54,8 @@ class _ShareHistoryPageState extends State<ShareHistoryPage> {
                 return const Center(child: CircularProgressIndicator());
               }
               if (snapshot.hasError) {
-                return const _HistoryMessage(
-                  icon: Icons.error_outline,
+                return _HistoryMessage(
+                  vector: MiuixIcons.os4.report,
                   title: '暂时无法读取分享记录',
                   subtitle: '请稍后下拉刷新或重新进入本页。',
                 );
@@ -78,10 +68,10 @@ class _ShareHistoryPageState extends State<ShareHistoryPage> {
                     context,
                     BoxConstraints.tight(MediaQuery.sizeOf(context)),
                   ),
-                  children: const [
+                  children: [
                     EchoCard(
                       child: EchoEmptyState(
-                        icon: Icons.history_outlined,
+                        vector: MiuixIcons.os4.recent,
                         title: '暂无分享连接记录',
                         subtitle: '与局域网设备或好友建立分享连接后，记录会显示在这里。',
                       ),
@@ -104,9 +94,9 @@ class _ShareHistoryPageState extends State<ShareHistoryPage> {
                   final endpoint = record.endpointLabel;
                   return EchoCard(
                     child: EchoCardHeader(
-                      icon: record.source == ConnectionHistorySource.friend
-                          ? Icons.person_outline
-                          : Icons.wifi_outlined,
+                      vector: record.source == ConnectionHistorySource.friend
+                          ? MiuixIcons.os4.contactsCircle
+                          : MiuixIcons.os4.link,
                       title: record.peerName,
                       subtitle: endpoint.isEmpty
                           ? '${record.sourceLabel} · ${record.directionLabel}'
@@ -132,12 +122,12 @@ class _ShareHistoryPageState extends State<ShareHistoryPage> {
 
 class _HistoryMessage extends StatelessWidget {
   const _HistoryMessage({
-    required this.icon,
+    required this.vector,
     required this.title,
     required this.subtitle,
   });
 
-  final IconData icon;
+  final MiuixVectorIcon vector;
   final String title;
   final String subtitle;
 
@@ -152,7 +142,7 @@ class _HistoryMessage extends StatelessWidget {
       children: [
         EchoCard(
           child: EchoEmptyState(
-            icon: icon,
+            vector: vector,
             title: title,
             subtitle: subtitle,
           ),

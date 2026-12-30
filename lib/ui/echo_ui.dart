@@ -24,14 +24,14 @@ class EchoUiSpec {
   /// 卡片外边距：左右边距保持现状，纵向间距统一交给 [cardGap]。
   static const EdgeInsets cardMargin = EdgeInsets.fromLTRB(8, 0, 8, 0);
 
-  /// 分组卡片内边距。
-  static const EdgeInsets cardPadding = EdgeInsets.all(18);
+  /// 分组卡片内边距（HyperOS 4 分组卡片留白）。
+  static const EdgeInsets cardPadding = EdgeInsets.all(16);
 
   /// 页面标题到下方标签栏 / 卡片的间距。
   static const double sectionTitleGap = 12;
 
   /// 相邻分组卡片之间的基础间距；参考系统设置分组卡片的紧凑留白。
-  static const double cardGap = 10;
+  static const double cardGap = 12;
 
   /// 列表内相邻行之间的间距。
   static const double listRowGap = 12;
@@ -50,20 +50,20 @@ class EchoUiSpec {
   // 圆角 token。
   // ---------------------------------------------------------------------------
 
-  /// 常规卡片圆角。
-  static const double cardCornerRadius = 20;
+  /// 常规卡片圆角（HyperOS 4 大圆角分组卡片）。
+  static const double cardCornerRadius = 24;
 
   /// 气泡圆角。
-  static const double bubbleCornerRadius = 18;
+  static const double bubbleCornerRadius = 20;
 
   /// 气泡尾部（贴边一侧）的小圆角。
-  static const double bubbleTailRadius = 8;
+  static const double bubbleTailRadius = 10;
 
-  /// 控件 / 输入框圆角（对应规范 ControlCorner 16）。
-  static const double controlCornerRadius = 16;
+  /// 控件 / 输入框圆角。
+  static const double controlCornerRadius = 18;
 
-  /// 标签、徽章、小型容器圆角（对应规范按钮 / 芯片 15）。
-  static const double chipCornerRadius = 15;
+  /// 标签、徽章、小型容器圆角。
+  static const double chipCornerRadius = 14;
 
   /// 极小徽标圆角。
   static const double badgeCornerRadius = 10;
@@ -72,8 +72,8 @@ class EchoUiSpec {
   // 图标尺寸 token：导航、卡片前置、按钮与小图标保持同一套刻度。
   // ---------------------------------------------------------------------------
 
-  /// 导航栏图标（底栏默认刻度 25；侧栏插槽由 FittedBox 等比容纳）。
-  static const double iconSizeNav = 25;
+  /// 导航栏图标（侧栏插槽由 FittedBox 等比容纳）。
+  static const double iconSizeNav = 26;
 
   /// 卡片前置主图标。
   static const double iconSizeCard = 22;
@@ -85,15 +85,20 @@ class EchoUiSpec {
   static const double iconSizeSmall = 18;
 
   /// 文件 / 设备前置图标容器边长。
-  static const double leadingBoxSize = 46;
+  static const double leadingBoxSize = 44;
 
   // ---------------------------------------------------------------------------
   // 字号、字重与行高 token。
   // ---------------------------------------------------------------------------
 
-  static const double fontSizeTitle = 18;
-  static const double fontSizeBody = 15;
-  static const double fontSizeCaption = 12;
+  /// 页面标题（对应 Miuix title3 20sp）。
+  static const double fontSizeTitle = 20;
+
+  /// 正文（对应 Miuix body1 16sp）。
+  static const double fontSizeBody = 16;
+
+  /// 说明文字（对应 Miuix footnote1 13sp）。
+  static const double fontSizeCaption = 13;
   static const double fontSizeFootnote = 11;
 
   static const double lineHeightBody = 1.35;
@@ -172,14 +177,22 @@ class EchoHaptic {
 class EchoIcon extends StatelessWidget {
   const EchoIcon({
     super.key,
-    required this.icon,
+    this.icon,
+    this.vector,
     this.size,
     this.selected = false,
     this.disabled = false,
     this.label,
-  });
+  }) : assert(
+          (icon != null ? 1 : 0) + (vector != null ? 1 : 0) == 1,
+          'EchoIcon: icon / vector 必须二选一',
+        );
 
-  final IconData icon;
+  /// Material 图标字体字形；新界面优先使用 [vector] 的 HyperOS 4 矢量图标。
+  final IconData? icon;
+
+  /// flutter_miuix 自带矢量图标，例如 `MiuixIcons.os4.settings`。
+  final MiuixVectorIcon? vector;
   final double? size;
   final bool selected;
   final bool disabled;
@@ -198,6 +211,7 @@ class EchoIcon extends StatelessWidget {
     }
     return MiuixIcon(
       icon: icon,
+      vector: vector,
       tint: tint,
       size: size ?? EchoUiSpec.iconSizeCard,
       contentDescription: label,
@@ -381,16 +395,21 @@ class EchoButton extends StatelessWidget {
 class EchoCardHeader extends StatelessWidget {
   const EchoCardHeader({
     super.key,
-    required this.icon,
+    this.icon,
+    this.vector,
     required this.title,
     this.subtitle,
     this.trailing,
     this.largeTitle = false,
     this.titleHeight,
     this.subtitleGap,
-  });
+  }) : assert(
+          (icon != null ? 1 : 0) + (vector != null ? 1 : 0) == 1,
+          'EchoCardHeader: icon / vector 必须二选一',
+        );
 
-  final IconData icon;
+  final IconData? icon;
+  final MiuixVectorIcon? vector;
   final String title;
   final String? subtitle;
   final Widget? trailing;
@@ -408,11 +427,12 @@ class EchoCardHeader extends StatelessWidget {
           width: EchoUiSpec.leadingBoxSize,
           height: EchoUiSpec.leadingBoxSize,
           decoration: BoxDecoration(
-            color: colors.surfaceContainerHigh,
+            color: colors.primary.withValues(alpha: 0.10),
             borderRadius: BorderRadius.circular(EchoUiSpec.chipCornerRadius),
           ),
           child: EchoIcon(
             icon: icon,
+            vector: vector,
             size: EchoUiSpec.iconSizeCard,
             selected: true,
           ),
@@ -455,12 +475,17 @@ class EchoCardHeader extends StatelessWidget {
 class EchoEmptyState extends StatelessWidget {
   const EchoEmptyState({
     super.key,
-    required this.icon,
+    this.icon,
+    this.vector,
     required this.title,
     this.subtitle,
-  });
+  }) : assert(
+          (icon != null ? 1 : 0) + (vector != null ? 1 : 0) == 1,
+          'EchoEmptyState: icon / vector 必须二选一',
+        );
 
-  final IconData icon;
+  final IconData? icon;
+  final MiuixVectorIcon? vector;
   final String title;
   final String? subtitle;
 
@@ -480,12 +505,13 @@ class EchoEmptyState extends StatelessWidget {
               width: EchoUiSpec.leadingBoxSize + EchoUiSpec.spaceSm,
               height: EchoUiSpec.leadingBoxSize + EchoUiSpec.spaceSm,
               decoration: BoxDecoration(
-                color: colors.surfaceContainerHigh,
+                color: colors.primary.withValues(alpha: 0.10),
                 borderRadius:
                     BorderRadius.circular(EchoUiSpec.cardCornerRadius),
               ),
               child: EchoIcon(
                 icon: icon,
+                vector: vector,
                 size: EchoUiSpec.iconSizeCard,
               ),
             ),
@@ -650,7 +676,7 @@ class _FileContent extends StatelessWidget {
                       BorderRadius.circular(EchoUiSpec.chipCornerRadius),
                 ),
                 child: MiuixIcon(
-                  icon: Icons.insert_drive_file_outlined,
+                  vector: MiuixIcons.os4.file,
                   tint: foreground,
                   size: EchoUiSpec.iconSizeButton,
                 ),
@@ -694,10 +720,10 @@ class _FileContent extends StatelessWidget {
               ),
               if (canDownload) ...[
                 const SizedBox(width: EchoUiSpec.spaceSm),
-                Icon(
-                  Icons.download_rounded,
+                MiuixIcon(
+                  vector: MiuixIcons.os4.download,
                   size: EchoUiSpec.iconSizeButton,
-                  color: metaForeground,
+                  tint: metaForeground,
                 ),
               ],
             ],
@@ -720,9 +746,9 @@ class _FileContent extends StatelessWidget {
                     color: Color(0xFFD93025),
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(
-                    Icons.error_outline,
-                    color: Colors.white,
+                  child: MiuixIcon(
+                    vector: MiuixIcons.os4.report,
+                    tint: Colors.white,
                     size: 14,
                   ),
                 ),
@@ -741,7 +767,8 @@ Future<bool?> showEchoConfirmDialog(
   required String message,
   String confirmText = '确定',
   String cancelText = '取消',
-  IconData icon = Icons.info_outline,
+  IconData? icon,
+  MiuixVectorIcon? vector,
   double? confirmButtonWidth,
 }) {
   return showDialog<bool>(
@@ -751,6 +778,7 @@ Future<bool?> showEchoConfirmDialog(
     routeSettings: RouteSettings(name: 'EchoConfirmDialog', arguments: title),
     builder: (context) => EchoConfirmDialog(
       icon: icon,
+      vector: vector,
       title: title,
       message: message,
       confirmText: confirmText,
@@ -766,7 +794,8 @@ Future<T?> showEchoAlertDialog<T>(
   required String title,
   required String message,
   String actionText = '知道了',
-  IconData icon = Icons.info_outline,
+  IconData? icon,
+  MiuixVectorIcon? vector,
   bool barrierDismissible = true,
   T? result,
 }) {
@@ -777,6 +806,7 @@ Future<T?> showEchoAlertDialog<T>(
     routeSettings: RouteSettings(name: 'EchoAlertDialog', arguments: title),
     builder: (context) => EchoAlertDialog<T>(
       icon: icon,
+      vector: vector,
       title: title,
       message: message,
       actionText: actionText,
@@ -796,20 +826,20 @@ class EchoDialogSpec {
   /// 卡片最大宽度（Miuix `MiuixDialogDefaults.maxWidth = 420`）。
   static const double maxWidth = 420;
 
-  /// 卡片圆角：与原更新公告弹窗一致。
-  static const double cornerRadius = EchoUiSpec.cardCornerRadius;
+  /// 卡片圆角（HyperOS 4 大圆角弹窗）。
+  static const double cornerRadius = 28;
 
   /// 卡片内边距：与原更新公告弹窗一致。
-  static const EdgeInsets insideMargin = EdgeInsets.all(EchoUiSpec.spaceLg);
+  static const EdgeInsets insideMargin = EdgeInsets.all(20);
 
   /// 内容较短时允许的最大高度占视口比例，超出后正文滚动。
   static const double maxHeightRatio = 0.72;
 
   /// 弹窗标题字号：比页面主标题收敛一档，避免小屏弹窗显得拥挤。
-  static const double titleFontSize = 16;
+  static const double titleFontSize = 17;
 
   /// 弹窗正文字号：长公告与确认文案统一使用更紧凑的阅读字号。
-  static const double messageFontSize = 14;
+  static const double messageFontSize = 15;
 
   /// 弹窗操作按钮字号，与登录、查看公告等主按钮使用同一文字规格。
   static const double actionFontSize = 17;
@@ -824,13 +854,13 @@ class EchoDialogSpec {
   static const double compactActionHeight = 48;
 
   /// 标题与正文之间的间距。
-  static const double titleMessageGap = 12;
+  static const double titleMessageGap = 10;
 
   /// 正文与按钮行之间的间距：与原更新公告弹窗一致。
-  static const double messageActionsGap = EchoUiSpec.spaceLg;
+  static const double messageActionsGap = 20;
 
   /// 按钮之间的横向间距。
-  static const double actionGap = 8;
+  static const double actionGap = 10;
 
   /// 双按钮行在卡片内的对齐方式（右对齐，与 Miuix 确认弹窗一致）。
   static const MainAxisAlignment actionsAlignment = MainAxisAlignment.end;
@@ -923,13 +953,15 @@ class EchoDialogScaffold extends StatelessWidget {
     super.key,
     required this.title,
     required this.content,
-    this.icon = Icons.info_outline,
+    this.icon,
+    this.vector,
     this.actions,
   });
 
   final String title;
   final Widget content;
   final IconData? icon;
+  final MiuixVectorIcon? vector;
   final Widget? actions;
 
   /// 公告同款通栏主按钮；文字在按钮内居中，字号和字重与登录、查看公告一致。
@@ -1015,9 +1047,10 @@ class EchoDialogScaffold extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    if (icon != null) ...[
+                    if (icon != null || vector != null) ...[
                       EchoIcon(
-                        icon: icon!,
+                        icon: icon,
+                        vector: vector,
                         size: EchoUiSpec.iconSizeCard,
                         selected: true,
                       ),
@@ -1054,11 +1087,13 @@ class EchoConfirmDialog extends StatelessWidget {
     required this.message,
     required this.confirmText,
     required this.cancelText,
-    this.icon = Icons.info_outline,
+    this.icon,
+    this.vector,
     this.confirmButtonWidth,
   });
 
-  final IconData icon;
+  final IconData? icon;
+  final MiuixVectorIcon? vector;
   final String title;
   final String message;
   final String confirmText;
@@ -1069,6 +1104,7 @@ class EchoConfirmDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     return EchoDialogScaffold(
       icon: icon,
+      vector: vector,
       title: title,
       content: EchoDialogMessage(message),
       actions: Row(
@@ -1099,11 +1135,13 @@ class EchoAlertDialog<T> extends StatelessWidget {
     required this.title,
     required this.message,
     required this.actionText,
-    this.icon = Icons.info_outline,
+    this.icon,
+    this.vector,
     this.result,
   });
 
-  final IconData icon;
+  final IconData? icon;
+  final MiuixVectorIcon? vector;
   final String title;
   final String message;
   final String actionText;
@@ -1113,6 +1151,7 @@ class EchoAlertDialog<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     return EchoDialogScaffold(
       icon: icon,
+      vector: vector,
       title: title,
       content: EchoDialogMessage(message),
       actions: EchoDialogScaffold.fullWidthAction(
@@ -1120,6 +1159,39 @@ class EchoAlertDialog<T> extends StatelessWidget {
         label: actionText,
         onPressed: () => Navigator.of(context).pop(result),
       ),
+    );
+  }
+}
+
+/// HyperOS 4 二级页顶栏：玻璃标题栏配玻璃返回按钮，返回行为与旧导航图标一致。
+class EchoPageTopBar extends StatelessWidget {
+  const EchoPageTopBar({
+    super.key,
+    required this.title,
+    this.back = true,
+    this.actions = const <Widget>[],
+  });
+
+  final String title;
+  final bool back;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    return MiuixGlassTopAppBar(
+      title: title,
+      actions: actions,
+      navigationIcon: back
+          ? MiuixGlassIconButton(
+              tooltip: '返回',
+              semanticLabel: '返回',
+              onPressed: () => Navigator.of(context).maybePop(),
+              child: MiuixIcon(
+                vector: MiuixIcons.os4.chevronBackward,
+                size: EchoUiSpec.iconSizeCard,
+              ),
+            )
+          : null,
     );
   }
 }

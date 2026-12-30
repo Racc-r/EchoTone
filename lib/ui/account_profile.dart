@@ -356,17 +356,7 @@ class _AccountLoginPageState extends State<AccountLoginPage>
   Widget build(BuildContext context) {
     return MiuixScaffold(
       snackbarHost: NativeFallback.buildSnackbarHost(),
-      topBar: MiuixSmallTopAppBar(
-        title: '账号登录',
-        navigationIcon: IconButton(
-          tooltip: '返回',
-          onPressed: () => Navigator.of(context).maybePop(),
-          icon: const EchoIcon(
-            icon: Icons.chevron_left,
-            size: EchoUiSpec.iconSizeCard,
-          ),
-        ),
-      ),
+      topBar: const EchoPageTopBar(title: '账号登录'),
       content: (padding) => EchoResponsiveBody(
         scaffoldPadding: padding,
         constraints: BoxConstraints.tight(MediaQuery.sizeOf(context)),
@@ -397,8 +387,8 @@ class _AccountLoginPageState extends State<AccountLoginPage>
                               borderRadius: BorderRadius.circular(
                                   EchoUiSpec.chipCornerRadius),
                             ),
-                            child: const EchoIcon(
-                              icon: Icons.account_circle_outlined,
+                            child: EchoIcon(
+                              vector: MiuixIcons.os4.contactsCircle,
                               size: EchoUiSpec.iconSizeCard,
                               selected: true,
                             ),
@@ -433,8 +423,8 @@ class _AccountLoginPageState extends State<AccountLoginPage>
                                             child: child,
                                           );
                                         },
-                                        child: const EchoIcon(
-                                          icon: Icons.swap_horiz_outlined,
+                                        child: EchoIcon(
+                                          vector: MiuixIcons.os4.replace,
                                           size: EchoUiSpec.iconSizeButton,
                                         ),
                                       ),
@@ -497,10 +487,10 @@ class _AccountLoginPageState extends State<AccountLoginPage>
                                   controller: _identifier,
                                   keyboardType: TextInputType.text,
                                   label: '用户名',
-                                  leadingIcon: const Padding(
+                                  leadingIcon: Padding(
                                     padding:
                                         EdgeInsets.only(left: 12, right: 10),
-                                    child: EchoIcon(icon: Icons.person_outline),
+                                    child: EchoIcon(vector: MiuixIcons.os4.contactsCircle),
                                   ),
                                   singleLine: true,
                                 ),
@@ -510,10 +500,10 @@ class _AccountLoginPageState extends State<AccountLoginPage>
                                   obscureText: _obscurePassword,
                                   keyboardType: TextInputType.visiblePassword,
                                   label: '密码',
-                                  leadingIcon: const Padding(
+                                  leadingIcon: Padding(
                                     padding:
                                         EdgeInsets.only(left: 12, right: 10),
-                                    child: EchoIcon(icon: Icons.lock_outline),
+                                    child: EchoIcon(vector: MiuixIcons.os4.lock),
                                   ),
                                   trailingIcon: Padding(
                                     padding: const EdgeInsets.only(right: 12),
@@ -522,9 +512,9 @@ class _AccountLoginPageState extends State<AccountLoginPage>
                                       onTap: () => setState(() =>
                                           _obscurePassword = !_obscurePassword),
                                       child: EchoIcon(
-                                        icon: _obscurePassword
-                                            ? Icons.visibility_outlined
-                                            : Icons.visibility_off_outlined,
+                                        vector: _obscurePassword
+                                            ? MiuixIcons.os4.show
+                                            : MiuixIcons.os4.hide,
                                         size: EchoUiSpec.iconSizeCard,
                                       ),
                                     ),
@@ -541,11 +531,11 @@ class _AccountLoginPageState extends State<AccountLoginPage>
                                   controller: _identifier,
                                   keyboardType: TextInputType.emailAddress,
                                   label: '手机号 / 邮箱',
-                                  leadingIcon: const Padding(
+                                  leadingIcon: Padding(
                                     padding:
                                         EdgeInsets.only(left: 12, right: 10),
                                     child: EchoIcon(
-                                        icon: Icons.alternate_email_outlined),
+                                        vector: MiuixIcons.os4.email),
                                   ),
                                   singleLine: true,
                                 ),
@@ -557,11 +547,11 @@ class _AccountLoginPageState extends State<AccountLoginPage>
                                         controller: _code,
                                         keyboardType: TextInputType.number,
                                         label: '验证码',
-                                        leadingIcon: const Padding(
+                                        leadingIcon: Padding(
                                           padding: EdgeInsets.only(
                                               left: 12, right: 10),
                                           child: EchoIcon(
-                                              icon: Icons.sms_outlined),
+                                              vector: MiuixIcons.os4.messages),
                                         ),
                                         singleLine: true,
                                       ),
@@ -616,8 +606,8 @@ class _AccountLoginPageState extends State<AccountLoginPage>
                               ),
                               const SizedBox(width: EchoUiSpec.spaceSm),
                             ],
-                            const EchoIcon(
-                              icon: Icons.login_outlined,
+                            EchoIcon(
+                              vector: MiuixIcons.os4.import,
                               size: EchoUiSpec.iconSizeButton,
                             ),
                             const SizedBox(width: EchoUiSpec.spaceSm),
@@ -631,11 +621,11 @@ class _AccountLoginPageState extends State<AccountLoginPage>
                       width: double.infinity,
                       child: EchoButton(
                         onPressed: _busy ? null : _openRegister,
-                        child: const Row(
+                        child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             EchoIcon(
-                              icon: Icons.person_add_outlined,
+                              vector: MiuixIcons.os4.addCircle,
                               size: EchoUiSpec.iconSizeButton,
                             ),
                             SizedBox(width: EchoUiSpec.spaceSm),
@@ -829,7 +819,7 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
       title: '确认绑定无误',
       message: echoBindImmutableNotice,
       actionText: '确认手机号/邮箱绑定无误',
-      icon: Icons.link_outlined,
+      vector: MiuixIcons.os4.link,
       barrierDismissible: false,
       result: true,
     );
@@ -928,16 +918,8 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
   @override
   Widget build(BuildContext context) {
     return MiuixScaffold(
-      topBar: MiuixSmallTopAppBar(
+      topBar: EchoPageTopBar(
         title: _isChangePassword ? '修改密码' : '注册账号',
-        navigationIcon: IconButton(
-          tooltip: '返回',
-          onPressed: () => Navigator.of(context).maybePop(),
-          icon: const EchoIcon(
-            icon: Icons.chevron_left,
-            size: EchoUiSpec.iconSizeCard,
-          ),
-        ),
       ),
       snackbarHost: NativeFallback.buildSnackbarHost(),
       content: (padding) => EchoResponsiveBody(
@@ -955,9 +937,9 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 EchoCardHeader(
-                  icon: _isChangePassword
-                      ? Icons.lock_outline
-                      : Icons.person_add_outlined,
+                  vector: _isChangePassword
+                      ? MiuixIcons.os4.lock
+                      : MiuixIcons.os4.addCircle,
                   title: _isChangePassword ? '设置新密码' : '注册EchoTone账号',
                   subtitle: _isChangePassword
                       ? null
@@ -968,9 +950,9 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
                   controller: _identifier,
                   keyboardType: TextInputType.emailAddress,
                   label: '手机号 / 邮箱',
-                  leadingIcon: const Padding(
+                  leadingIcon: Padding(
                     padding: EdgeInsets.only(left: 12, right: 10),
-                    child: EchoIcon(icon: Icons.alternate_email_outlined),
+                    child: EchoIcon(vector: MiuixIcons.os4.email),
                   ),
                   singleLine: true,
                 ),
@@ -993,9 +975,9 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
                             controller: _code,
                             keyboardType: TextInputType.number,
                             label: '验证码',
-                            leadingIcon: const Padding(
+                            leadingIcon: Padding(
                               padding: EdgeInsets.only(left: 12, right: 10),
-                              child: EchoIcon(icon: Icons.sms_outlined),
+                              child: EchoIcon(vector: MiuixIcons.os4.messages),
                             ),
                             singleLine: true,
                           ),
@@ -1025,9 +1007,9 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
                   obscureText: _obscurePassword,
                   keyboardType: TextInputType.visiblePassword,
                   label: _isChangePassword ? '填写新密码' : '密码',
-                  leadingIcon: const Padding(
+                  leadingIcon: Padding(
                     padding: EdgeInsets.only(left: 12, right: 10),
-                    child: EchoIcon(icon: Icons.lock_outline),
+                    child: EchoIcon(vector: MiuixIcons.os4.lock),
                   ),
                   trailingIcon: Padding(
                     padding: const EdgeInsets.only(right: 12),
@@ -1036,9 +1018,9 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
                       onTap: () =>
                           setState(() => _obscurePassword = !_obscurePassword),
                       child: EchoIcon(
-                        icon: _obscurePassword
-                            ? Icons.visibility_outlined
-                            : Icons.visibility_off_outlined,
+                        vector: _obscurePassword
+                            ? MiuixIcons.os4.show
+                            : MiuixIcons.os4.hide,
                         size: EchoUiSpec.iconSizeCard,
                       ),
                     ),
@@ -1060,9 +1042,9 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
                   obscureText: _obscureConfirm,
                   keyboardType: TextInputType.visiblePassword,
                   label: _isChangePassword ? '确认新密码' : '确认密码',
-                  leadingIcon: const Padding(
+                  leadingIcon: Padding(
                     padding: EdgeInsets.only(left: 12, right: 10),
-                    child: EchoIcon(icon: Icons.lock_outline),
+                    child: EchoIcon(vector: MiuixIcons.os4.lock),
                   ),
                   trailingIcon: Padding(
                     padding: const EdgeInsets.only(right: 12),
@@ -1071,9 +1053,9 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
                       onTap: () =>
                           setState(() => _obscureConfirm = !_obscureConfirm),
                       child: EchoIcon(
-                        icon: _obscureConfirm
-                            ? Icons.visibility_outlined
-                            : Icons.visibility_off_outlined,
+                        vector: _obscureConfirm
+                            ? MiuixIcons.os4.show
+                            : MiuixIcons.os4.hide,
                         size: EchoUiSpec.iconSizeCard,
                       ),
                     ),
@@ -1134,8 +1116,8 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
                           ),
                           const SizedBox(width: EchoUiSpec.spaceSm),
                         ],
-                        const EchoIcon(
-                          icon: Icons.check_outlined,
+                        EchoIcon(
+                          vector: MiuixIcons.os4.ok,
                           size: EchoUiSpec.iconSizeButton,
                         ),
                         const SizedBox(width: EchoUiSpec.spaceSm),
@@ -1333,7 +1315,7 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
 
   Widget _buildContactField({
     required String label,
-    required IconData icon,
+    required MiuixVectorIcon vector,
     required TextEditingController controller,
     required bool bound,
     required VoidCallback onBind,
@@ -1345,7 +1327,7 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
       useLabelAsPlaceholder: !bound,
       leadingIcon: Padding(
         padding: const EdgeInsets.only(left: 12, right: 10),
-        child: EchoIcon(icon: icon),
+        child: EchoIcon(vector: vector),
       ),
       trailingIcon: bound
           ? null
@@ -1367,8 +1349,8 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const EchoCardHeader(
-            icon: Icons.badge_outlined,
+          EchoCardHeader(
+            vector: MiuixIcons.os4.contactsCircle,
             title: '基础资料',
           ),
           const SizedBox(height: EchoUiSpec.spaceLg),
@@ -1376,9 +1358,9 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
             controller: _nickname,
             keyboardType: TextInputType.name,
             label: '昵称',
-            leadingIcon: const Padding(
+            leadingIcon: Padding(
               padding: EdgeInsets.only(left: 12, right: 10),
-              child: EchoIcon(icon: Icons.badge_outlined),
+              child: EchoIcon(vector: MiuixIcons.os4.contactsCircle),
             ),
             singleLine: true,
           ),
@@ -1388,9 +1370,9 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
             enabled: false,
             keyboardType: TextInputType.text,
             label: '用户名',
-            leadingIcon: const Padding(
+            leadingIcon: Padding(
               padding: EdgeInsets.only(left: 12, right: 10),
-              child: EchoIcon(icon: Icons.alternate_email_outlined),
+              child: EchoIcon(vector: MiuixIcons.os4.email),
             ),
             singleLine: true,
           ),
@@ -1398,9 +1380,9 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
           MiuixTextField(
             controller: _bio,
             label: '个人简介',
-            leadingIcon: const Padding(
+            leadingIcon: Padding(
               padding: EdgeInsets.only(left: 12, right: 10),
-              child: EchoIcon(icon: Icons.notes_outlined),
+              child: EchoIcon(vector: MiuixIcons.os4.notes),
             ),
             minLines: 1,
             maxLines: 2,
@@ -1430,8 +1412,8 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
                     ),
                     const SizedBox(width: EchoUiSpec.spaceSm),
                   ],
-                  const EchoIcon(
-                    icon: Icons.check_outlined,
+                  EchoIcon(
+                    vector: MiuixIcons.os4.ok,
                     size: EchoUiSpec.iconSizeButton,
                   ),
                   const SizedBox(width: EchoUiSpec.spaceSm),
@@ -1454,14 +1436,14 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const EchoCardHeader(
-                icon: Icons.manage_accounts_outlined,
+              EchoCardHeader(
+                vector: MiuixIcons.os4.contactsCircle,
                 title: '账号信息',
               ),
               const SizedBox(height: EchoUiSpec.spaceLg),
               _buildContactField(
                 label: '手机号',
-                icon: Icons.phone_outlined,
+                vector: MiuixIcons.os4.phone,
                 controller: _phone,
                 bound: _profile.phone.isNotEmpty,
                 onBind: () => _openBindGuide('手机号'),
@@ -1469,7 +1451,7 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
               const SizedBox(height: EchoUiSpec.spaceLg),
               _buildContactField(
                 label: '邮箱',
-                icon: Icons.alternate_email_outlined,
+                vector: MiuixIcons.os4.email,
                 controller: _email,
                 bound: _profile.email.isNotEmpty,
                 onBind: () => _openBindGuide('邮箱'),
@@ -1484,11 +1466,11 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
                 width: double.infinity,
                 child: EchoButton(
                   onPressed: _openChangePassword,
-                  child: const Row(
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       EchoIcon(
-                        icon: Icons.lock_outline,
+                        vector: MiuixIcons.os4.lock,
                         size: EchoUiSpec.iconSizeButton,
                       ),
                       SizedBox(width: EchoUiSpec.spaceSm),
@@ -1502,11 +1484,11 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
                 width: double.infinity,
                 child: EchoButton(
                   onPressed: _logout,
-                  child: const Row(
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       EchoIcon(
-                        icon: Icons.logout_outlined,
+                        vector: MiuixIcons.os4.back,
                         size: EchoUiSpec.iconSizeButton,
                       ),
                       SizedBox(width: EchoUiSpec.spaceSm),
@@ -1523,8 +1505,8 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const EchoCardHeader(
-                icon: Icons.gavel_outlined,
+              EchoCardHeader(
+                vector: MiuixIcons.os4.report,
                 title: '注销账号',
                 subtitle: '注销后将一并退出登录。账号注销后将无法恢复，请再三确认是否进行注销账号操作。',
               ),
@@ -1533,11 +1515,11 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
                 width: double.infinity,
                 child: EchoButton(
                   onPressed: _agreed ? _revokeConsent : null,
-                  child: const Row(
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       EchoIcon(
-                        icon: Icons.block_outlined,
+                        vector: MiuixIcons.os4.blocklist,
                         size: EchoUiSpec.iconSizeButton,
                       ),
                       SizedBox(width: EchoUiSpec.spaceSm),
@@ -1556,17 +1538,7 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
   @override
   Widget build(BuildContext context) {
     return MiuixScaffold(
-      topBar: MiuixSmallTopAppBar(
-        title: '个人信息',
-        navigationIcon: IconButton(
-          tooltip: '返回',
-          onPressed: () => Navigator.of(context).maybePop(),
-          icon: const EchoIcon(
-            icon: Icons.chevron_left,
-            size: EchoUiSpec.iconSizeCard,
-          ),
-        ),
-      ),
+      topBar: const EchoPageTopBar(title: '个人信息'),
       snackbarHost: NativeFallback.buildSnackbarHost(),
       content: (padding) => EchoResponsiveBody(
         scaffoldPadding: padding,
@@ -1606,17 +1578,7 @@ class FriendsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MiuixScaffold(
-      topBar: MiuixSmallTopAppBar(
-        title: '好友',
-        navigationIcon: IconButton(
-          tooltip: '返回',
-          onPressed: () => Navigator.of(context).maybePop(),
-          icon: const EchoIcon(
-            icon: Icons.chevron_left,
-            size: EchoUiSpec.iconSizeCard,
-          ),
-        ),
-      ),
+      topBar: const EchoPageTopBar(title: '好友'),
       content: (padding) => EchoResponsiveBody(
         scaffoldPadding: padding,
         constraints: BoxConstraints.tight(MediaQuery.sizeOf(context)),
@@ -1627,17 +1589,17 @@ class FriendsPage extends StatelessWidget {
             context,
             BoxConstraints.tight(MediaQuery.sizeOf(context)),
           ),
-          child: const EchoCard(
+          child: EchoCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 EchoCardHeader(
-                  icon: Icons.group_outlined,
+                  vector: MiuixIcons.os4.community,
                   title: '好友',
                 ),
                 SizedBox(height: EchoUiSpec.spaceLg),
                 EchoEmptyState(
-                  icon: Icons.group_outlined,
+                  vector: MiuixIcons.os4.community,
                   title: '暂无好友',
                   subtitle: '登录后可通过唯一用户 ID 添加好友。',
                 ),
