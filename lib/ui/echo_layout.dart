@@ -4,6 +4,52 @@ import 'package:flutter_miuix/miuix.dart';
 import '../core/adaptive_layout.dart';
 import 'echo_ui.dart';
 
+/// 首页大标题可折叠的单页滚动容器。
+///
+/// 当页面内容不足一屏时，滚动视图会缩到内容高度，导致没有滚动行程、顶栏
+/// 收不到滚动通知；这里给内容补足 [minScrollRange] 的最小可滚动距离，
+/// 同时不改变内容的正常布局。
+class EchoCollapsiblePageScroll extends StatelessWidget {
+  const EchoCollapsiblePageScroll({
+    super.key,
+    required this.padding,
+    required this.child,
+    this.physics,
+    this.controller,
+    this.minScrollRange = 0,
+  });
+
+  final EdgeInsetsGeometry padding;
+  final Widget child;
+  final ScrollPhysics? physics;
+  final ScrollController? controller;
+  final double minScrollRange;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final minHeight = constraints.hasBoundedHeight
+            ? (constraints.maxHeight +
+                      minScrollRange -
+                      padding.vertical)
+                  .clamp(0.0, double.infinity)
+                  .toDouble()
+            : 0.0;
+        return SingleChildScrollView(
+          controller: controller,
+          padding: padding,
+          physics: physics,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: minHeight),
+            child: child,
+          ),
+        );
+      },
+    );
+  }
+}
+
 /// 首页与二级页共用的响应式页面骨架。
 ///
 /// 安全区、透明 Material、水平边距、内容最大宽度和底部留白统一取自

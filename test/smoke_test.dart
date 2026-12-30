@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:remote_control_app/core/platform_compatibility.dart';
 import 'package:remote_control_app/main.dart';
 import 'package:remote_control_app/ui/echo_layout.dart';
+import 'package:remote_control_app/widgets/echo_glass_navigation_bar.dart';
 
 void main() {
   test('Android 15 为 Material 降级边界，API 34 降级、API 35 保留当前界面', () {
@@ -25,7 +26,7 @@ void main() {
 
     await tester.pumpWidget(const RemoteControlApp());
     expect(find.text('开发中版本，可能有异常问题，请及时反馈'), findsNothing);
-    expect(find.byType(MiuixGlassNavigationBar), findsOneWidget);
+    expect(find.byType(EchoGlassNavigationBar), findsOneWidget);
 
     final portraitControlTitle = find.text('控制设备');
     expect(
@@ -50,7 +51,7 @@ void main() {
     expect(
       find.ancestor(
         of: landscapeControlTitle,
-        matching: find.byType(MiuixTopAppBar),
+        matching: find.byType(MiuixGlassTopAppBar),
       ),
       findsOneWidget,
     );
@@ -68,7 +69,7 @@ void main() {
         expect(
           find.ancestor(
             of: find.text('赞赏'),
-            matching: find.byType(ListView),
+            matching: find.byType(EchoCollapsiblePageScroll),
           ),
           findsOneWidget,
         );
