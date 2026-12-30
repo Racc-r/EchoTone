@@ -640,14 +640,34 @@ Debug 私有 Release 处理：
 - 本次没有创建公开 Release，也没有填写 Release 公告或更新日志；Release APK 仅作为本地附件交付。
 - 构建后已还原 Rust 产物覆盖的 `android/app/src/main/jniLibs`，`git status` 仅剩未跟踪的 `backend/`，未把二进制构建产物或后端目录加入前端提交。
 
-### 9.8 2026-12-30 预测返回开关标题增加 Beta 标记
+### 9.8 2026-12-30 预测返回开关标题调整为“预测性返回动画（Beta）”
 
-用户先要求在“手势”后加括号 Beta，随后明确要求使用全角括号。最终设置页第一条开关标题为“预测性返回手势（Beta）”。
+用户先要求在“手势”后加括号 Beta，随后明确要求使用全角括号；之后又纠正名称：“预测性返回动画，不是预测性返回手势”。最终设置页第一条开关标题为“预测性返回动画（Beta）”。
 
 - 修改文件：`lib/main.dart` 的 `_buildPredictiveBackCard()`。
 - 仅修改展示文案，不改变开关逻辑、导航检测、返回接管策略、布局、字号、对齐方式或版本号。
+- 内部文件名、MethodChannel、状态字段和持久化键仍沿用 `back_gesture` / `predictiveBackEnabled`，避免无意义迁移；它们表示“预测返回能力”，不代表 UI 文案。
 - 针对性分析：`flutter analyze lib/main.dart --no-pub` 无 error/warning，仅有项目既有 `package:flutter/material.dart` 废弃 info。
-- 本轮未重新打包；如需 APK，应按当轮明确的版本号和上传范围执行。
+
+### 9.9 2026-12-30 标题改名后的第二次同版本重建包
+
+用户要求改完标题后重新打包，并明确选择继续沿用 72/106；Debug 上传私有 GitHub Release，Release 只作为附件交付。
+
+- 构建目录：`/home/user/Doubao/chats/38457817466959362/echotone-release-builds/build-261230-back-animation-rebuild2/`
+- 构建日志：`/home/user/Doubao/chats/38457817466959362/build-261230-back-animation-rebuild2.log`
+- Debug APK：`EchoTone-BETA-0.1.0.0-72.0.1.apk`
+  - 包名：`com.qikexing.echotone.debug`
+  - 校验：`versionCode=72`，`versionName=BETA-0.1.0.0-72.0.1`
+  - SHA-256：`f2fc5b8056c4b6d1dddee3533f624a663ef013fe5c6830214652c64ce1b4abf9`
+- Release APK：`EchoTone-BETA-0.1.0.6-261230.0.1.apk`
+  - 包名：`com.qikexing.echotone`
+  - 校验：`versionCode=106`，`versionName=BETA-0.1.0.6-261230.0.1`
+  - SHA-256：`206c7395fff41a5a89d164a0b95c12146d5b771268ceedd6bab1b0013e907ff0`
+- Debug 私有 Release 仍为 `BETA-0.1.0.0-72.0.1`：`https://github.com/Racc-r/EchoTone_debug/releases/tag/BETA-0.1.0.0-72.0.1`
+- 为保留旧产物，本次上传前把上一个“预测性返回手势（Beta）”重建包归档为 `EchoTone-BETA-0.1.0.0-72.0.1-gesture-beta.apk`，SHA-256 为 `d5dc6d0e971d62958af5bdec95aa06271361cfaa6f14906e276f4034bb01b605`；更早的初始包仍保留为 `EchoTone-BETA-0.1.0.0-72.0.1-initial.apk`。
+- 本次标准资产上传后已重新下载校验，SHA-256 与本地最终 Debug APK 一致。
+- 未创建公开 Release，未填写 Release 公告或更新日志；Release APK 仅作为附件交付。
+- 构建后已还原 Rust 产物覆盖的 `android/app/src/main/jniLibs`，`git status` 仅剩未跟踪的 `backend/`。
 
 ## 10. 测试与验收清单
 
@@ -691,7 +711,7 @@ Debug 私有 Release 处理：
 - [ ] 公告阅读倒计时、滚动到底和返回拦截符合预期；
 - [ ] 双按钮在小屏和长文案下不裁切、不溢出；
 - [ ] 预测性返回开关仅在 Android 13+ 全面屏手势下出现，默认关闭；三键/两键下隐藏且不生效；
-- [ ] 预测性返回卡片无图标、无副标题，标题与开关垂直居中，标题左缘与下方卡片图标左缘对齐；
+- [ ] 预测性返回动画卡片标题为“预测性返回动画（Beta）”，无图标、无副标题，标题与开关垂直居中，标题左缘与下方卡片图标左缘对齐；
 - [ ] 开启后二级页滑动返回有跟随手指的预测转场，中途取消可回弹，关闭后恢复普通返回；
 - [ ] 更新检测、非法下载地址拦截和系统浏览器跳转正确。
 

@@ -4092,7 +4092,7 @@ class _SettingsPageState extends State<_SettingsPage> {
         children: [
           const Expanded(
             child: EchoText(
-              '预测性返回手势（Beta）',
+              '预测性返回动画（Beta）',
               fontSize: 16,
               fontWeight: EchoUiSpec.fontWeightTitle,
             ),
