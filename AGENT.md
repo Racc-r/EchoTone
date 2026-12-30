@@ -876,6 +876,43 @@ Debug 私有 Release 处理：
 - 双 APK 均通过 `aapt2 dump badging` 包名、版本号和版本名校验；Debug 远端下载哈希一致。
 - 仍需真机验收：Android 13+ 全面屏手势下预测返回跟手、取消/提交、入场中途接管、三键/两键隐藏、重启持久化；Release 包内公告展示、运行时版本号、更新检测和弹窗按钮宽度也建议真机确认。
 
+### 9.14 2026-12-31 HyperOS 4 UI 重做、代码等价重写与 0.2.0.0 版本构建
+
+#### 9.14.1 用户要求
+
+- 按 flutter_miuix / HyperOS 4 规范重做前端全部 UI 与页面：文字与功能不变，动画视觉表现不变，只修复动画/编译问题。
+- 审计特性分支没有被合入 main，并排查乱码。
+- 在不改变行为与功能的前提下重写/替换全部代码，去掉旧 AI 痕迹与乱码。
+- 最后将 Release 版本号改为 `BETA-0.2.0.0-270101.0.1`、VersionCode 改为 `200`，并在本机构建验证。
+
+#### 9.14.2 UI 重做
+
+- `lib/ui/echo_ui.dart`：卡片圆角 24、内边距 16、页面标题 20sp、正文 16sp、说明 13sp、前置图标容器 44、主色淡底图标容器；弹窗圆角 28、内边距 20、标题 17sp、正文 15sp。
+- 全部界面图标切换为 `MiuixIcons.os4` 矢量图标；`EchoIcon`、`EchoCardHeader`、`EchoEmptyState`、共享弹窗支持 `vector` 参数，旧的 `IconData` 调用一并迁移。
+- 新增 `EchoPageTopBar`（`MiuixGlassTopAppBar` + 玻璃返回按钮），登录、注册、个人信息、好友、设置、反馈、分享记录、协议、完善资料等全部二级页统一使用。
+- 首页顶栏改为 `MiuixGlassTopAppBar`；底部导航去掉手工胶囊外壳，直接使用 `MiuixGlassNavigationBar` 自己的 OS4 外形；侧边导航沿用 `MiuixNavigationRail`；旧 Android 系统仍走原有降级导航。
+- 共用标签栏由 `MiuixTabRow` 改为 `MiuixGlassSegmentedTabRow`；消息输入栏由 `MiuixCard` 改为 `EchoGlassPanel`；资料页菜单卡片改为 `MiuixArrowPreference`，设置页预测性返回开关改为 `MiuixSwitchPreference`。
+- 分支审计：`origin/feat/liquid-glass-non-xiaomi-sync` 未合入公开仓 main；Debug 仓历史的 `backend/v2-new-domain` 合并（PR #3）保持原状，未新增合入。三仓源码与文档未发现 UTF-8 解码失败或替换字符。
+
+#### 9.14.3 代码等价重写（进行中）
+
+- 已等价重写 23/52 个 Dart 文件：`verification_code`、`account_username`、`platform_compatibility`、`announcement_store`、`app_version`、`back_gesture_store`、`back_gesture_settings`、`content_audit`、`remote_service_controller`、`lan_socket_helpers`、`wifi_multicast_controller`、`adaptive_layout`、`native_fallback`、`update_checker`、`device_info`、`control_injection_controller`、`notification_controller`、`system_gesture_controller`、`ble_pairing`、`received_file_service`、`connection_history_store`、`permission_guard`、`feedback_service`。
+- 只改变写法、结构与注释，公开/私有 API、中文字符串、日志文案、常量、时序与异常处理保持不变；每批完成后执行 `flutter analyze` 与测试。
+- 派出的等价重写子代理因本机无可用沙箱后端（`landlock-run: exec failed: Exec format error`）且无法升级权限而全部未能执行；后续由主会话继续重写剩余文件。
+
+#### 9.14.4 版本与构建
+
+- 公开仓与 Debug 仓 `android/app/build.gradle.kts` 的 Release 版本改为 `versionCode = 200`、`versionName = BETA-0.2.0.0-270101.0.1`；`AppVersion` 兜底值同步为 200 / `BETA-0.2.0.0-270101.0.1`。Debug 版本配置（72 / `BETA-0.1.0.0-72.0.1`）本轮未改。
+- 本机执行 `flutter build apk --release --target-platform android-arm64 --no-pub` 成功，产物 38.5MB；`aapt2 dump badging` 校验 `name='com.qikexing.echotone' versionCode='200' versionName='BETA-0.2.0.0-270101.0.1'`。
+- 产物已复制到 `/sdcard/Download/DSH-Go/EchoTone-BETA-0.2.0.0-270101.0.1.apk`。用户未发送更新公告，因此未修改 Release 公告正文、未创建 GitHub Release、未打 tag、未上传 APK 到 Release。
+
+#### 9.14.5 验证与遗留
+
+- `flutter analyze` 无 error/warning，仅保留项目既有的 `package:flutter/material.dart` 弃用 info。
+- `flutter test -j 1` 全量 77/77 通过；并行运行全量测试时 `share_session_test.dart` 的“接收文件直接写入磁盘”偶发超时（等待 1 秒），单独运行及串行运行时通过。
+- Debug APK 在本轮 UI 改动后已构建成功（68.3 秒）；最终代码重写完成后还需重新构建验证并同步两仓。
+- 仍需完成：剩余 29 个 Dart 文件的等价重写、最终全量测试与构建、AGENT.md 与 README 收尾、两仓同步推送。
+
 ## 10. 测试与验收清单
 
 ### 10.1 提交前检查
