@@ -6,13 +6,9 @@ import 'device_info.dart';
 /// 避开旧版 MIUIX / 玻璃规范组件在部分 Android 13 机型上的显示异常。
 const int android15SdkInt = 35;
 
-/// API 级别低于 Android 15 时使用标准 Material 降级界面。
 bool useLegacyMaterialUi(int sdkInt) => sdkInt < android15SdkInt;
 
 /// 运行时平台兼容开关。
-///
-/// 初始化前若运行在 Android 上，先按降级界面处理，避免低版本机型首屏短暂使用
-/// 不兼容的玻璃或悬浮导航；非 Android 平台始终使用当前界面。
 class PlatformCompatibility {
   PlatformCompatibility._();
 

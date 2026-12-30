@@ -4,9 +4,6 @@ import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 
 /// 更新公告首次启动提示的本地状态。
-///
-/// 状态按公告内容指纹保存；公告正文变化后，即使旧版本已确认过，
-/// 新版本也会再次展示。
 class AnnouncementStore {
   AnnouncementStore._();
 
@@ -19,10 +16,10 @@ class AnnouncementStore {
     try {
       final file = await _stateFile();
       if (!file.existsSync()) return true;
-      final raw = jsonDecode(utf8.decode(file.readAsBytesSync()))
-          as Map<String, dynamic>;
-      if (raw['shown'] != true) return true;
-      return raw['contentKey'] != contentKey;
+      final data = jsonDecode(utf8.decode(file.readAsBytesSync()));
+      if (data is! Map<String, dynamic>) return true;
+      if (data['shown'] != true) return true;
+      return data['contentKey'] != contentKey;
     } catch (_) {
       return true;
     }
@@ -30,15 +27,11 @@ class AnnouncementStore {
 
   static Future<void> markShown(String contentKey) async {
     final file = await _stateFile();
-    await file.writeAsBytes(
-      utf8.encode(
-        jsonEncode({
-          'shown': true,
-          'contentKey': contentKey,
-          'shownAt': DateTime.now().toIso8601String(),
-        }),
-      ),
-      flush: true,
-    );
+    final payload = jsonEncode({
+      'shown': true,
+      'contentKey': contentKey,
+      'shownAt': DateTime.now().toIso8601String(),
+    });
+    await file.writeAsBytes(utf8.encode(payload), flush: true);
   }
 }

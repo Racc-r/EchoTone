@@ -2,10 +2,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 /// 当前安装包版本信息。
-///
-/// Android 端在启动时通过原生 PackageManager 读取真实的 versionName /
-/// versionCode，避免 Gradle 已更新但界面仍显示硬编码旧版本。构建时仍可通过
-/// `--dart-define=APP_VERSION_NAME=...` 和 `APP_VERSION_CODE=...` 注入覆盖值。
 class AppVersion {
   AppVersion._();
 
@@ -39,13 +35,10 @@ class AppVersion {
 
   static Future<void> ensureInitialized() async {
     if (_initialized) return;
-
     try {
-      final info =
-          await _channel.invokeMapMethod<String, dynamic>('getAppInfo');
+      final info = await _channel.invokeMapMethod<String, dynamic>('getAppInfo');
       final versionName = info?['versionName'] as String?;
       final versionCode = (info?['versionCode'] as num?)?.toInt();
-
       if (versionName != null && versionName.trim().isNotEmpty) {
         _runtimeVersionName = versionName.trim();
       }

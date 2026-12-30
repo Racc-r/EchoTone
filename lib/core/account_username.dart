@@ -1,15 +1,19 @@
 import 'dart:math';
 
+final RegExp _usernamePattern = RegExp(r'^[A-Za-z0-9_-]+$');
+final RegExp _invalidLocalPart = RegExp(r'[^a-z0-9_-]+');
+final RegExp _repeatedUnderscore = RegExp(r'_+');
+final RegExp _edgeUnderscore = RegExp(r'^_+|_+$');
+
 /// 校验注册完成页允许用户设置的用户名。
 String? validateRegistrationUsername(String value) {
   final username = value.trim();
   if (username.length < 3 || username.length > 24) {
     return '用户名需为 3–24 位';
   }
-  if (!RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(username)) {
-    return '用户名只能包含字母、数字、下划线和短横线';
-  }
-  return null;
+  return _usernamePattern.hasMatch(username)
+      ? null
+      : '用户名只能包含字母、数字、下划线和短横线';
 }
 
 /// 注册阶段还没有让用户填写用户名，而后端创建账号时会校验用户名。
@@ -21,9 +25,9 @@ String buildTemporaryUsername(String identifier, {Random? random}) {
       : identifier;
   var cleaned = localPart
       .toLowerCase()
-      .replaceAll(RegExp(r'[^a-z0-9_-]+'), '_')
-      .replaceAll(RegExp(r'_+'), '_')
-      .replaceAll(RegExp(r'^_+|_+$'), '');
+      .replaceAll(_invalidLocalPart, '_')
+      .replaceAll(_repeatedUnderscore, '_')
+      .replaceAll(_edgeUnderscore, '');
   if (cleaned.isEmpty) cleaned = 'user';
   if (cleaned.length > 12) cleaned = cleaned.substring(0, 12);
 
