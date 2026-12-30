@@ -227,7 +227,6 @@ class EchoIcon extends StatelessWidget {
     Icons.badge_outlined: MiuixIcons.os4.contactsCircle,
     Icons.group_outlined: MiuixIcons.os4.community,
     Icons.account_circle_outlined: MiuixIcons.os4.contactsCircle,
-    Icons.swap_horiz_outlined: MiuixIcons.os4.replace,
     Icons.person_add_outlined: MiuixIcons.os4.addCircle,
     Icons.link_outlined: MiuixIcons.os4.link,
     Icons.notes_outlined: MiuixIcons.os4.notes,

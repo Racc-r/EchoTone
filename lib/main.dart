@@ -1311,9 +1311,8 @@ class _HomePageState extends State<HomePage>
         final Widget highNavigation = Padding(
           padding: AdaptiveLayout.bottomBarPadding(constraints),
           child: MiuixGlassNavigationBar(
-            // 转场期间停止新增采样以避免 GPU 争抢，但必须保留最近一帧快照；
-            // 传 null 会让底栏在弹窗/二级页动画中途退化为实色兜底。
-            backdrop: _glassBackdropActive ? _navBackdrop : null,
+            // 预览底栏是实色白；关闭 backdrop 采样，避免玻璃叠出灰暗色。
+            backdrop: null,
             items: [
               MiuixGlassNavigationItem(
                 icon: EchoIcon(
