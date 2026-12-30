@@ -74,7 +74,7 @@ class EchoUiSpec {
   // ---------------------------------------------------------------------------
 
   /// 导航栏图标（底栏默认刻度 25；侧栏插槽由 FittedBox 等比容纳）。
-  static const double iconSizeNav = 24;
+  static const double iconSizeNav = 25;
 
   /// 卡片前置主图标。
   static const double iconSizeCard = 20;
@@ -500,6 +500,7 @@ class EchoCardHeader extends StatelessWidget {
         Container(
           width: EchoUiSpec.leadingBoxSize,
           height: EchoUiSpec.leadingBoxSize,
+          alignment: Alignment.center,
           decoration: BoxDecoration(
             color: colors.surfaceContainerHigh,
             borderRadius: BorderRadius.circular(EchoUiSpec.chipCornerRadius),
@@ -573,6 +574,7 @@ class EchoEmptyState extends StatelessWidget {
             Container(
               width: EchoUiSpec.leadingBoxSize + EchoUiSpec.spaceSm,
               height: EchoUiSpec.leadingBoxSize + EchoUiSpec.spaceSm,
+              alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: colors.surfaceContainerHigh,
                 borderRadius:
@@ -738,6 +740,7 @@ class _FileContent extends StatelessWidget {
               Container(
                 width: EchoUiSpec.leadingBoxSize * 0.84,
                 height: EchoUiSpec.leadingBoxSize * 0.84,
+                alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: foreground.withValues(alpha: 0.12),
                   borderRadius:

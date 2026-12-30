@@ -1310,46 +1310,63 @@ class _HomePageState extends State<HomePage>
 
         final Widget highNavigation = Padding(
           padding: AdaptiveLayout.bottomBarPadding(constraints),
-          child: MiuixGlassNavigationBar(
-            // 预览底栏是实色白；关闭 backdrop 采样，避免玻璃叠出灰暗色。
-            backdrop: null,
-            items: [
-              MiuixGlassNavigationItem(
-                icon: EchoIcon(
-                  icon: Icons.touch_app_outlined,
-                  vectorOverride: EchoSymbolIcons.screenMirroring,
-                  size: EchoUiSpec.iconSizeNav,
-                  selected: _bottomIndex == 0,
+          child: DefaultTextStyle.merge(
+            style: const TextStyle(
+              fontFamily: 'MiSans',
+              fontSize: 11,
+              fontWeight: FontWeight.w400,
+              height: 1.2,
+            ),
+            child: MiuixGlassNavigationBar(
+              // 预览底栏是实色白；关闭 backdrop 采样，避免玻璃叠出灰暗色。
+              backdrop: null,
+              items: [
+                MiuixGlassNavigationItem(
+                  icon: Align(
+                    alignment: Alignment.center,
+                    child: EchoIcon(
+                      icon: Icons.touch_app_outlined,
+                      vectorOverride: EchoSymbolIcons.screenMirroring,
+                      size: EchoUiSpec.iconSizeNav,
+                      selected: _bottomIndex == 0,
+                      label: '控制',
+                    ),
+                  ),
                   label: '控制',
+                  contentDescription: '控制',
                 ),
-                label: '控制',
-                contentDescription: '控制',
-              ),
-              MiuixGlassNavigationItem(
-                icon: EchoIcon(
-                  icon: Icons.screen_share_outlined,
-                  vectorOverride: EchoSymbolIcons.share,
-                  size: EchoUiSpec.iconSizeNav,
-                  selected: _bottomIndex == 1,
+                MiuixGlassNavigationItem(
+                  icon: Align(
+                    alignment: Alignment.center,
+                    child: EchoIcon(
+                      icon: Icons.screen_share_outlined,
+                      vectorOverride: EchoSymbolIcons.share,
+                      size: EchoUiSpec.iconSizeNav,
+                      selected: _bottomIndex == 1,
+                      label: '分享',
+                    ),
+                  ),
                   label: '分享',
+                  contentDescription: '分享',
                 ),
-                label: '分享',
-                contentDescription: '分享',
-              ),
-              MiuixGlassNavigationItem(
-                icon: EchoIcon(
-                  icon: Icons.person_outline,
-                  vectorOverride: EchoSymbolIcons.contactsCircle,
-                  size: EchoUiSpec.iconSizeNav,
-                  selected: _bottomIndex == 2,
+                MiuixGlassNavigationItem(
+                  icon: Align(
+                    alignment: Alignment.center,
+                    child: EchoIcon(
+                      icon: Icons.person_outline,
+                      vectorOverride: EchoSymbolIcons.contactsCircle,
+                      size: EchoUiSpec.iconSizeNav,
+                      selected: _bottomIndex == 2,
+                      label: '我的',
+                    ),
+                  ),
                   label: '我的',
+                  contentDescription: '我的',
                 ),
-                label: '我的',
-                contentDescription: '我的',
-              ),
-            ],
-            selectedIndex: _bottomIndex,
-            onSelect: _selectTab,
+              ],
+              selectedIndex: _bottomIndex,
+              onSelect: _selectTab,
+            ),
           ),
         );
 
@@ -1489,33 +1506,42 @@ class _HomePageState extends State<HomePage>
                       MiuixNavigationRailItem(
                         selected: _bottomIndex == 0,
                         onPressed: () => _selectTab(0),
-                        icon: EchoIcon(
-                          icon: Icons.touch_app_outlined,
-                          vectorOverride: EchoSymbolIcons.screenMirroring,
-                          size: EchoUiSpec.iconSizeNav,
-                          selected: _bottomIndex == 0,
+                        icon: Align(
+                          alignment: Alignment.center,
+                          child: EchoIcon(
+                            icon: Icons.touch_app_outlined,
+                            vectorOverride: EchoSymbolIcons.screenMirroring,
+                            size: EchoUiSpec.iconSizeNav,
+                            selected: _bottomIndex == 0,
+                          ),
                         ),
                         label: '控制',
                       ),
                       MiuixNavigationRailItem(
                         selected: _bottomIndex == 1,
                         onPressed: () => _selectTab(1),
-                        icon: EchoIcon(
-                          icon: Icons.screen_share_outlined,
-                          vectorOverride: EchoSymbolIcons.share,
-                          size: EchoUiSpec.iconSizeNav,
-                          selected: _bottomIndex == 1,
+                        icon: Align(
+                          alignment: Alignment.center,
+                          child: EchoIcon(
+                            icon: Icons.screen_share_outlined,
+                            vectorOverride: EchoSymbolIcons.share,
+                            size: EchoUiSpec.iconSizeNav,
+                            selected: _bottomIndex == 1,
+                          ),
                         ),
                         label: '分享',
                       ),
                       MiuixNavigationRailItem(
                         selected: _bottomIndex == 2,
                         onPressed: () => _selectTab(2),
-                        icon: EchoIcon(
-                          icon: Icons.person_outline,
-                          vectorOverride: EchoSymbolIcons.contactsCircle,
-                          size: EchoUiSpec.iconSizeNav,
-                          selected: _bottomIndex == 2,
+                        icon: Align(
+                          alignment: Alignment.center,
+                          child: EchoIcon(
+                            icon: Icons.person_outline,
+                            vectorOverride: EchoSymbolIcons.contactsCircle,
+                            size: EchoUiSpec.iconSizeNav,
+                            selected: _bottomIndex == 2,
+                          ),
                         ),
                         label: '我的',
                       ),
@@ -2260,6 +2286,7 @@ class _LocalPeerCard extends StatelessWidget {
           Container(
             width: EchoUiSpec.leadingBoxSize,
             height: EchoUiSpec.leadingBoxSize,
+            alignment: Alignment.center,
             decoration: BoxDecoration(
               color: colors.surfaceContainerHigh,
               borderRadius: BorderRadius.circular(EchoUiSpec.chipCornerRadius),
@@ -2323,6 +2350,7 @@ class _PeerCard extends StatelessWidget {
           Container(
             width: EchoUiSpec.leadingBoxSize,
             height: EchoUiSpec.leadingBoxSize,
+            alignment: Alignment.center,
             decoration: BoxDecoration(
               color: colors.surfaceContainerHigh,
               borderRadius: BorderRadius.circular(EchoUiSpec.chipCornerRadius),
@@ -3730,6 +3758,7 @@ class _ProfileTabState extends State<ProfileTab> {
                           Container(
                             width: EchoUiSpec.leadingBoxSize,
                             height: EchoUiSpec.leadingBoxSize,
+                            alignment: Alignment.center,
                             decoration: BoxDecoration(
                               color: colors.primary.withValues(alpha: 0.12),
                               borderRadius: BorderRadius.circular(

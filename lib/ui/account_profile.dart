@@ -391,6 +391,7 @@ class _AccountLoginPageState extends State<AccountLoginPage>
                           Container(
                             width: EchoUiSpec.leadingBoxSize,
                             height: EchoUiSpec.leadingBoxSize,
+                            alignment: Alignment.center,
                             decoration: BoxDecoration(
                               color: MiuixTheme.of(context)
                                   .colors
