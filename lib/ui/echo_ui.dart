@@ -160,7 +160,8 @@ class EchoHaptic {
   static void longPress() => HapticFeedback.mediumImpact();
 }
 
-/// 统一图标包装：全部使用 Material outline 线性字形，三态颜色由语义角色解析。
+/// 统一图标包装：默认 Material 线性字形，常见功能图标映射为第二版 HyperOS 4
+/// 实心蓝色图标；三态颜色仍由语义角色解析。
 ///
 /// - [selected]：主色高亮；
 /// - [disabled]：禁用弱化色；
@@ -185,6 +186,69 @@ class EchoIcon extends StatelessWidget {
   final bool disabled;
   final String? label;
 
+  /// 第二版 HyperOS 4 图标：仍保留原 Material 图标参数，渲染时替换为 OS4 矢量图标。
+  /// 例外：验证码输入框的 dialpad_outlined 必须保持原版图标。
+  static final Map<IconData, MiuixVectorIcon> _os4Overrides = {
+    Icons.touch_app_outlined: MiuixIcons.os4.screenMirroring,
+    Icons.screen_share_outlined: MiuixIcons.os4.share,
+    Icons.person_outline: MiuixIcons.os4.contactsCircle,
+    Icons.wifi_outlined: MiuixIcons.os4.link,
+    Icons.stop_circle_outlined: MiuixIcons.os4.close,
+    Icons.wifi_tethering_outlined: MiuixIcons.os4.screenMirroring,
+    Icons.devices_outlined: MiuixIcons.os4.layers,
+    Icons.chat_bubble_outline: MiuixIcons.os4.messages,
+    Icons.attach_file_outlined: MiuixIcons.os4.file,
+    Icons.send_outlined: MiuixIcons.os4.send,
+    Icons.security_outlined: MiuixIcons.os4.lock,
+    Icons.settings_outlined: MiuixIcons.os4.settings,
+    Icons.settings_accessibility_outlined: MiuixIcons.os4.settings,
+    Icons.qr_code_2_outlined: MiuixIcons.os4.scan,
+    Icons.manage_accounts_outlined: MiuixIcons.os4.contactsCircle,
+    Icons.login_outlined: MiuixIcons.os4.import,
+    Icons.local_dining_outlined: MiuixIcons.os4.gift,
+    Icons.verified_outlined: MiuixIcons.os4.ok,
+    Icons.feedback_outlined: MiuixIcons.os4.report,
+    Icons.forum_outlined: MiuixIcons.os4.messages,
+    Icons.download_for_offline_outlined: MiuixIcons.os4.download,
+    Icons.password_outlined: MiuixIcons.os4.lock,
+    Icons.cloud_off_outlined: MiuixIcons.os4.cloudFill,
+    Icons.system_update_outlined: MiuixIcons.os4.update,
+    Icons.smartphone_outlined: MiuixIcons.os4.screenCapture,
+    Icons.favorite_border: MiuixIcons.os4.favorites,
+    Icons.campaign_outlined: MiuixIcons.os4.notifications,
+    Icons.lock_outline: MiuixIcons.os4.lock,
+    Icons.alternate_email_outlined: MiuixIcons.os4.email,
+    Icons.sms_outlined: MiuixIcons.os4.messages,
+    Icons.check_outlined: MiuixIcons.os4.ok,
+    Icons.badge_outlined: MiuixIcons.os4.contactsCircle,
+    Icons.group_outlined: MiuixIcons.os4.community,
+    Icons.account_circle_outlined: MiuixIcons.os4.contactsCircle,
+    Icons.swap_horiz_outlined: MiuixIcons.os4.replace,
+    Icons.person_add_outlined: MiuixIcons.os4.addCircle,
+    Icons.link_outlined: MiuixIcons.os4.link,
+    Icons.notes_outlined: MiuixIcons.os4.notes,
+    Icons.phone_outlined: MiuixIcons.os4.phone,
+    Icons.logout_outlined: MiuixIcons.os4.back,
+    Icons.gavel_outlined: MiuixIcons.os4.report,
+    Icons.block_outlined: MiuixIcons.os4.blocklist,
+    Icons.chevron_right_outlined: MiuixIcons.os4.chevronForward,
+    Icons.chevron_left: MiuixIcons.os4.chevronBackward,
+    Icons.check_circle_outline: MiuixIcons.os4.ok,
+    Icons.cloud_outlined: MiuixIcons.os4.cloudFill,
+    Icons.history_outlined: MiuixIcons.os4.recent,
+    Icons.visibility_outlined: MiuixIcons.os4.show,
+    Icons.visibility_off_outlined: MiuixIcons.os4.hide,
+    Icons.link_off_outlined: MiuixIcons.os4.remove,
+    Icons.insert_drive_file_outlined: MiuixIcons.os4.file,
+    Icons.error_outline_rounded: MiuixIcons.os4.report,
+    Icons.warning_amber_outlined: MiuixIcons.os4.report,
+    Icons.error_outline: MiuixIcons.os4.report,
+    Icons.cast_connected_outlined: MiuixIcons.os4.screenCapture,
+    Icons.cast_outlined: MiuixIcons.os4.screenMirroring,
+    Icons.videocam_off_outlined: MiuixIcons.os4.hide,
+    Icons.videocam_outlined: MiuixIcons.os4.recording,
+  };
+
   @override
   Widget build(BuildContext context) {
     final colors = MiuixTheme.of(context).colors;
@@ -196,8 +260,10 @@ class EchoIcon extends StatelessWidget {
     } else {
       tint = colors.onSurfaceVariantSummary;
     }
+    final vector = _os4Overrides[icon];
     return MiuixIcon(
-      icon: icon,
+      icon: vector == null ? icon : null,
+      vector: vector,
       tint: tint,
       size: size ?? EchoUiSpec.iconSizeCard,
       contentDescription: label,
@@ -650,7 +716,7 @@ class _FileContent extends StatelessWidget {
                       BorderRadius.circular(EchoUiSpec.chipCornerRadius),
                 ),
                 child: MiuixIcon(
-                  icon: Icons.insert_drive_file_outlined,
+                  vector: MiuixIcons.os4.file,
                   tint: foreground,
                   size: EchoUiSpec.iconSizeButton,
                 ),
@@ -694,10 +760,10 @@ class _FileContent extends StatelessWidget {
               ),
               if (canDownload) ...[
                 const SizedBox(width: EchoUiSpec.spaceSm),
-                Icon(
-                  Icons.download_rounded,
+                MiuixIcon(
+                  vector: MiuixIcons.os4.download,
                   size: EchoUiSpec.iconSizeButton,
-                  color: metaForeground,
+                  tint: metaForeground,
                 ),
               ],
             ],
