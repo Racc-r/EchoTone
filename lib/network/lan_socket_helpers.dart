@@ -5,7 +5,7 @@ void configureLanSocket(Socket socket) {
   try {
     socket.setOption(SocketOption.tcpNoDelay, true);
   } catch (_) {
-    // 实时触控和小消息更看重低延迟；不支持时使用系统默认 Nagle 策略。
+    // 不支持时沿用系统默认的 Nagle 策略。
   }
 }
 

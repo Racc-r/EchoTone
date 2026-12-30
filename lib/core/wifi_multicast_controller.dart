@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
-/// 持有 Android Wi-Fi 组播锁，保证局域网 UDP 发现包在息屏或电源优化下仍能被接收。
+/// 持有 Android Wi-Fi 组播锁，保证息屏或电源优化下仍能接收局域网 UDP 发现包。
 class WifiMulticastController {
   WifiMulticastController._();
 

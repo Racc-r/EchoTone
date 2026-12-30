@@ -25,18 +25,14 @@ class LocalFileAudit {
   ];
 
   static String? violationReason(String fileName, int size) {
-    final name = fileName;
-    for (final keyword in blockedKeywords) {
-      if (name.contains(keyword)) {
-        return '该文件包含违规内容，已被拦截，无法发送。';
-      }
-    }
-    return null;
+    final blocked = blockedKeywords.any(fileName.contains);
+    return blocked ? '该文件包含违规内容，已被拦截，无法发送。' : null;
   }
 
   static bool isVideo(String fileName) {
     final lower = fileName.toLowerCase();
-    final extension = lower.contains('.') ? lower.split('.').last : '';
+    final dot = lower.lastIndexOf('.');
+    final extension = dot < 0 ? '' : lower.substring(dot + 1);
     return videoExtensions.contains(extension);
   }
 }
