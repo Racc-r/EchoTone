@@ -6,8 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'app_version.dart';
 
-/// 后端发布版本信息。版本号、更新说明与下载地址由后端服务保存；
-/// 前端只在进入“我的”页后做一次检测并展示提醒弹窗。
+/// 后端发布版本信息。
 class AppReleaseInfo {
   const AppReleaseInfo({
     required this.versionName,
@@ -25,29 +24,27 @@ class AppReleaseInfo {
   final int sizeBytes;
   final String sha256;
 
-  factory AppReleaseInfo.fromMap(Map<String, dynamic> map) => AppReleaseInfo(
-        versionName: map['versionName'] as String? ?? '',
-        versionCode: (map['versionCode'] as num? ?? 0).toInt(),
-        releaseUrl: map['releaseUrl'] as String? ?? '',
-        notes: map['notes'] as String? ?? '',
-        sizeBytes: (map['sizeBytes'] as num? ?? 0).toInt(),
-        sha256: map['sha256'] as String? ?? '',
-      );
+  factory AppReleaseInfo.fromMap(Map<String, dynamic> map) {
+    return AppReleaseInfo(
+      versionName: map['versionName'] as String? ?? '',
+      versionCode: (map['versionCode'] as num? ?? 0).toInt(),
+      releaseUrl: map['releaseUrl'] as String? ?? '',
+      notes: map['notes'] as String? ?? '',
+      sizeBytes: (map['sizeBytes'] as num? ?? 0).toInt(),
+      sha256: map['sha256'] as String? ?? '',
+    );
+  }
 
   bool get hasValidDownloadUrl {
     final uri = Uri.tryParse(releaseUrl);
-    return uri != null &&
-        uri.scheme == 'https' &&
+    if (uri == null) return false;
+    return uri.scheme == 'https' &&
         uri.host == 'echotone.xingchenwang.cn' &&
         uri.path == '/api/v1/app/download';
   }
 }
 
-enum UpdateCheckStatus {
-  available,
-  upToDate,
-  unavailable,
-}
+enum UpdateCheckStatus { available, upToDate, unavailable }
 
 class UpdateCheckResult {
   const UpdateCheckResult(this.status, {this.release});
@@ -63,22 +60,20 @@ class UpdateChecker {
 
   static const String _apiHost =
       'https://echotone.xingchenwang.cn/api/v1/app/release';
+  static const Duration _timeout = Duration(seconds: 8);
 
   static Future<UpdateCheckResult> checkWithStatus() async {
     final client = HttpClient();
     try {
-      final request = await client
-          .getUrl(Uri.parse(_apiHost))
-          .timeout(const Duration(seconds: 8));
-      final response = await request.close().timeout(
-            const Duration(seconds: 8),
-          );
+      final request =
+          await client.getUrl(Uri.parse(_apiHost)).timeout(_timeout);
+      final response = await request.close().timeout(_timeout);
       if (response.statusCode != HttpStatus.ok) {
         return const UpdateCheckResult(UpdateCheckStatus.unavailable);
       }
       final text = await response.transform(utf8.decoder).join();
-      final decoded = jsonDecode(text) as Map<String, dynamic>;
-      final info = AppReleaseInfo.fromMap(decoded);
+      final map = jsonDecode(text) as Map<String, dynamic>;
+      final info = AppReleaseInfo.fromMap(map);
       if (info.versionCode <= 0 ||
           info.versionName.trim().isEmpty ||
           !info.hasValidDownloadUrl) {
@@ -101,8 +96,6 @@ class UpdateChecker {
     return result.isAvailable ? result.release : null;
   }
 
-  /// 交给系统浏览器或下载器打开 APK 下载地址。
-  /// 返回 false 表示下载地址不合法或当前设备没有可用的外部应用。
   static Future<bool> openDownload(AppReleaseInfo release) async {
     if (!release.hasValidDownloadUrl) return false;
     try {
