@@ -669,6 +669,26 @@ Debug 私有 Release 处理：
 - 未创建公开 Release，未填写 Release 公告或更新日志；Release APK 仅作为附件交付。
 - 构建后已还原 Rust 产物覆盖的 `android/app/src/main/jniLibs`，`git status` 仅剩未跟踪的 `backend/`。
 
+### 9.10 2026-12-30 恢复开启预测返回后的普通进出场动画，并修复入场中立即侧滑
+
+用户反馈：开启预测性返回后，二级页进入/退出动画被 Flutter 官方 `PredictiveBackPageTransitionsBuilder` 的 `FadeForwardsPageTransitionsBuilder` 替换，和项目原有 HyperOS 横向滑动/视差效果不一致；另外二级页刚进入、入场动画尚未结束时立即侧滑，无法触发预测性返回。用户明确表示卡片式预测返回视觉暂时保留，本轮只优化普通进出场和入场中手势接管。
+
+- 新增文件：`lib/widgets/echo_page_transitions.dart`。
+  - `EchoHyperOsPageTransitionsBuilder`：从 `lib/main.dart` 移出的原有 HyperOS 二级页转场，保持右侧滑入、底层页面 `-0.12` 视差、`MiuixMotion.standardDecelerate` / `standardAccelerate` 曲线不变。
+  - `EchoPredictiveBackPageTransitionsBuilder`：继承 Flutter 3.50 官方预测返回共享元素卡片动画，保留缩放、圆角、位移、提交/取消阶段行为；非预测手势期间不再使用官方 `FadeForwardsPageTransitionsBuilder`，改为调用 `EchoHyperOsPageTransitionsBuilder`。
+  - `transitionDuration` 跟随原有 HyperOS builder，避免普通进出场时长被官方 450ms 覆盖。
+  - 预测手势检测器不再只允许 `route.popGestureEnabled`（该条件要求 `animation.isCompleted`）。在路由当前为顶层、非首页、无内部路由消费、`PopScope`/路由未禁止返回，且入场动画处于 `AnimationStatus.forward` 时也允许接管；退出 reverse 过程中不重复接管。
+  - 入场未结束时，手势开始先记录 `route.animation.value`，后续进度按 `startValue * (1 - backEvent.progress)` 写入路由，避免一开始就跳到 `value=1`；取消时由路由继续 forward 完成入场，提交时由路由执行 pop/reverse。
+- 修改文件：`lib/main.dart`。
+  - 引入 `widgets/echo_page_transitions.dart`。
+  - 删除文件内私有 `_HyperOsPageTransitionsBuilder`，全部替换为 `EchoHyperOsPageTransitionsBuilder`。
+  - Android 开启预测返回时使用 `EchoPredictiveBackPageTransitionsBuilder`，关闭时及其他平台继续使用 `EchoHyperOsPageTransitionsBuilder`。
+- 验证：
+  - `flutter analyze lib/main.dart lib/widgets/echo_page_transitions.dart --no-pub` 无 error/warning，仅有项目既有 `package:flutter/material.dart` 废弃 info。
+  - 全量 `flutter test --no-pub`：74 个测试全部通过。
+- 本轮没有修改版本号、没有构建 APK、没有上传 Release；改动留在当前迭代，等待用户明确要求打包。
+- 仍需真机验收：Android 13+ 全面屏手势下，二级页正常进入/退出仍为原 HyperOS 滑动；进入后立刻侧滑能从当前入场位置跟手返回，中途取消能继续入场，松手提交能完成返回；`PopScope` 禁止返回的页面和首页不应被手势接管。
+
 ## 10. 测试与验收清单
 
 ### 10.1 提交前检查
@@ -712,7 +732,9 @@ Debug 私有 Release 处理：
 - [ ] 双按钮在小屏和长文案下不裁切、不溢出；
 - [ ] 预测性返回开关仅在 Android 13+ 全面屏手势下出现，默认关闭；三键/两键下隐藏且不生效；
 - [ ] 预测性返回动画卡片标题为“预测性返回动画（Beta）”，无图标、无副标题，标题与开关垂直居中，标题左缘与下方卡片图标左缘对齐；
-- [ ] 开启后二级页滑动返回有跟随手指的预测转场，中途取消可回弹，关闭后恢复普通返回；
+- [ ] 开启后普通进入/退出仍保持原有 HyperOS 横向滑动与视差，只有预测返回手势进行中使用卡片式预测转场；
+- [ ] 二级页入场动画未结束时立即侧滑也能从当前进度跟手返回，中途取消可继续入场，提交后正常退出；
+- [ ] 开启后预测返回有跟随手指的转场，中途取消可回弹，关闭后恢复普通返回；
 - [ ] 更新检测、非法下载地址拦截和系统浏览器跳转正确。
 
 ## 11. 完成回复格式

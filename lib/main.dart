@@ -40,6 +40,7 @@ import 'ui/feedback_pages.dart';
 import 'ui/remote_share_panel.dart';
 import 'ui/share_history_page.dart';
 import 'ui/update_announcement_dialog.dart';
+import 'widgets/echo_page_transitions.dart';
 
 void main() {
   final report = BugReportController.instance;
@@ -101,46 +102,6 @@ Future<void> showUpdateAvailableDialog(
       message: '请用手机浏览器访问：\n${release.releaseUrl}',
       actionText: '知道了',
       icon: Icons.cloud_off_outlined,
-    );
-  }
-}
-
-class _HyperOsPageTransitionsBuilder extends PageTransitionsBuilder {
-  const _HyperOsPageTransitionsBuilder();
-
-  @override
-  Widget buildTransitions<T>(
-    PageRoute<T> route,
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-    Widget child,
-  ) {
-    final openCurve = CurvedAnimation(
-      parent: animation,
-      curve: MiuixMotion.standardDecelerate,
-      reverseCurve: MiuixMotion.standardAccelerate,
-    );
-    final coverCurve = CurvedAnimation(
-      parent: secondaryAnimation,
-      curve: MiuixMotion.standardDecelerate,
-      reverseCurve: MiuixMotion.standardAccelerate,
-    );
-
-    return RepaintBoundary(
-      child: SlideTransition(
-        position: Tween<Offset>(
-          begin: const Offset(1, 0),
-          end: Offset.zero,
-        ).animate(openCurve),
-        child: SlideTransition(
-          position: Tween<Offset>(
-            begin: Offset.zero,
-            end: const Offset(-0.12, 0),
-          ).animate(coverCurve),
-          child: child,
-        ),
-      ),
     );
   }
 }
@@ -245,13 +206,13 @@ class RemoteControlApp extends StatelessWidget {
       pageTransitionsTheme: PageTransitionsTheme(
         builders: {
           TargetPlatform.android: predictiveBackEnabled
-              ? const PredictiveBackPageTransitionsBuilder()
-              : const _HyperOsPageTransitionsBuilder(),
-          TargetPlatform.iOS: const _HyperOsPageTransitionsBuilder(),
-          TargetPlatform.macOS: const _HyperOsPageTransitionsBuilder(),
-          TargetPlatform.fuchsia: const _HyperOsPageTransitionsBuilder(),
-          TargetPlatform.linux: const _HyperOsPageTransitionsBuilder(),
-          TargetPlatform.windows: const _HyperOsPageTransitionsBuilder(),
+              ? const EchoPredictiveBackPageTransitionsBuilder()
+              : const EchoHyperOsPageTransitionsBuilder(),
+          TargetPlatform.iOS: const EchoHyperOsPageTransitionsBuilder(),
+          TargetPlatform.macOS: const EchoHyperOsPageTransitionsBuilder(),
+          TargetPlatform.fuchsia: const EchoHyperOsPageTransitionsBuilder(),
+          TargetPlatform.linux: const EchoHyperOsPageTransitionsBuilder(),
+          TargetPlatform.windows: const EchoHyperOsPageTransitionsBuilder(),
         },
       ),
     );
