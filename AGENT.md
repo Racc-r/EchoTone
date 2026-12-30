@@ -547,14 +547,21 @@ lib/core/native_frame_queue.dart
 - 新增 `test/back_gesture_settings_test.dart`，覆盖手势+Android 13+ 显示与恢复、三键隐藏并重置、低版本隐藏、开关同步 Flutter 返回接管、非手势禁止开启、损坏状态文件兜底；6 个测试全部通过。
 - 完整 Flutter 测试最终为 74 个全部通过（`flutter test --no-pub`）；日志中的 path_provider/Binding 提示来自既有测试兜底，未导致失败。
 - 功能提交 `2ce0bb1`（`Add predictive back gesture setting`）和文档提交 `c10a5f7`（`Document predictive back gesture work`）均已推送到公开 Release 前端仓 `Racc-r/EchoTone` 的 `main` 和私有 Debug 前端仓 `Racc-r/EchoTone_debug` 的 `main`。
-- 尚未执行 Debug/Release APK 构建或 GitHub Release。
+- 用户随后明确选择建议版本：Release `versionCode=106`、`versionName=BETA-0.1.0.6-261230.0.1`；Debug `debugVersionCode=72`、`debugVersionName=BETA-0.1.0.0-72.0.1`。同时明确本次不发公开 Release。
+- 版本配置同时修改 `android/app/build.gradle.kts` 和 `android/gradle.properties`；后者会覆盖 Gradle 默认值，只改 `build.gradle.kts` 会导致 Debug 包仍使用旧版本。
+- Debug APK 已构建并通过 `aapt2 dump badging` 校验为 `versionCode=72` / `versionName=BETA-0.1.0.0-72.0.1`，已上传到私有 Debug 仓 Release `BETA-0.1.0.0-72.0.1`。
+- Release APK 已构建并校验为 `versionCode=106` / `versionName=BETA-0.1.0.6-261230.0.1`；按用户选择不创建公开 Release，只作为附件交付。
+- 本地产物目录：`/home/user/Doubao/chats/38457817466959362/echotone-release-builds/build-261230-back-gesture/`；APK 按第 4.4 节使用无日期/后缀的标准文件名。
+  - Debug SHA-256：`184584c7b052f8631b8fdbfa03dc2d0692314d6c1d98dcff500c73845d92ba60`
+  - Release SHA-256：`efa918421bab15e174d7017c640d3d98cedab595bbcb98f6169b2e59a66aef37`
+- 构建过程会把 Rust 产物复制到 `android/app/src/main/jniLibs`；本次提交前已用 Git 还原被构建覆盖的 `.so`，避免把未按发布流程处理的二进制差异混入版本号提交。
 
-等待用户确认：
+本轮打包结果与边界：
 
-- 打包仍被版本参数阻塞：用户本轮只说“更新版本号打包”，但没有给出 `versionCode`、`debugVersionCode`、`versionName`、`debugVersionName` 或当日序号；按 `AGENT.md` 第 4.1 节和用户既有版本规则，不能自行递增。
-- Release 公告正文和更新日志未提供；不能擅自填写或创建公开 Release。
-- 若本轮要上传 Debug 私有 Release，还需确认是否沿用既有 Debug 公告、是否构建 Release 附件以及是否上传公开 Release。
-- 代码和 AGENT 已先按前端同步规则提交并推送；APK 构建、Release 资产和公告不在本次代码提交范围内。
+- 用户已确认建议版本，版本号修改和双包构建已完成。
+- 用户明确选择“本次不发公开 Release”，因此未创建 `Racc-r/EchoTone` 公开 Release，也未填写 Release 公告或更新日志；Release APK 仅作为附件交付。
+- Debug 私有 Release 已按既有规则创建并上传，tag 为 `BETA-0.1.0.0-72.0.1`；Debug 公告沿用上一版正文，仅将头部版本更新为本次 Debug 版本。
+- 若后续要发布公开 Release，仍需用户单独确认 Release 公告、更新日志、当日序号和是否上传资产。
 
 恢复指针：
 
