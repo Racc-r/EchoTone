@@ -766,7 +766,8 @@ Debug 私有 Release 处理：
   - `•修复 部分场景下弹窗按钮文字显示不全的问题`
 - 仅修改 Release 公告正文；Debug 公告 `_debugAnnouncementBody` 未改，版本号、Gradle 配置、后端接口和公告展示逻辑未改。
 - `announcementContentKey` 由公告正文 SHA-256 自动生成，正文变化后会生成新的已读标记键，已读旧公告的设备会再次展示新公告。
-- 本次代码修改发生在 9.11 Release APK 构建完成之后；截至本节记录时，尚未用新公告正文重新构建 Release APK，也未重新上传或覆盖已交付附件。是否同版本重建需等待用户明确指令。
+- 公告修改提交为 `c31b686`（`Update release announcement for beta 0.1.0.6`），已推送到公开仓 `origin/main` 和私有 Debug 仓 `debug/main`。
+- 本次代码修改发生在 9.11 Release APK 构建完成之后；截至本节记录时，尚未用新公告正文重新构建 Release APK，也未重新上传或覆盖已交付附件。若要让已交付 APK 内置该公告，需要用户明确要求同版本重建。是否同版本重建需等待用户明确指令。
 
 ## 10. 测试与验收清单
 
