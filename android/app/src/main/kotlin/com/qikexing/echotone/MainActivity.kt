@@ -55,6 +55,8 @@ class MainActivity : FlutterActivity() {
             "com.qikexing.echotone/control_injection"
         const val SYSTEM_GESTURE_CHANNEL =
             "com.qikexing.echotone/system_gesture"
+        const val BACK_GESTURE_CHANNEL =
+            "com.qikexing.echotone/back_gesture"
         const val MESSAGE_CHANNEL_ID = "echotone_share_messages"
         const val MESSAGE_NOTIFICATION_ID_BASE = 2002
         const val OPEN_SHARE_EXTRA = "open_share"
@@ -65,6 +67,7 @@ class MainActivity : FlutterActivity() {
         const val LOCAL_NETWORK_REQUEST_CODE = 1002
         const val PERMISSION_ACCESS_LOCAL_NETWORK =
             "android.permission.ACCESS_LOCAL_NETWORK"
+        const val NAVIGATION_MODE_GESTURE = 2
     }
 
     private var messageNotificationId = 0
@@ -311,6 +314,14 @@ class MainActivity : FlutterActivity() {
                             result.success(setFullscreenControl(enabled))
                         }
                     }
+                    else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(engine.dartExecutor.binaryMessenger, BACK_GESTURE_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getNavigationMode" -> result.success(readNavigationMode())
                     else -> result.notImplemented()
                 }
             }
@@ -930,6 +941,39 @@ class MainActivity : FlutterActivity() {
             runCatching { window.setSystemGestureExclusionRects(emptyList()) }
         }
         return true
+    }
+
+    private fun readNavigationMode(): Map<String, Any?> {
+        var navigationMode = -1
+        try {
+            navigationMode = Settings.Secure.getInt(
+                contentResolver,
+                "navigation_mode",
+                -1,
+            )
+        } catch (_: Throwable) {
+            // 部分 ROM 不暴露该安全设置，使用 MIUI/HyperOS 手势导航开关兜底。
+        }
+
+        var gestureNavigation = navigationMode == NAVIGATION_MODE_GESTURE
+        if (navigationMode < 0) {
+            val miuiGestureEnabled = try {
+                Settings.Global.getInt(
+                    contentResolver,
+                    "force_fsg_nav_bar",
+                    0,
+                )
+            } catch (_: Throwable) {
+                0
+            }
+            gestureNavigation = miuiGestureEnabled == 1
+        }
+
+        return mapOf(
+            "navigationMode" to navigationMode,
+            "gestureNavigation" to gestureNavigation,
+            "sdkInt" to Build.VERSION.SDK_INT,
+        )
     }
 
     private fun updateSystemGestureExclusionRects() {

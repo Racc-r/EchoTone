@@ -205,6 +205,7 @@ EchoTone-BETA-0.1.0.5-261226.0.1.apk
 main()
   -> BugReportController.initialize()
   -> PlatformCompatibility.ensureInitialized()
+  -> BackGestureSettings.initialize()
   -> MiuixGlassRendering.load()
   -> runApp(RemoteControlApp)
   -> HomePage
@@ -240,6 +241,8 @@ account_state.json
 | --- | --- |
 | `announcement_store.dart` | 公告已展示状态和内容指纹 |
 | `app_version.dart` | 构建时版本注入与默认版本常量 |
+| `back_gesture_settings.dart` | 预测性返回开关状态、Android 导航模式与系统能力检测、Flutter 返回接管策略 |
+| `back_gesture_store.dart` | 预测性返回开关的本地 JSON 持久化 |
 | `bug_report.dart` | 日志缓冲、异常记录、反馈引导和日志导出 |
 | `connection_history_store.dart` | 分享连接历史本地存储，最多保留 200 条 |
 | `content_audit.dart` | 前端文件内容/扩展名等基础审核规则 |
@@ -405,6 +408,7 @@ Dart 与 Android 之间的主要 MethodChannel：
 | `com.qikexing.echotone/files` | 文件保存、下载目录和系统媒体扫描 |
 | `com.qikexing.echotone/control_injection` | 无障碍触摸注入 |
 | `com.qikexing.echotone/system_gesture` | 全屏手势排除区域 |
+| `com.qikexing.echotone/back_gesture` | 读取 Android 导航模式、是否全面屏手势和 SDK 版本，用于预测性返回开关显隐 |
 | `com.qikexing.echotone/screen_media` | 投屏编码帧、采集状态、投影授权和纹理事件 |
 
 另有 Rust FFI 帧队列绑定：
@@ -416,6 +420,21 @@ lib/core/native_frame_queue.dart
 修改通道名、参数 key、返回值结构或 Kotlin handler 时，必须同时修改 Dart 侧和原生侧，并运行对应测试或 APK 构建。不要只改一端。
 
 ## 9. 代码清理与重构原则
+
+### 9.0 每轮任务记录要求
+
+用户明确要求：后续每一次提出新的功能、修复、打包、发布、文档或流程调整，都必须在完成过程中或完成后更新本文件，且记录要尽量详细。
+
+每条任务记录至少包含：
+
+- 用户当轮原始诉求或准确的修改口径；
+- 涉及的文件、类、方法、配置、通道、版本号和构建参数；
+- 实现方案、关键取舍、未做的改动及原因；
+- 已执行的测试、静态分析、构建、提交和远端同步结果；
+- 尚未完成、等待用户确认或受凭据/设备/发布规则阻塞的事项；
+- 后续继续该任务时应先读取的代码位置和注意事项。
+
+不要只在聊天回复中说明，也不要把 AGENT.md 写成空泛的变更日志；要让后续代理仅凭本文件和当前代码就能恢复上下文。若任务改变模块边界、协议、原生通道、版本规则、发布流程或验收方式，必须同步更新对应章节，而不是只追加在文末。
 
 ### 9.1 已确认的清理基线
 
@@ -476,6 +495,71 @@ lib/core/native_frame_queue.dart
   - 需要提示用户的权限或文件保存失败。
 - 不要用空 `catch` 吞掉所有错误；即使忽略，也应说明原因并在需要时写日志。
 
+### 9.5 2026-12-30 预测性返回手势开关
+
+用户原始口径：
+
+> “做一下预测性返回手势，Kotlin 有，然后 Flutter 也有。在设置的最顶上，就是所有内容的最前面第一条放一个可以手动开关的开关，默认关闭；只有全面屏手势下显示这个开关。经典导航栏/三大金刚键下不可以有这个开关，而且也是默认关闭。只有全面屏手势下有这个开关，但默认关闭，需要打开后才能启用。做完之后更新版本号打包。后续每次交代任务都要详细记录到 AGENT.md。”
+
+本次已实现的代码结构：
+
+- 新增 `lib/core/back_gesture_settings.dart`：
+  - `BackGestureSettings` 单例 `ChangeNotifier`；
+  - `enabled` 保存用户开关意图，默认 `false`；
+  - `isGestureNavigation` 只在 Android 且原生检测为全面屏手势时为 `true`；
+  - `isPredictiveBackSupported` 要求 Android SDK >= 33；
+  - `showSwitch` 同时要求手势导航和系统能力支持；
+  - `isEnabled` 是实际生效值，必须同时满足用户打开、手势导航、系统版本支持；
+  - `refreshNavigationMode()` 每次进入设置页时重新读取系统导航模式；非手势或不支持时强制关闭并持久化；
+  - 初始化、导航模式刷新和用户切换后都会调用 `SystemNavigator.setFrameworkHandlesBack(!isEnabled)`，避免只依赖下一次路由通知才更新返回接管状态；
+  - 提供 `@visibleForTesting` 的 `debugIsAndroid` 和 `BackGestureSettings.test()`，用于在宿主非 Android 环境下验证手势导航分支。
+- 新增 `lib/core/back_gesture_store.dart`：
+  - 使用应用文档目录下 `back_gesture_state.json` 保存 `predictiveBackEnabled`；
+  - JSON 损坏、字段类型错误、目录或写入失败均回退为关闭，不阻断启动；
+  - 提供 `@visibleForTesting` 的 `debugDirectory`，测试可写入临时目录。
+- 修改 `lib/main.dart`：
+  - 启动链路在 `PlatformCompatibility.ensureInitialized()` 后执行 `BackGestureSettings.instance.initialize()`；
+  - `RemoteControlApp` 的 `MaterialApp.onNavigationNotification` 拦截 Flutter 默认返回处理：开关关闭时始终调用 `SystemNavigator.setFrameworkHandlesBack(true)`，让 Flutter 框架接管返回事件，避免根路由直接走系统预测返回预览；开关开启时保留 `notification.canHandlePop` 的框架默认行为；
+  - `_SettingsPageState` 持有 `BackGestureSettings.instance`，`initState()` 刷新导航模式；
+  - 设置页 `Column` 改为 `ListenableBuilder`，第一条在问题反馈卡片之前插入 `_buildPredictiveBackCard()`；
+  - 卡片沿用 `EchoCard` + `EchoCardHeader` + `MiuixSwitch`，标题为“预测性返回手势”，整卡和开关均可切换；非手势/不支持时整个卡片不渲染。
+- 修改 `android/app/src/main/kotlin/com/qikexing/echotone/MainActivity.kt`：
+  - 新增通道 `com.qikexing.echotone/back_gesture`；
+  - `getNavigationMode` 返回 `navigationMode`、`gestureNavigation`、`sdkInt`；
+  - 优先读取 `Settings.Secure.getInt(contentResolver, "navigation_mode", -1)`，值 `2` 判定为全面屏手势；
+  - 当 AOSP `navigation_mode` 不可用时，用小米/HyperOS 的 `Settings.Global.force_fsg_nav_bar == 1` 兜底；
+  - 读取异常时按非手势、不支持处理。
+- 修改 `android/app/src/main/AndroidManifest.xml`：
+  - `<application>` 增加 `android:enableOnBackInvokedCallback="true"`，允许 Flutter 引擎在 Android 13+ 注册预测返回回调。
+
+关键技术取舍：
+
+- Android Manifest 的 `android:enableOnBackInvokedCallback` 是静态配置，公开 API 不支持运行时直接改写。本次没有采用 Activity alias + `PackageManager.setComponentEnabledSetting` + 重启切换的重方案，而是在 Manifest 允许回调的前提下，通过 Flutter `NavigationNotification` / `SystemNavigator.setFrameworkHandlesBack` 控制框架是否接管返回。
+- 关闭状态下，Flutter 持续注册返回回调，根路由不会走系统默认的返回桌面预览；开启状态下恢复 Flutter 默认导航通知行为。应用内二级页当前使用自定义 `_HyperOsPageTransitionsBuilder`，没有使用 `PredictiveBackPageTransitionsBuilder`，因此应用内转场本身不会变成手势跟随式预测动画；这是现有视觉体系的延续，不是本次开关引入的回归。
+- 若后续要求“关闭时连系统级 Manifest 预测返回能力都必须彻底关闭”，需要新增双 Activity alias 或其他原生组件切换方案，并提示用户重启应用；不能只靠 Dart 开关声称已修改 Manifest。
+- 经典三键/两键导航下不仅隐藏入口，`refreshNavigationMode()` 还会把已保存的开启状态重置为 `false`。
+- 真机验收至少覆盖：Android 13+ 全面屏手势、Android 13+ 三键导航、小米/HyperOS `force_fsg_nav_bar` 兜底、设置页第一条位置、开关重启后持久化、根页面返回桌面行为、二级页返回和弹窗返回。
+
+已执行验证：
+
+- 针对性 Dart 分析：`flutter analyze lib/main.dart lib/core/back_gesture_settings.dart lib/core/back_gesture_store.dart test/back_gesture_settings_test.dart`，无 error；仅有既有 `package:flutter/material.dart` 废弃 info。
+- Kotlin 编译：`./gradlew :app:compileDebugKotlin` 成功；输出只有项目既有 deprecated API 警告。
+- 新增 `test/back_gesture_settings_test.dart`，覆盖手势+Android 13+ 显示与恢复、三键隐藏并重置、低版本隐藏、开关同步 Flutter 返回接管、非手势禁止开启、损坏状态文件兜底；6 个测试全部通过。
+- 完整 Flutter 测试最终为 74 个全部通过（`flutter test --no-pub`）；日志中的 path_provider/Binding 提示来自既有测试兜底，未导致失败。
+- 尚未执行 Debug/Release APK 构建、提交、推送或 GitHub Release。
+
+等待用户确认：
+
+- 用户本轮只说“更新版本号打包”，但没有给出 `versionCode`、`debugVersionCode`、`versionName`、`debugVersionName` 或当日序号；按 `AGENT.md` 第 4.1 节和用户既有版本规则，不能自行递增。
+- Release 公告正文和更新日志未提供；不能擅自填写或创建公开 Release。
+- 若本轮要上传 Debug 私有 Release，还需确认是否沿用既有 Debug 公告、是否构建 Release 附件以及是否上传公开 Release。
+
+恢复指针：
+
+- 继续功能时先读 `lib/core/back_gesture_settings.dart`、`lib/core/back_gesture_store.dart`、`lib/main.dart` 中 `RemoteControlApp` 与 `_SettingsPage`。
+- 原生检测继续看 `MainActivity.readNavigationMode()` 和 `BACK_GESTURE_CHANNEL`。
+- 打包前先核对 `android/app/build.gradle.kts` 当前版本、用户当轮版本号、公告/更新日志和远端同步范围。
+
 ## 10. 测试与验收清单
 
 ### 10.1 提交前检查
@@ -517,6 +601,7 @@ lib/core/native_frame_queue.dart
 - [ ] Debug/Release 公告正文选择正确；
 - [ ] 公告阅读倒计时、滚动到底和返回拦截符合预期；
 - [ ] 双按钮在小屏和长文案下不裁切、不溢出；
+- [ ] 预测性返回开关仅在 Android 13+ 全面屏手势下出现，默认关闭；三键/两键下隐藏且不生效；
 - [ ] 更新检测、非法下载地址拦截和系统浏览器跳转正确。
 
 ## 11. 完成回复格式

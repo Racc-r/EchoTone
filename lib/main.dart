@@ -8,6 +8,7 @@ import 'package:flutter_miuix/miuix.dart';
 import 'core/adaptive_layout.dart';
 import 'core/announcement_store.dart';
 import 'core/app_version.dart';
+import 'core/back_gesture_settings.dart';
 import 'core/bug_report.dart';
 import 'core/content_audit.dart';
 import 'core/connection_history_store.dart';
@@ -64,6 +65,7 @@ void main() {
       };
 
       await PlatformCompatibility.instance.ensureInitialized();
+      await BackGestureSettings.instance.initialize();
       await MiuixGlassRendering.load();
       runApp(const RemoteControlApp());
     },
@@ -264,6 +266,16 @@ class RemoteControlApp extends StatelessWidget {
                 appRouteObserver,
                 BugReportNavigatorObserver(),
               ],
+              onNavigationNotification: (notification) {
+                // 关闭预测性返回时，让 Flutter 框架持续接管返回事件，
+                // 避免根路由直接走系统预测返回动画；开启时保留框架默认行为。
+                final frameworkHandlesBack =
+                    BackGestureSettings.instance.isEnabled
+                        ? notification.canHandlePop
+                        : true;
+                SystemNavigator.setFrameworkHandlesBack(frameworkHandlesBack);
+                return true;
+              },
               title: 'EchoTone',
               debugShowCheckedModeBanner: false,
               scrollBehavior: const EchoAdaptiveScrollBehavior(),
@@ -3967,6 +3979,14 @@ class _SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<_SettingsPage> {
   bool _checkingUpdate = false;
+  final BackGestureSettings _backGestureSettings =
+      BackGestureSettings.instance;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_backGestureSettings.refreshNavigationMode());
+  }
 
   Future<void> _checkForUpdate() async {
     if (_checkingUpdate) return;
@@ -4024,16 +4044,43 @@ class _SettingsPageState extends State<_SettingsPage> {
             context,
             BoxConstraints.tight(MediaQuery.sizeOf(context)),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildFeedbackCard(context),
-              const SizedBox(height: EchoUiSpec.cardGap),
-              _buildAnnouncementCard(context),
-              const SizedBox(height: EchoUiSpec.cardGap),
-              _buildVersionCheckCard(context),
-            ],
+          child: ListenableBuilder(
+            listenable: _backGestureSettings,
+            builder: (context, _) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_backGestureSettings.showSwitch) ...[
+                    _buildPredictiveBackCard(context),
+                    const SizedBox(height: EchoUiSpec.cardGap),
+                  ],
+                  _buildFeedbackCard(context),
+                  const SizedBox(height: EchoUiSpec.cardGap),
+                  _buildAnnouncementCard(context),
+                  const SizedBox(height: EchoUiSpec.cardGap),
+                  _buildVersionCheckCard(context),
+                ],
+              );
+            },
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPredictiveBackCard(BuildContext context) {
+    return EchoCard(
+      onPressed: () => unawaited(
+        _backGestureSettings.setEnabled(!_backGestureSettings.enabled),
+      ),
+      child: EchoCardHeader(
+        icon: Icons.arrow_back_outlined,
+        title: '预测性返回手势',
+        subtitle: '仅在全面屏手势导航下显示。开启后，滑动返回时可预览上一页或桌面；关闭后使用普通返回。',
+        trailing: MiuixSwitch(
+          value: _backGestureSettings.enabled,
+          onChanged: (value) =>
+              unawaited(_backGestureSettings.setEnabled(value)),
         ),
       ),
     );

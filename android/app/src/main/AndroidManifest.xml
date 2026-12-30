@@ -26,7 +26,8 @@
     <application
         android:label="EchoTone"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:enableOnBackInvokedCallback="true">
         <meta-data
             android:name="android.allow_multiple_resumed_activities"
             android:value="true" />
