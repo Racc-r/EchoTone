@@ -86,7 +86,7 @@ Future<void> showUpdateAvailableDialog(
     title: '发现新版本',
     message: message,
     confirmText: '立即更新',
-    cancelText: '稍后再说',
+    cancelText: '稍后更新',
     icon: Icons.system_update_outlined,
   );
   if (goUpdate != true) return;

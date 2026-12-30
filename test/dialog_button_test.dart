@@ -14,7 +14,7 @@ void main() {
               title: '发现新版本',
               message: '请更新后继续使用。',
               confirmText: '立即更新',
-              cancelText: '稍后再说',
+              cancelText: '稍后更新',
             ),
           ),
         ),
@@ -22,7 +22,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    for (final label in ['立即更新', '稍后再说']) {
+    for (final label in ['立即更新', '稍后更新']) {
       final text = tester.renderObject<RenderParagraph>(find.text(label));
       final constraintBoxes = tester.renderObjectList<RenderBox>(
         find.ancestor(

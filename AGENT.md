@@ -430,6 +430,7 @@ lib/core/native_frame_queue.dart
 
 - 将更新公告弹窗从 `main.dart` 抽离到 `lib/ui/update_announcement_dialog.dart`，并删除因此不再使用的导入；
 - 修复公告/确认弹窗双按钮固定 `88dp` 宽度导致“立即更新”等文案可能被裁切的问题：保留最小宽度，实际宽度随文字和内边距自适应；
+- 更新检测弹窗的次要按钮使用“稍后更新”，不要写成语义泛化的“稍后再说”；
 - 新增 `test/dialog_button_test.dart`，验证按钮宽度能容纳文字和左右内边距；
 - 修复账号登录流程中 `await` 后使用 `BuildContext` 的异步上下文检查；
 - 原生 FFI codec 名称解码改为允许畸形字节，未知 codec 继续走默认 H.264 分支。
