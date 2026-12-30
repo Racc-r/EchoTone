@@ -11,13 +11,9 @@ import '../network/share_session.dart';
 import 'screen_frame.dart';
 
 /// 投屏采集、MediaCodec 编解码与 Flutter 纹理 Surface 的 Dart 侧状态桥。
-///
-/// 原生侧持有编码器、解码器、VirtualDisplay 与解码 Surface；这里保存生命周期状态、
-/// 纹理 ID、帧计数，并把编码器输出帧转发给已认证的局域网分享会话。
 class ScreenMediaController extends ChangeNotifier {
-  static const MethodChannel _channel = MethodChannel(
-    'com.qikexing.echotone/screen_media',
-  );
+  static const MethodChannel _channel =
+      MethodChannel('com.qikexing.echotone/screen_media');
 
   ShareSession? _session;
   bool _captureActive = false;
@@ -33,29 +29,18 @@ class ScreenMediaController extends ChangeNotifier {
   DateTime? _lastRemoteKeyframeRequest;
   DateTime? _lastLocalSyncRequest;
   final List<Uint8List> _codecConfigs = <Uint8List>[];
-  // 对端编码器发来的 SPS/PPS，保留最近两份。解码器因分辨率变化、异常或纹理重建后，
-  // 必须先重放这些配置，否则新解码器可能把 IDR 当成无初始化数据的普通帧。
   final List<Uint8List> _remoteCodecConfigs = <Uint8List>[];
   String? _error;
 
-  /// 已成功送入原生解码器的远端帧数。仅驱动预览占位切换，避免每帧重建整页。
+  /// 已成功送入原生解码器的远端帧数。
   final ValueNotifier<int> decodedFrameCount = ValueNotifier<int>(0);
-
-  /// 解码器纹理变化；独立于逐帧计数，避免画面页因每帧计数重建。
   final ValueNotifier<int?> textureIdNotifier = ValueNotifier<int?>(null);
-
-  /// 最近一帧的真实分辨率，用于画面按原始比例自适应。
   final ValueNotifier<Size?> videoSize = ValueNotifier<Size?>(null);
-
-  /// 被控端是否仍在采集/推流。被控端主动停止时置为 false。
   final ValueNotifier<bool> remoteCaptureActive = ValueNotifier<bool>(false);
-
-  /// 停止采集、解码失败等需要在画面页展示的状态。
   final ValueNotifier<String?> captureStatus = ValueNotifier<String?>(null);
 
   final NativeFrameQueue _nativeQueue = NativeFrameQueue();
 
-  /// 原生 MediaProjection 被系统/用户停止时回调；Dart 侧据此通知主控端。
   void Function()? onLocalCaptureStopped;
 
   ScreenMediaController() {
@@ -161,7 +146,6 @@ class ScreenMediaController extends ChangeNotifier {
     }
     final preparation = _decoderPreparation;
     if (preparation != null) return preparation;
-
     final future = _prepareDecoder(width: width, height: height);
     _decoderPreparation = future;
     future.whenComplete(() => _decoderPreparation = null);
@@ -172,12 +156,11 @@ class ScreenMediaController extends ChangeNotifier {
     required int width,
     required int height,
   }) async {
-    int generation = ++_decoderGeneration;
+    var generation = ++_decoderGeneration;
     _error = null;
     try {
       if (_decoderActive) {
         await releaseDecoder();
-        // releaseDecoder 会使代际自增；这里接管最新代际，避免把本次主动重建误判为竞争释放。
         generation = _decoderGeneration;
       }
       await createDecoderTexture();
@@ -218,20 +201,15 @@ class ScreenMediaController extends ChangeNotifier {
   Future<void> _decodeFrame(ScreenFrame frame) async {
     if (frame.codecConfig) {
       final config = Uint8List.fromList(frame.payload);
-      final duplicated = _remoteCodecConfigs.any(
-        (existing) => listEquals(existing, config),
-      );
+      final duplicated =
+          _remoteCodecConfigs.any((existing) => listEquals(existing, config));
       if (!duplicated) {
         _remoteCodecConfigs.add(config);
         if (_remoteCodecConfigs.length > 2) {
-          _remoteCodecConfigs.removeRange(
-            0,
-            _remoteCodecConfigs.length - 2,
-          );
+          _remoteCodecConfigs.removeRange(0, _remoteCodecConfigs.length - 2);
         }
       }
     }
-
     if (!frame.codecConfig && frame.sequence >= 0) {
       final previousSequence = _lastVideoSequence;
       if (previousSequence != null && frame.sequence > previousSequence + 1) {
@@ -244,7 +222,6 @@ class ScreenMediaController extends ChangeNotifier {
       }
       _lastVideoSequence = frame.sequence;
     }
-
     var decoderPrepared = false;
     if (!_decoderActive) {
       if (frame.width <= 0 || frame.height <= 0) return;
@@ -252,13 +229,10 @@ class ScreenMediaController extends ChangeNotifier {
       decoderPrepared = true;
     }
     if (!_decoderActive) return;
-
     if (decoderPrepared) {
       await _flushRemoteCodecConfigs();
-      // 当前配置帧已包含在重放列表中，避免同一 SPS/PPS 重复入队。
       if (frame.codecConfig) return;
     }
-
     if (frame.width > 0 &&
         frame.height > 0 &&
         videoSize.value?.width != frame.width.toDouble()) {
@@ -278,13 +252,11 @@ class ScreenMediaController extends ChangeNotifier {
       if (!frame.codecConfig) decodedFrameCount.value += 1;
       reportFrame(frame.payload.length);
     } catch (error) {
-      // 单帧解码失败不能中断 Socket 收帧循环；请求关键帧，避免花屏持续到下一个 I 帧。
       BugReportController.instance.log('屏幕帧解码失败：$error');
       requestRemoteKeyFrame();
     }
   }
 
-  /// 解码器新建或重建后，先把对端最近发来的 SPS/PPS 送入原生解码器。
   Future<void> _flushRemoteCodecConfigs() async {
     for (final config in List<Uint8List>.from(_remoteCodecConfigs)) {
       if (config.isEmpty) continue;
@@ -295,8 +267,6 @@ class ScreenMediaController extends ChangeNotifier {
     }
   }
 
-  /// 新主控端接入或请求关键帧时，先补发最近一份 SPS/PPS，
-  /// 避免主控端只收到 IDR 而缺少解码器初始化数据。
   Future<bool> sendCachedCodecConfig() async {
     final session = _session;
     if (_codecConfigs.isEmpty || session == null) return false;
@@ -317,7 +287,6 @@ class ScreenMediaController extends ChangeNotifier {
     return true;
   }
 
-  /// 主控端请求被控端编码器立即输出关键帧。
   Future<void> requestSyncFrame() async {
     if (!Platform.isAndroid) return;
     try {
@@ -327,8 +296,6 @@ class ScreenMediaController extends ChangeNotifier {
     }
   }
 
-  /// 收到帧序号缺口或检测到参考链断裂后，让原生解码器丢弃后续 P/B 帧，
-  /// 直到下一个 IDR；避免把缺参考帧的宏块直接渲染成黑块/花屏。
   Future<void> markDecoderWaitingForKeyFrame() async {
     if (!Platform.isAndroid) return;
     try {
@@ -338,7 +305,6 @@ class ScreenMediaController extends ChangeNotifier {
     }
   }
 
-  /// 弱网发送积压时，由被控端本地节流请求 IDR，避免关键帧风暴。
   Future<void> requestLocalSyncFrame() async {
     final now = DateTime.now();
     final last = _lastLocalSyncRequest;
@@ -350,7 +316,6 @@ class ScreenMediaController extends ChangeNotifier {
     await requestSyncFrame();
   }
 
-  /// 解码积压、丢帧或恢复连接时，通知对端尽快刷新画面。
   void requestRemoteKeyFrame() {
     final now = DateTime.now();
     final last = _lastRemoteKeyframeRequest;
@@ -379,12 +344,11 @@ class ScreenMediaController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 主控端收到被控端“停止屏幕采集”状态：立即停止解码、清空积压帧，
-  /// 并把画面状态切为不可操控。
   Future<void> markRemoteCaptureStopped([String reason = '']) async {
     remoteCaptureActive.value = false;
-    captureStatus.value =
-        reason.trim().isEmpty ? '被控端已停止屏幕采集，无法继续接收画面或操控' : reason;
+    captureStatus.value = reason.trim().isEmpty
+        ? '被控端已停止屏幕采集，无法继续接收画面或操控'
+        : reason;
     _remoteCodecConfigs.clear();
     _lastVideoSequence = null;
     _nativeQueue.setCaptureActive(false);
@@ -407,7 +371,6 @@ class ScreenMediaController extends ChangeNotifier {
     super.dispose();
   }
 
-  /// 原生编码器输出帧回调；Base64 解码后交给现有已认证 Socket 会话发送。
   void handleEncoderFrame({
     required String payload,
     required int width,
@@ -418,9 +381,8 @@ class ScreenMediaController extends ChangeNotifier {
     final bytes = base64Decode(payload);
     if (codecConfig) {
       final config = Uint8List.fromList(bytes);
-      final duplicated = _codecConfigs.any(
-        (existing) => listEquals(existing, config),
-      );
+      final duplicated =
+          _codecConfigs.any((existing) => listEquals(existing, config));
       if (!duplicated) _codecConfigs.add(config);
     }
     final frame = ScreenFrame(
