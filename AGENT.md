@@ -769,6 +769,112 @@ Debug 私有 Release 处理：
 - 公告修改提交为 `c31b686`（`Update release announcement for beta 0.1.0.6`），已推送到公开仓 `origin/main` 和私有 Debug 仓 `debug/main`。
 - 本次代码修改发生在 9.11 Release APK 构建完成之后；截至本节记录时，尚未用新公告正文重新构建 Release APK，也未重新上传或覆盖已交付附件。若要让已交付 APK 内置该公告，需要用户明确要求同版本重建。是否同版本重建需等待用户明确指令。
 
+### 9.13 2026-12-30 最终公告重建、双仓上传、README 与 AGENT 全量同步
+
+用户在 9.12 公告定稿后明确要求“重新打包，然后上传到各个仓库里”，随后又补充：不只更新 README 和本文件，已完成的前端代码、配置、文档、开发进度和项目文件都要提交并推送到两个 GitHub 仓库；后端目录可以不提交。该当轮指令覆盖了 9.11“Release 只发附件、不创建公开 Release”的旧选择，因此本轮 Release APK 也上传到公开 Release 仓；但后端源码、证书、密钥、二进制和构建产物仍不进入前端 Git 历史。
+
+#### 9.13.1 版本与构建口径
+
+- 未递增版本号，沿用当前已确认配置：
+  - Release：`versionCode=106`，`versionName=BETA-0.1.0.6-261230.0.1`，applicationId `com.qikexing.echotone`。
+  - Debug：`versionCode=72`，`versionName=BETA-0.1.0.0-72.0.1`，applicationId `com.qikexing.echotone.debug`。
+- 版本配置同时存在于 `android/app/build.gradle.kts` 与 `android/gradle.properties`；后者覆盖 Gradle 默认值，本轮未改版本号。
+- 构建环境：
+  - Flutter `/home/user/toolchains/flutter/flutter/bin/flutter`，Flutter 3.50.1 / Dart 3.14.0。
+  - JDK 17：`/home/user/jdk17/jdk-17.0.21.1+2`。
+  - Android SDK：`/home/user/android-sdk`。
+  - `CARGO_HOME=/home/user/.cargo`。
+- 构建命令：
+  - `flutter build apk --debug --no-pub`
+  - `flutter build apk --release --no-pub`
+- 构建目录：`/home/user/Doubao/chats/38457817466959362/echotone-release-builds/build-261230-final-announcement/`
+- 合并日志：`/home/user/Doubao/chats/38457817466959362/build-261230-final-announcement-all.log`
+- Debug 构建耗时约 203.2 秒，Release 构建耗时约 111.2 秒，均成功；Release 仅出现既有字体 tree-shaking 输出，不是错误。
+
+#### 9.13.2 最终 APK 校验
+
+- Debug 标准资产：`EchoTone-BETA-0.1.0.0-72.0.1.apk`
+  - 本地路径：`build-261230-final-announcement/EchoTone-BETA-0.1.0.0-72.0.1.apk`
+  - 大小：约 201 MiB。
+  - `aapt2 dump badging`：`name='com.qikexing.echotone.debug' versionCode='72' versionName='BETA-0.1.0.0-72.0.1'`。
+  - SHA-256：`2880c8a2335db2743015ef338e88cdf02b06a00f187ec0ae165ef863bbee4d50`。
+- Release 标准资产：`EchoTone-BETA-0.1.0.6-261230.0.1.apk`
+  - 本地路径：`build-261230-final-announcement/EchoTone-BETA-0.1.0.6-261230.0.1.apk`
+  - 大小：约 67 MiB（构建日志显示 70.2MB）。
+  - `aapt2 dump badging`：`name='com.qikexing.echotone' versionCode='106' versionName='BETA-0.1.0.6-261230.0.1'`。
+  - SHA-256：`bfac31025212787e53fa1db8cb9b772fa587cf36b44e6576c2e824f8b00dd7e9`。
+- 构建后 `git status` 没有出现 `android/app/src/main/jniLibs` 或其他已跟踪二进制差异；未跟踪项只有明确排除的 `backend/`。
+
+#### 9.13.3 旧 Debug 资产保留与上传
+
+- 同 tag 重建前，先把 9.11 已上传的 Debug 标准包复制到新构建目录并归档为：
+  - `EchoTone-BETA-0.1.0.0-72.0.1-transition-fix.apk`
+  - SHA-256：`abec663076d67b15a4ceeac985aa273b5dd89b8369ec87b79d5edd22b84304cf`。
+- 该旧包已作为额外资产上传到私有 Debug Release，未覆盖、删除或重命名历史资产。
+- 私有 Debug Release：`https://github.com/Racc-r/EchoTone_debug/releases/tag/BETA-0.1.0.0-72.0.1`
+- 最终 Debug 标准资产使用 `gh release upload --clobber` 覆盖同名标准文件；上传后重新下载到临时目录校验，SHA-256 与本地最终包完全一致：
+  - 远端下载校验值：`2880c8a2335db2743015ef338e88cdf02b06a00f187ec0ae165ef863bbee4d50`。
+- 同一 Debug Release 保留的历史资产包括：
+  - `EchoTone-BETA-0.1.0.0-72.0.1-initial.apk`
+  - `EchoTone-BETA-0.1.0.0-72.0.1-gesture-beta.apk`
+  - `EchoTone-BETA-0.1.0.0-72.0.1-animation-rebuild2.apk`
+  - `EchoTone-BETA-0.1.0.0-72.0.1-transition-fix.apk`
+  - 最新标准资产 `EchoTone-BETA-0.1.0.0-72.0.1.apk`。
+- 9.11 的公告前 Release 包仅在本地归档为 `EchoTone-BETA-0.1.0.6-261230.0.1-pre-announcement.apk`，SHA-256 `fdcaa01fadb963b0e381ea6832d098b7b8c15de1205146e63a8b87170807e512`；它没有上传到公开仓，避免把不含最终公告的包作为新 Release 资产发布。
+
+#### 9.13.4 公开 Release 上传口径
+
+- 用户本轮明确要求“上传到各个仓库”，因此公开 Release 仓 `Racc-r/EchoTone` 创建 `BETA-0.1.0.6-261230.0.1` Release。
+- Release 标题遵循既有规则：`EchoTone BETA-0.1.0.6-261230.0.1版本现已发布`。
+- Release Notes 使用用户最后确认的公告原文，不自行增删更新日志：
+  - 开头：`【更新公告】EchoTone BETA-0.1.0.6-261230.0.1版本现已发布，感谢您的耐心等待。欢迎您升级至最新版本，体验新版本的全新内容。`
+  - 更新日志三条：预测性返回手势动画；设置内 APP 版本随包变化；部分场景弹窗按钮文字显示不全。
+  - 结尾保留 BETA 不稳定性提示、问题反馈入口和建议征集。
+- 公开 Release 资产为最终 Release APK：`EchoTone-BETA-0.1.0.6-261230.0.1.apk`。
+- 公开 Release 地址以本节末尾“最终远端结果”为准；若创建后地址或资产名变化，应在本节追加实际返回值，不能只凭预期 URL 标记完成。
+
+#### 9.13.5 README 全量更新
+
+用户指出 README 的“本版已完成”和顶部版本信息仍停留在旧版 `BETA-0.1.0.0-68.0.1` / `ALPHA-0.0.2.3`。本轮修改 `README.md`：
+
+- 顶部版本区改为：
+  - Release `BETA-0.1.0.6-261230.0.1` / `106` / `com.qikexing.echotone`。
+  - Debug `BETA-0.1.0.0-72.0.1` / `72` / `com.qikexing.echotone.debug`。
+  - 说明运行时版本检测优先读取真实安装包，不再依赖更新检查器陈旧常量。
+- 功能范围从“投屏和触控延后”的旧描述更新为当前已实现的局域网分享、屏幕采集/解码、投屏帧、控制连接、无障碍触控入口、账号/好友/设置/反馈/公告和预测返回能力；同时保留“真机性能与兼容性待验收”的边界。
+- 模块地图补充：
+  - `lib/ui/update_announcement_dialog.dart`
+  - `lib/widgets/echo_page_transitions.dart`
+  - `lib/core/back_gesture_settings.dart`
+  - `lib/core/back_gesture_store.dart`
+  - `lib/core/app_version.dart`
+  - `lib/core/update_checker.dart`
+  - `lib/core/feedback_service.dart`
+  - `MainActivity.kt` 的 `com.qikexing.echotone/back_gesture` 与 `com.qikexing.echotone/app_info` 通道。
+- 当前构建状态更新为 106/72、双 applicationId、签名、ABI、版本配置双文件维护、GitHub Release 资产分发方式。
+- “本版已完成”顶部新增 9.13 对应条目，详细记录预测返回开关、普通转场保留、入场中侧滑接管、运行时版本检测、弹窗按钮宽度修复和最终公告。
+- 后续计划/未完成区改为预测返回真机验收、投屏与局域网稳定性真机回归、HyperOS 系统行为复核，并明确公开前端仓不接收后端源码、密钥、API 配置和后端构建产物。
+- 历史 BETA 68 及更早 changelog 保留，避免丢失开发进度；只修正当前状态和明显过时的功能边界。
+- README 提交为 `bd3926d`（`Update README for beta 0.1.0.6 release`）。
+
+#### 9.13.6 AGENT.md 与全仓同步
+
+- 本文件在 9.12 基础上新增 9.13，记录用户当轮“全部前端文件和开发进度推到两个仓库”的口径、构建参数、产物哈希、旧资产保留、公开 Release 创建、README 修改和排除项。
+- 提交前检查使用 `git status --short --untracked-files=all`，确认已跟踪前端文件没有遗漏；未跟踪的 `backend/` 包含后端 Go/Dart 源码、证书、二进制和源码压缩包，按用户明确要求不加入提交。
+- 被 `.gitignore` 忽略的 `.dart_tool/`、`build/`、`android/.gradle/`、`android/app/release.jks`、`android/app/key.properties`、`android/local.properties`、`rust/target/` 等属于依赖、构建产物、签名或本机配置，不提交到 Git；APK 通过 GitHub Release 资产分发。
+- 代码、README、AGENT.md 最终均推送到：
+  - 公开 Release 前端仓：`https://github.com/Racc-r/EchoTone.git`，remote 名 `origin`，分支 `main`。
+  - 私有 Debug 前端仓：`https://github.com/Racc-r/EchoTone_debug.git`，remote 名 `debug`，分支 `main`。
+- 推送使用本机 `~/.config/gh/hosts.yml` 中的 GitHub 凭据构造临时 credential helper；Token 不写入日志、文件、提交信息或最终回复。
+- 后端 remote `backend` 指向 `Racc-r/EchoTone_Backend.git`，本轮不执行后端提交或推送。
+
+#### 9.13.7 验证与遗留
+
+- 本轮没有新增 Dart 逻辑改动；公告正文修改后已做针对性 `dart format` 与 `flutter analyze lib/ui/update_announcement_dialog.dart`，仅有项目既有 `package:flutter/material.dart` 废弃 info。
+- 9.11 已完成的全量 77 个 Flutter 测试通过；9.12 之后仅修改公告字符串、README 和 AGENT.md，不影响测试覆盖的业务逻辑。
+- 双 APK 均通过 `aapt2 dump badging` 包名、版本号和版本名校验；Debug 远端下载哈希一致。
+- 仍需真机验收：Android 13+ 全面屏手势下预测返回跟手、取消/提交、入场中途接管、三键/两键隐藏、重启持久化；Release 包内公告展示、运行时版本号、更新检测和弹窗按钮宽度也建议真机确认。
+
 ## 10. 测试与验收清单
 
 ### 10.1 提交前检查
