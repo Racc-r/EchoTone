@@ -67,7 +67,7 @@ void main() {
       if (label == '我的') {
         expect(
           find.ancestor(
-            of: find.text('分享记录'),
+            of: find.text('赞赏'),
             matching: find.byType(ListView),
           ),
           findsOneWidget,

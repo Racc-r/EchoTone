@@ -31,6 +31,9 @@ class EchoUiSpec {
   /// 页面标题到下方标签栏 / 卡片的间距。
   static const double sectionTitleGap = 12;
 
+  /// 首页滚动内容额外底部余量：内容不足一屏时也能上滑折叠顶栏大标题。
+  static const double topBarCollapseScrollAllowance = 64;
+
   /// 相邻分组卡片之间的基础间距；参考系统设置分组卡片的紧凑留白。
   static const double cardGap = 10;
 

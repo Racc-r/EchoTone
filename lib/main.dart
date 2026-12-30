@@ -1317,9 +1317,7 @@ class _HomePageState extends State<HomePage>
               fontWeight: FontWeight.w400,
               height: 1.2,
             ),
-            child: MiuixGlassNavigationBar(
-              // 预览底栏是实色白；关闭 backdrop 采样，避免玻璃叠出灰暗色。
-              backdrop: null,
+            child: _EchoGlassNavigationBar(
               items: [
                 MiuixGlassNavigationItem(
                   icon: Align(
@@ -1628,9 +1626,13 @@ class _ControlPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final viewConstraints = BoxConstraints.tight(MediaQuery.sizeOf(context));
-    final scrollPadding = AdaptiveLayout.floatingNavScrollPadding(
+    final baseScrollPadding = AdaptiveLayout.floatingNavScrollPadding(
       context,
       viewConstraints,
+    );
+    final scrollPadding = baseScrollPadding.copyWith(
+      bottom: baseScrollPadding.bottom +
+          EchoUiSpec.topBarCollapseScrollAllowance,
     );
     return Padding(
       padding: const EdgeInsets.only(top: EchoUiSpec.spaceSm),
@@ -1929,10 +1931,15 @@ class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
     // 开启期间以会话状态为准，避免动画回调丢失时入口被卸载；关闭反向播放
     // 期间仍保留 _entryButtonVisible，直到收缩结束才移除。
     final entryVisible = _entryButtonVisible || active;
-    final scrollPadding = AdaptiveLayout.floatingNavScrollPadding(
+    final baseScrollPadding = AdaptiveLayout.floatingNavScrollPadding(
       context,
       viewConstraints,
-    ).copyWith(top: EchoUiSpec.spaceSm);
+    );
+    final scrollPadding = baseScrollPadding.copyWith(
+      top: EchoUiSpec.spaceSm,
+      bottom: baseScrollPadding.bottom +
+          EchoUiSpec.topBarCollapseScrollAllowance,
+    );
     return AnimatedBuilder(
       animation: _sharePanelController,
       builder: (context, _) {
@@ -3667,10 +3674,15 @@ class _ProfileTabState extends State<ProfileTab> {
   @override
   Widget build(BuildContext context) {
     final viewConstraints = BoxConstraints.tight(MediaQuery.sizeOf(context));
-    final scrollPadding = AdaptiveLayout.floatingNavScrollPadding(
+    final baseScrollPadding = AdaptiveLayout.floatingNavScrollPadding(
       context,
       viewConstraints,
-    ).copyWith(top: EchoUiSpec.spaceSm);
+    );
+    final scrollPadding = baseScrollPadding.copyWith(
+      top: EchoUiSpec.spaceSm,
+      bottom: baseScrollPadding.bottom +
+          EchoUiSpec.topBarCollapseScrollAllowance,
+    );
     final colors = MiuixTheme.of(context).colors;
     return ListView(
       controller: _scrollController,
@@ -3781,6 +3793,39 @@ class _ProfileTabState extends State<ProfileTab> {
               ),
               const SizedBox(height: EchoUiSpec.cardGap),
               EchoCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const EchoCardHeader(
+                      icon: Icons.favorite_border,
+                      title: '赞赏',
+                      subtitle: '感谢您对EchoTone的支持，您的支持就是我们持续更新的最大动力',
+                    ),
+                    const SizedBox(height: EchoUiSpec.spaceLg),
+                    SizedBox(
+                      width: double.infinity,
+                      child: EchoButton(
+                        onPressed: _showRewardDialog,
+                        colors:
+                            MiuixButtonDefaults.buttonColorsPrimary(context),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            EchoIcon(
+                              icon: Icons.local_dining_outlined,
+                              size: EchoUiSpec.iconSizeButton,
+                            ),
+                            SizedBox(width: EchoUiSpec.spaceSm),
+                            EchoText('投喂我们'),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: EchoUiSpec.cardGap),
+              EchoCard(
                 padding: EdgeInsets.zero,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -3816,39 +3861,6 @@ class _ProfileTabState extends State<ProfileTab> {
                         selected: true,
                       ),
                       onClick: _openSettings,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: EchoUiSpec.cardGap),
-              EchoCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const EchoCardHeader(
-                      icon: Icons.favorite_border,
-                      title: '赞赏',
-                      subtitle: '感谢您对EchoTone的支持，您的支持就是我们持续更新的最大动力',
-                    ),
-                    const SizedBox(height: EchoUiSpec.spaceLg),
-                    SizedBox(
-                      width: double.infinity,
-                      child: EchoButton(
-                        onPressed: _showRewardDialog,
-                        colors:
-                            MiuixButtonDefaults.buttonColorsPrimary(context),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            EchoIcon(
-                              icon: Icons.local_dining_outlined,
-                              size: EchoUiSpec.iconSizeButton,
-                            ),
-                            SizedBox(width: EchoUiSpec.spaceSm),
-                            EchoText('投喂我们'),
-                          ],
-                        ),
-                      ),
                     ),
                   ],
                 ),
@@ -4154,6 +4166,79 @@ class _CodeBadge extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// 玻璃底栏的额外容错包装：Miuix 底栏在松手位置离开底栏时会放弃选中并回弹；
+/// Compose 版本按横向位置选中，因此这里在竖向拖出底栏时补做一次选中，
+/// 保持底栏自身的拖拽预览与回弹动画不变。
+class _EchoGlassNavigationBar extends StatefulWidget {
+  const _EchoGlassNavigationBar({
+    required this.items,
+    required this.selectedIndex,
+    required this.onSelect,
+  });
+
+  final List<MiuixGlassNavigationItem> items;
+  final int selectedIndex;
+  final ValueChanged<int> onSelect;
+
+  @override
+  State<_EchoGlassNavigationBar> createState() =>
+      _EchoGlassNavigationBarState();
+}
+
+class _EchoGlassNavigationBarState extends State<_EchoGlassNavigationBar> {
+  final GlobalKey _hitKey = GlobalKey();
+  int? _pointer;
+
+  void _finishPointer(Offset globalPosition) {
+    final renderObject = _hitKey.currentContext?.findRenderObject();
+    if (renderObject is! RenderBox || !renderObject.hasSize) return;
+    final local = renderObject.globalToLocal(globalPosition);
+    final size = renderObject.size;
+    final inside = local.dx >= 0 &&
+        local.dx <= size.width &&
+        local.dy >= 0 &&
+        local.dy <= size.height;
+    if (inside || widget.items.isEmpty) return;
+    final slot = (size.width - 16.0) / widget.items.length;
+    if (slot <= 0) return;
+    var index = ((local.dx - 8.0) / slot)
+        .floor()
+        .clamp(0, widget.items.length - 1)
+        .toInt();
+    if (Directionality.of(context) == TextDirection.rtl) {
+      index = widget.items.length - 1 - index;
+    }
+    if (index != widget.selectedIndex) {
+      widget.onSelect(index);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      key: _hitKey,
+      onPointerDown: (event) {
+        if (_pointer == null) _pointer = event.pointer;
+      },
+      onPointerUp: (event) {
+        if (_pointer != event.pointer) return;
+        _pointer = null;
+        _finishPointer(event.position);
+      },
+      onPointerCancel: (event) {
+        if (_pointer == event.pointer) _pointer = null;
+      },
+      child: MiuixGlassNavigationBar(
+        // 预览底栏是实色白；关闭 backdrop 采样，避免玻璃叠出灰暗色。
+        backdrop: null,
+        items: widget.items,
+        selectedIndex: widget.selectedIndex,
+        onSelect: widget.onSelect,
       ),
     );
   }
