@@ -549,7 +549,7 @@ lib/core/native_frame_queue.dart
 - 功能提交 `2ce0bb1`（`Add predictive back gesture setting`）和文档提交 `c10a5f7`（`Document predictive back gesture work`）均已推送到公开 Release 前端仓 `Racc-r/EchoTone` 的 `main` 和私有 Debug 前端仓 `Racc-r/EchoTone_debug` 的 `main`。
 - 用户随后明确选择建议版本：Release `versionCode=106`、`versionName=BETA-0.1.0.6-261230.0.1`；Debug `debugVersionCode=72`、`debugVersionName=BETA-0.1.0.0-72.0.1`。同时明确本次不发公开 Release。
 - 版本配置同时修改 `android/app/build.gradle.kts` 和 `android/gradle.properties`；后者会覆盖 Gradle 默认值，只改 `build.gradle.kts` 会导致 Debug 包仍使用旧版本。
-- Debug APK 已构建并通过 `aapt2 dump badging` 校验为 `versionCode=72` / `versionName=BETA-0.1.0.0-72.0.1`，已上传到私有 Debug 仓 Release `BETA-0.1.0.0-72.0.1`。
+- Debug APK 已构建并通过 `aapt2 dump badging` 校验为 `versionCode=72` / `versionName=BETA-0.1.0.0-72.0.1`，已上传到私有 Debug 仓 Release `BETA-0.1.0.0-72.0.1`：`https://github.com/Racc-r/EchoTone_debug/releases/tag/BETA-0.1.0.0-72.0.1`。
 - Release APK 已构建并校验为 `versionCode=106` / `versionName=BETA-0.1.0.6-261230.0.1`；按用户选择不创建公开 Release，只作为附件交付。
 - 本地产物目录：`/home/user/Doubao/chats/38457817466959362/echotone-release-builds/build-261230-back-gesture/`；APK 按第 4.4 节使用无日期/后缀的标准文件名。
   - Debug SHA-256：`184584c7b052f8631b8fdbfa03dc2d0692314d6c1d98dcff500c73845d92ba60`
