@@ -3712,6 +3712,23 @@ class _ProfileTabState extends State<ProfileTab> {
     );
   }
 
+  Widget _profileMenuIcon(MiuixVectorIcon vector) {
+    final colors = MiuixTheme.of(context).colors;
+    return Container(
+      width: 40,
+      height: 40,
+      decoration: BoxDecoration(
+        color: colors.primary.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(EchoUiSpec.chipCornerRadius),
+      ),
+      child: EchoIcon(
+        vector: vector,
+        size: EchoUiSpec.iconSizeCard,
+        selected: true,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final landscape = AdaptiveLayout.isLandscape(context);
@@ -3840,49 +3857,32 @@ class _ProfileTabState extends State<ProfileTab> {
                 ),
               ),
               const SizedBox(height: EchoUiSpec.cardGap),
-              EchoCard(
-                onPressed: _openShareHistory,
-                child: EchoCardHeader(
-                  vector: MiuixIcons.os4.recent,
+              MiuixCard(
+                cornerRadius: EchoUiSpec.cardCornerRadius,
+                child: MiuixArrowPreference(
                   title: '分享记录',
-                  subtitle: '查看分享连接记录',
-                  trailing: EchoIcon(
-                    vector: MiuixIcons.os4.chevronForward,
-                    size: EchoUiSpec.iconSizeSmall,
-                  ),
+                  summary: '查看分享连接记录',
+                  startAction: _profileMenuIcon(MiuixIcons.os4.recent),
+                  onClick: _openShareHistory,
                 ),
               ),
               const SizedBox(height: EchoUiSpec.cardGap),
-              EchoCard(
-                onPressed: _profile == null ? null : _openFriends,
-                child: Align(
-                  alignment: Alignment.center,
-                  heightFactor: 1,
-                  child: Padding(
-                    padding: EdgeInsets.only(top: EchoUiSpec.spaceSm),
-                    child: EchoCardHeader(
-                      vector: MiuixIcons.os4.community,
-                      title: '好友',
-                      largeTitle: true,
-                      trailing: EchoIcon(
-                        vector: MiuixIcons.os4.chevronForward,
-                        size: EchoUiSpec.iconSizeSmall,
-                      ),
-                    ),
-                  ),
+              MiuixCard(
+                cornerRadius: EchoUiSpec.cardCornerRadius,
+                child: MiuixArrowPreference(
+                  title: '好友',
+                  startAction: _profileMenuIcon(MiuixIcons.os4.community),
+                  onClick: _profile == null ? null : _openFriends,
                 ),
               ),
               const SizedBox(height: EchoUiSpec.cardGap),
-              EchoCard(
-                onPressed: _openSettings,
-                child: EchoCardHeader(
-                  vector: MiuixIcons.os4.settings,
+              MiuixCard(
+                cornerRadius: EchoUiSpec.cardCornerRadius,
+                child: MiuixArrowPreference(
                   title: '设置',
-                  subtitle: 'EchoTone 功能设置',
-                  trailing: EchoIcon(
-                    vector: MiuixIcons.os4.chevronForward,
-                    size: EchoUiSpec.iconSizeSmall,
-                  ),
+                  summary: 'EchoTone 功能设置',
+                  startAction: _profileMenuIcon(MiuixIcons.os4.settings),
+                  onClick: _openSettings,
                 ),
               ),
               const SizedBox(height: EchoUiSpec.cardGap),
@@ -4014,26 +4014,13 @@ class _SettingsPageState extends State<_SettingsPage> {
   }
 
   Widget _buildPredictiveBackCard(BuildContext context) {
-    return EchoCard(
-      onPressed: () => unawaited(
-        _backGestureSettings.setEnabled(!_backGestureSettings.enabled),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          const Expanded(
-            child: EchoText(
-              '预测性返回动画（Beta）',
-              fontSize: 16,
-              fontWeight: EchoUiSpec.fontWeightTitle,
-            ),
-          ),
-          MiuixSwitch(
-            value: _backGestureSettings.enabled,
-            onChanged: (value) =>
-                unawaited(_backGestureSettings.setEnabled(value)),
-          ),
-        ],
+    return MiuixCard(
+      cornerRadius: EchoUiSpec.cardCornerRadius,
+      child: MiuixSwitchPreference(
+        title: '预测性返回动画（Beta）',
+        value: _backGestureSettings.enabled,
+        onChanged: (value) =>
+            unawaited(_backGestureSettings.setEnabled(value)),
       ),
     );
   }
