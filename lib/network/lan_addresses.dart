@@ -1,15 +1,11 @@
 import 'dart:io';
 
 /// 本机网络接口与局域网地址选择工具。
-///
-/// 真机可能同时存在 Wi-Fi、移动数据、VPN、热点和链路本地地址。发现和 TCP
-/// 连接应优先使用可路由的 Wi-Fi/以太网地址，同时保留其他地址作为候选，避免
-/// 广播包从错误接口发出，或主控端只拿到 VPN/移动网卡地址。
 class LanNetworkAddress {
+  const LanNetworkAddress(this.address, this.interfaceName);
+
   final String address;
   final String interfaceName;
-
-  const LanNetworkAddress(this.address, this.interfaceName);
 
   @override
   String toString() => '$interfaceName:$address';
@@ -42,7 +38,6 @@ class LanAddressUtils {
     return parts[0] == 172 && parts[1] >= 16 && parts[1] <= 31;
   }
 
-  /// 分数越小越优先。Wi-Fi/以太网优先，VPN、移动数据和非常见私网地址降级。
   static int preference({
     required String address,
     String? interfaceName,
@@ -50,7 +45,6 @@ class LanAddressUtils {
     final name = interfaceName?.toLowerCase() ?? '';
     if (isLoopback(address)) return 100;
     if (isLinkLocal(address)) return 70;
-
     var score = 0;
     if (name.contains('wlan') ||
         name.contains('wifi') ||
@@ -123,15 +117,9 @@ class LanAddressUtils {
     return addresses.isEmpty ? null : addresses.first.address;
   }
 
-  /// 返回常见网段的定向广播地址。
-  ///
-  /// Dart 没有直接暴露接口掩码，因此除最常见的 `/24` 广播外，也补充常见
-  /// 私网类别网段广播；发送到不匹配当前接口的地址会被系统丢弃，不会影响
-  /// 其他目标。
   static List<String> directedBroadcasts(String address) {
     final parts = _octets(address);
     if (parts == null) return <String>[];
-
     final result = <String>[];
     void add(String candidate) {
       if (isValidIPv4(candidate) && !result.contains(candidate)) {
@@ -139,9 +127,7 @@ class LanAddressUtils {
       }
     }
 
-    // 常见家庭/办公网段：192.168.x.x/24、10.x.x.x/24、172.16-31.x.x/24。
     add('${parts[0]}.${parts[1]}.${parts[2]}.255');
-
     if (parts[0] == 10) {
       add('${parts[0]}.${parts[1]}.255.255');
       add('${parts[0]}.255.255.255');
