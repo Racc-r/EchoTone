@@ -913,6 +913,22 @@ Debug 私有 Release 处理：
 - Debug APK 在本轮 UI 改动后已构建成功（68.3 秒）；最终代码重写完成后还需重新构建验证并同步两仓。
 - 仍需完成：剩余 29 个 Dart 文件的等价重写、最终全量测试与构建、AGENT.md 与 README 收尾、两仓同步推送。
 
+### 9.15 2026-12-31 全量重写收尾、双版本构建、Debug Release 上传与附件交付
+
+- 9.14 记录的代码等价重写已继续完成：全部 52 个 Dart 文件相对本轮开始前基线均有改动。新增完成的主要重构包括 `agreement_page.dart`、`update_announcement_dialog.dart`、`feedback_pages.dart`、`echo_page_transitions.dart`、`account_controller.dart`、`bug_report.dart`、`control_session.dart`、`lan_discovery.dart`、`screen_media_controller.dart`、`share_session.dart`（动画转场与网络/会话大文件采用不改变任何逻辑的私有命名重构，其余为等价重写）；未改变的公开 API、协议、日志文案与中文界面文案继续保留。
+- Debug 版本一度构建为 versionCode 72 / `BETA-0.1.0.0-72.0.1`：原因是 `android/gradle.properties` 中的 `debugVersionName` / `debugVersionCode` 覆盖了 `build.gradle.kts` 默认值。已将两仓该文件改为 `debugVersionName=BETA-0.2.0.0-1.0.1`、`debugVersionCode=200` 后重新构建。
+- 最终版本配置：两仓 Release `versionCode=200`、`versionName=BETA-0.2.0.0-270101.0.1`；Debug `versionCode=200`、`versionName=BETA-0.2.0.0-1.0.1`；`AppVersion` 兜底值与 Release 一致。
+- 本机验证：公开仓与 Debug 仓均执行 `flutter analyze`（无 error/warning）和 `flutter test -j 1`（77/77 通过）。并行全量测试时 `share_session_test.dart` 的文件接收用例偶发 1 秒超时，串行运行稳定通过。
+- 构建命令与结果：
+  - 公开仓 Release：`flutter build apk --release --target-platform android-arm64 --no-pub` 成功，38.5MB；`aapt2 dump badging` 为 `com.qikexing.echotone` / versionCode 200 / `BETA-0.2.0.0-270101.0.1`；SHA-256 `38aeda307739c8d89e7f517693ccc97719d6fcd08d2d67f79a9e78d8206072d3`。
+  - Debug 仓 Debug：`flutter build apk --debug --no-pub` 成功；`aapt2 dump badging` 为 `com.qikexing.echotone.debug` / versionCode 200 / `BETA-0.2.0.0-1.0.1`；SHA-256 `874d410af8577c7fe92b63ba4d802536e6f712abc33223d98ee7f0c4ad911e5d`。
+- 附件已放到：
+  - `/sdcard/Download/DSH-Go/EchoTone-BETA-0.2.0.0-270101.0.1.apk`
+  - `/sdcard/Download/DSH-Go/EchoTone-BETA-0.2.0.0-1.0.1.apk`
+- Debug Release 已上传到私有仓 `Racc-r/EchoTone_debug`：tag `BETA-0.2.0.0-1.0.1`，标题 `EchoTone Debug BETA-0.2.0.0-1.0.1版本现已发布`，公告沿用上一版正文仅替换头部版本号；资产 `EchoTone-BETA-0.2.0.0-1.0.1.apk` 大小 183095231 字节，远端 digest 与本地 SHA-256 一致：`https://github.com/Racc-r/EchoTone_debug/releases/tag/BETA-0.2.0.0-1.0.1`。
+- 公开仓未创建 Release、未打 tag、未上传 Release APK（API 查询 `BETA-0.2.0.0-270101.0.1` 返回 404）；Release APK 仅作为本地附件交付。
+- 两仓 `lib/` 目录内容一致，构建后已还原被改写的 `android/app/src/main/jniLibs/*.so` 与 `pubspec.lock`，工作区干净并已推送 `main`。
+
 ## 10. 测试与验收清单
 
 ### 10.1 提交前检查
