@@ -80,11 +80,15 @@ class _AgreementPageState extends State<AgreementPage> {
   @override
   void initState() {
     super.initState();
-    _controller.addListener(_onScroll);
+    _controller.addListener(_checkBottom);
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkBottom());
   }
 
-  void _onScroll() => _checkBottom();
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   void _checkBottom() {
     if (!_controller.hasClients) return;
@@ -94,14 +98,32 @@ class _AgreementPageState extends State<AgreementPage> {
     }
   }
 
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
+  Widget _section(_AgreementSection section) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        EchoText(
+          section.title,
+          fontSize: EchoUiSpec.fontSizeBody,
+          fontWeight: EchoUiSpec.fontWeightTitle,
+        ),
+        const SizedBox(height: EchoUiSpec.spaceMd),
+        for (final item in section.items) ...[
+          EchoText(
+            item,
+            fontSize: EchoUiSpec.fontSizeBody,
+            height: EchoUiSpec.lineHeightBody,
+          ),
+          const SizedBox(height: EchoUiSpec.spaceSm),
+        ],
+        const SizedBox(height: EchoUiSpec.spaceMd),
+      ],
+    );
   }
 
   Widget _document(BuildContext context) {
     final colors = MiuixTheme.of(context).colors;
+    final secondary = colors.onSurfaceVariantSummary;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -113,13 +135,13 @@ class _AgreementPageState extends State<AgreementPage> {
         const SizedBox(height: EchoUiSpec.spaceSm),
         EchoText(
           '协议更新日期：2026年12月23日',
-          color: colors.onSurfaceVariantSummary,
+          color: secondary,
           fontSize: EchoUiSpec.fontSizeCaption,
         ),
         const SizedBox(height: EchoUiSpec.spaceXs),
         EchoText(
           '协议生效日期：2026年12月23日',
-          color: colors.onSurfaceVariantSummary,
+          color: secondary,
           fontSize: EchoUiSpec.fontSizeCaption,
         ),
         const SizedBox(height: EchoUiSpec.spaceLg),
@@ -128,23 +150,7 @@ class _AgreementPageState extends State<AgreementPage> {
           height: EchoUiSpec.lineHeightBody,
         ),
         const SizedBox(height: EchoUiSpec.spaceLg),
-        for (final section in AgreementPage._sections) ...[
-          EchoText(
-            section.title,
-            fontSize: EchoUiSpec.fontSizeBody,
-            fontWeight: EchoUiSpec.fontWeightTitle,
-          ),
-          const SizedBox(height: EchoUiSpec.spaceMd),
-          for (final item in section.items) ...[
-            EchoText(
-              item,
-              fontSize: EchoUiSpec.fontSizeBody,
-              height: EchoUiSpec.lineHeightBody,
-            ),
-            const SizedBox(height: EchoUiSpec.spaceSm),
-          ],
-          const SizedBox(height: EchoUiSpec.spaceMd),
-        ],
+        for (final section in AgreementPage._sections) _section(section),
         const SizedBox(height: EchoUiSpec.spaceMd),
         const EchoText(
           '联系我们',
@@ -172,14 +178,14 @@ class _AgreementPageState extends State<AgreementPage> {
             children: [
               EchoText(
                 'EchoTone项目组',
-                color: colors.onSurfaceVariantSummary,
+                color: secondary,
                 fontSize: EchoUiSpec.fontSizeCaption,
                 fontWeight: EchoUiSpec.fontWeightTitle,
               ),
               const SizedBox(height: EchoUiSpec.spaceXs),
               EchoText(
                 '西山区七可星网络工作室',
-                color: colors.onSurfaceVariantSummary,
+                color: secondary,
                 fontSize: EchoUiSpec.fontSizeCaption,
                 fontWeight: EchoUiSpec.fontWeightTitle,
               ),
@@ -187,6 +193,27 @@ class _AgreementPageState extends State<AgreementPage> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _consentButton(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      child: EchoButton(
+        onPressed: _reachedBottom ? () => Navigator.of(context).pop(true) : null,
+        colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            EchoIcon(
+              vector: MiuixIcons.os4.ok,
+              size: EchoUiSpec.iconSizeButton,
+            ),
+            const SizedBox(width: EchoUiSpec.spaceSm),
+            const EchoText('我已完整阅读并同意'),
+          ],
+        ),
+      ),
     );
   }
 
@@ -203,7 +230,6 @@ class _AgreementPageState extends State<AgreementPage> {
       physics: const EchoFitContentScrollPhysics(),
       child: _document(context),
     );
-
     return MiuixScaffold(
       topBar: const EchoPageTopBar(title: '用户注册协议'),
       content: (padding) => EchoResponsiveBody(
@@ -218,26 +244,7 @@ class _AgreementPageState extends State<AgreementPage> {
                     top: false,
                     child: Padding(
                       padding: const EdgeInsets.all(EchoUiSpec.spaceMd),
-                      child: SizedBox(
-                        width: double.infinity,
-                        child: EchoButton(
-                          onPressed: _reachedBottom
-                              ? () => Navigator.of(context).pop(true)
-                              : null,
-                          colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              EchoIcon(
-                                vector: MiuixIcons.os4.ok,
-                                size: EchoUiSpec.iconSizeButton,
-                              ),
-                              const SizedBox(width: EchoUiSpec.spaceSm),
-                              const EchoText('我已完整阅读并同意'),
-                            ],
-                          ),
-                        ),
-                      ),
+                      child: _consentButton(context),
                     ),
                   ),
                 ],
