@@ -20,6 +20,15 @@ class FeedbackHubPage extends StatelessWidget {
     FeedbackCategory.network,
   ];
 
+  void _openForm(BuildContext context, FeedbackCategory category) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        settings: RouteSettings(name: 'FeedbackFormPage', arguments: category.id),
+        builder: (_) => FeedbackFormPage(category: category),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return MiuixScaffold(
@@ -37,17 +46,7 @@ class FeedbackHubPage extends StatelessWidget {
           itemBuilder: (context, index) {
             final category = categories[index];
             return EchoCard(
-              onPressed: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    settings: RouteSettings(
-                      name: 'FeedbackFormPage',
-                      arguments: category.id,
-                    ),
-                    builder: (_) => FeedbackFormPage(category: category),
-                  ),
-                );
-              },
+              onPressed: () => _openForm(context, category),
               child: EchoCardHeader(
                 vector: category.miuixIcon,
                 title: category.entryTitle,
@@ -65,7 +64,6 @@ class FeedbackHubPage extends StatelessWidget {
   }
 }
 
-/// 单个分类的反馈表单页。
 class FeedbackFormPage extends StatefulWidget {
   const FeedbackFormPage({super.key, required this.category});
 
@@ -94,8 +92,8 @@ class _FeedbackFormPageState extends State<FeedbackFormPage> {
     if (_generatingLogs) return;
     setState(() => _generatingLogs = true);
     try {
-      final lines = BugReportController.instance
-          .logsForCategory(widget.category.id);
+      final lines =
+          BugReportController.instance.logsForCategory(widget.category.id);
       final text = lines.join('\n').trim();
       if (text.isEmpty) {
         await NativeFallback.showMessage('未抓取到对应分类的日志，可手动粘贴日志内容');
@@ -115,34 +113,11 @@ class _FeedbackFormPageState extends State<FeedbackFormPage> {
     final description = _descriptionController.text.trim();
     final problemTime = _timeController.text.trim();
     final logContent = _logController.text.trim();
-
-    if (description.isEmpty) {
-      await NativeFallback.showMessage('请填写问题描述');
+    final error = _validate(description, problemTime, logContent);
+    if (error != null) {
+      await NativeFallback.showMessage(error);
       return;
     }
-    if (description.length > 5000) {
-      await NativeFallback.showMessage('问题描述最多 5000 字，请精简后再提交');
-      return;
-    }
-    if (widget.category != FeedbackCategory.popup && problemTime.isEmpty) {
-      await NativeFallback.showMessage('请填写问题时间');
-      return;
-    }
-    if (problemTime.length > 64) {
-      await NativeFallback.showMessage('问题时间最多 64 个字符');
-      return;
-    }
-    if (widget.category.hasLogSection && logContent.isEmpty) {
-      await NativeFallback.showMessage('请生成或填写日志内容');
-      return;
-    }
-    if (logContent.length > 200000) {
-      await NativeFallback.showMessage(
-        '日志内容超过 200000 字符，请精简后再提交',
-      );
-      return;
-    }
-
     setState(() => _submitting = true);
     try {
       await FeedbackService.submit(
@@ -163,12 +138,26 @@ class _FeedbackFormPageState extends State<FeedbackFormPage> {
       );
       if (mounted) Navigator.of(context).maybePop();
     } catch (error) {
-      if (mounted) {
-        await NativeFallback.showMessage(error.toString());
-      }
+      if (mounted) await NativeFallback.showMessage(error.toString());
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
+  }
+
+  String? _validate(String description, String problemTime, String logContent) {
+    if (description.isEmpty) return '请填写问题描述';
+    if (description.length > 5000) return '问题描述最多 5000 字，请精简后再提交';
+    if (widget.category != FeedbackCategory.popup && problemTime.isEmpty) {
+      return '请填写问题时间';
+    }
+    if (problemTime.length > 64) return '问题时间最多 64 个字符';
+    if (widget.category.hasLogSection && logContent.isEmpty) {
+      return '请生成或填写日志内容';
+    }
+    if (logContent.length > 200000) {
+      return '日志内容超过 200000 字符，请精简后再提交';
+    }
+    return null;
   }
 
   Widget _section({
@@ -196,14 +185,22 @@ class _FeedbackFormPageState extends State<FeedbackFormPage> {
     );
   }
 
+  Widget _field({
+    required String title,
+    required String subtitle,
+    required MiuixTextField field,
+  }) {
+    return _section(title: title, subtitle: subtitle, child: field);
+  }
+
   Widget _buildDescriptionField() {
     final isPopup = widget.category == FeedbackCategory.popup;
-    return _section(
+    return _field(
       title: '问题描述',
       subtitle: isPopup
           ? '请描述您遇到的问题'
           : '请填写您在使用中遇到的详细问题（需包含出现问题的场景及问题现象）。',
-      child: MiuixTextField(
+      field: MiuixTextField(
         controller: _descriptionController,
         minLines: 4,
         maxLines: 6,
@@ -213,10 +210,10 @@ class _FeedbackFormPageState extends State<FeedbackFormPage> {
   }
 
   Widget _buildTimeField() {
-    return _section(
+    return _field(
       title: '问题时间',
       subtitle: '请填写您遇到问题的时间。',
-      child: MiuixTextField(
+      field: MiuixTextField(
         controller: _timeController,
         singleLine: true,
         keyboardType: TextInputType.text,
@@ -226,16 +223,12 @@ class _FeedbackFormPageState extends State<FeedbackFormPage> {
 
   Widget _buildLogField() {
     if (widget.category == FeedbackCategory.popup) {
-      return _section(
+      return _field(
         title: '提交日志',
         subtitle: '请填写您刚刚通过弹窗生成在剪贴板内的日志。',
-        child: MiuixTextField(
-          controller: _logController,
-          singleLine: true,
-        ),
+        field: MiuixTextField(controller: _logController, singleLine: true),
       );
     }
-
     return _section(
       title: '抓取并提交日志',
       subtitle: '请点击抓取问题日志并填写在输入框内',
@@ -243,10 +236,7 @@ class _FeedbackFormPageState extends State<FeedbackFormPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
-            child: MiuixTextField(
-              controller: _logController,
-              singleLine: true,
-            ),
+            child: MiuixTextField(controller: _logController, singleLine: true),
           ),
           const SizedBox(width: EchoUiSpec.spaceSm),
           EchoButton(
