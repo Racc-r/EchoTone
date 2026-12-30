@@ -1,17 +1,5 @@
 /// 局域网分享会话中的聊天/文件消息模型。
 class ShareMessage {
-  final String id;
-  final bool mine;
-  final DateTime time;
-  final String type; // text / file
-  final String? text;
-  final String? fileName;
-  final int? fileSize;
-  final String? localPath;
-  final double progress;
-  final bool blocked;
-  final String? violationReason;
-
   ShareMessage({
     required this.id,
     required this.mine,
@@ -25,6 +13,18 @@ class ShareMessage {
     this.blocked = false,
     this.violationReason,
   });
+
+  final String id;
+  final bool mine;
+  final DateTime time;
+  final String type;
+  final String? text;
+  final String? fileName;
+  final int? fileSize;
+  final String? localPath;
+  final double progress;
+  final bool blocked;
+  final String? violationReason;
 
   bool get isFile => type == 'file';
 

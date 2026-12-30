@@ -2,18 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-/// EchoTone v3 线上服务配置。
-///
-/// 生产环境使用公网域名与系统信任的 CA 证书，不固定 IP、不使用旧的
-/// `echotone.local` SNI，也不内置私有 CA 或跳过证书校验。
+/// EchoTone 线上服务配置：公网域名 + 系统信任的 CA，不固定 IP。
 class EchoServerConfig {
   EchoServerConfig._();
 
   static const String apiBase =
       'https://echotone.xingchenwang.cn/api/v1';
-  static const String relayUrl =
-      'wss://echotone.xingchenwang.cn/relay';
-
+  static const String relayUrl = 'wss://echotone.xingchenwang.cn/relay';
   static const Duration connectTimeout = Duration(seconds: 12);
   static const Duration requestTimeout = Duration(seconds: 20);
 }
@@ -40,7 +35,6 @@ class ApiClient {
     ..idleTimeout = const Duration(seconds: 15)
     ..maxConnectionsPerHost = 6;
 
-  /// 供 WebSocket 中继层复用同一套系统证书校验与连接参数。
   HttpClient get httpClient => _client;
 
   Future<Map<String, dynamic>> request(
@@ -69,36 +63,13 @@ class ApiClient {
           .bind(response)
           .join()
           .timeout(EchoServerConfig.requestTimeout);
-
-      Map<String, dynamic> decoded;
-      try {
-        decoded = text.isEmpty
-            ? <String, dynamic>{}
-            : jsonDecode(text) as Map<String, dynamic>;
-      } catch (_) {
-        final preview = text.trim().replaceAll(RegExp(r'\s+'), ' ');
-        if (response.statusCode == HttpStatus.notFound) {
-          throw ApiException(
-            response.statusCode,
-            '接口不存在或当前服务器版本尚未支持该操作（HTTP 404）',
-          );
-        }
-        final detail = preview.isEmpty
-            ? ''
-            : '：${preview.length > 100 ? preview.substring(0, 100) : preview}';
-        throw ApiException(
-          response.statusCode,
-          '服务器返回了无法解析的内容（HTTP ${response.statusCode}$detail）',
-        );
-      }
-
+      final decoded = _decodeBody(text, response.statusCode);
       if (response.statusCode >= 200 && response.statusCode < 300) {
         return decoded;
       }
       throw ApiException(
         response.statusCode,
-        decoded['error'] as String? ??
-            '请求失败（${response.statusCode}）',
+        decoded['error'] as String? ?? '请求失败（${response.statusCode}）',
       );
     } on ApiException {
       rethrow;
@@ -108,6 +79,28 @@ class ApiClient {
       throw ApiException(0, '无法连接服务器，请检查网络');
     } on TimeoutException {
       throw ApiException(0, '连接服务器超时，请稍后重试');
+    }
+  }
+
+  Map<String, dynamic> _decodeBody(String text, int statusCode) {
+    if (text.isEmpty) return <String, dynamic>{};
+    try {
+      return jsonDecode(text) as Map<String, dynamic>;
+    } catch (_) {
+      if (statusCode == HttpStatus.notFound) {
+        throw ApiException(
+          statusCode,
+          '接口不存在或当前服务器版本尚未支持该操作（HTTP 404）',
+        );
+      }
+      final preview = text.trim().replaceAll(RegExp(r'\s+'), ' ');
+      final detail = preview.isEmpty
+          ? ''
+          : '：${preview.length > 100 ? preview.substring(0, 100) : preview}';
+      throw ApiException(
+        statusCode,
+        '服务器返回了无法解析的内容（HTTP $statusCode$detail）',
+      );
     }
   }
 
