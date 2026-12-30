@@ -640,6 +640,15 @@ Debug 私有 Release 处理：
 - 本次没有创建公开 Release，也没有填写 Release 公告或更新日志；Release APK 仅作为本地附件交付。
 - 构建后已还原 Rust 产物覆盖的 `android/app/src/main/jniLibs`，`git status` 仅剩未跟踪的 `backend/`，未把二进制构建产物或后端目录加入前端提交。
 
+### 9.8 2026-12-30 预测返回开关标题增加 Beta 标记
+
+用户先要求在“手势”后加括号 Beta，随后明确要求使用全角括号。最终设置页第一条开关标题为“预测性返回手势（Beta）”。
+
+- 修改文件：`lib/main.dart` 的 `_buildPredictiveBackCard()`。
+- 仅修改展示文案，不改变开关逻辑、导航检测、返回接管策略、布局、字号、对齐方式或版本号。
+- 针对性分析：`flutter analyze lib/main.dart --no-pub` 无 error/warning，仅有项目既有 `package:flutter/material.dart` 废弃 info。
+- 本轮未重新打包；如需 APK，应按当轮明确的版本号和上传范围执行。
+
 ## 10. 测试与验收清单
 
 ### 10.1 提交前检查
