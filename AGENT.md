@@ -612,6 +612,34 @@ lib/core/native_frame_queue.dart
 - 本轮没有修改版本号、没有构建 APK、没有上传 Release；用户当轮只要求修复问题和调整 UI，因此改动留在当前迭代。
 - 尚未进行真机验收。下一次打包前应在 Android 13+ 全面屏手势设备重点验证：设置页开关开启后，从设置页右滑能看到预测返回转场；滑到一半取消能回弹；提交后返回上一页；根页面右滑能预览桌面；关闭开关后恢复普通返回且不出现系统预测预览；重启后开关状态保持。若 HyperOS 系统设置中存在“预测性返回动画”开发者选项，也需确认未被 ROM 关闭。
 
+### 9.7 2026-12-30 预测返回修复后的同版本重建包
+
+用户在修复完成后要求“重新打包”，并明确选择：
+
+- 沿用当前版本号：Debug `versionCode=72` / `versionName=BETA-0.1.0.0-72.0.1`；Release `versionCode=106` / `versionName=BETA-0.1.0.6-261230.0.1`。
+- Debug 上传私有 GitHub Release；Release 只作为附件交付，不创建公开 Release。
+
+本次构建结果：
+
+- 构建目录：`/home/user/Doubao/chats/38457817466959362/echotone-release-builds/build-261230-back-gesture-rebuild/`
+- 构建日志：`/home/user/Doubao/chats/38457817466959362/build-261230-back-gesture-rebuild.log`
+- Debug APK：`EchoTone-BETA-0.1.0.0-72.0.1.apk`
+  - 包名：`com.qikexing.echotone.debug`
+  - 校验：`versionCode=72`，`versionName=BETA-0.1.0.0-72.0.1`
+  - SHA-256：`d5dc6d0e971d62958af5bdec95aa06271361cfaa6f14906e276f4034bb01b605`
+- Release APK：`EchoTone-BETA-0.1.0.6-261230.0.1.apk`
+  - 包名：`com.qikexing.echotone`
+  - 校验：`versionCode=106`，`versionName=BETA-0.1.0.6-261230.0.1`
+  - SHA-256：`b20f5bed54b66742487709cbf02a303fe333665513914c44256066e9a49166bb`
+
+Debug 私有 Release 处理：
+
+- Release tag 仍为 `BETA-0.1.0.0-72.0.1`：`https://github.com/Racc-r/EchoTone_debug/releases/tag/BETA-0.1.0.0-72.0.1`
+- 为遵守“旧 Debug 版本产物保留、不能覆盖删除”的要求，重建前的首个 72 包已下载并改名为 `EchoTone-BETA-0.1.0.0-72.0.1-initial.apk` 保留在同一 Release；其 SHA-256 仍为 `184584c7b052f8631b8fdbfa03dc2d0692314d6c1d98dcff500c73845d92ba60`。
+- 本次重建包使用标准资产名 `EchoTone-BETA-0.1.0.0-72.0.1.apk` 上传；上传后重新下载校验，SHA-256 与本地重建包一致。
+- 本次没有创建公开 Release，也没有填写 Release 公告或更新日志；Release APK 仅作为本地附件交付。
+- 构建后已还原 Rust 产物覆盖的 `android/app/src/main/jniLibs`，`git status` 仅剩未跟踪的 `backend/`，未把二进制构建产物或后端目录加入前端提交。
+
 ## 10. 测试与验收清单
 
 ### 10.1 提交前检查
