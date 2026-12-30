@@ -12,7 +12,7 @@ import '../core/verification_code.dart';
 import 'api_client.dart';
 import 'demo_account.dart';
 
-/// 账号协议同意状态本地持久化。协议正文见 [lib/ui/agreement_page.dart]。
+/// 账号协议同意状态的本地持久化。
 class AgreementConsentStore {
   AgreementConsentStore._();
 
@@ -77,21 +77,16 @@ class AccountUser {
         createdAt: (map['createdAt'] as num? ?? 0).toInt(),
       );
 
-  AccountUser copyWith({
-    String? phone,
-    String? email,
-  }) {
-    return AccountUser(
-      id: id,
-      username: username,
-      nickname: nickname,
-      bio: bio,
-      phone: phone ?? this.phone,
-      email: email ?? this.email,
-      tier: tier,
-      createdAt: createdAt,
-    );
-  }
+  AccountUser copyWith({String? phone, String? email}) => AccountUser(
+        id: id,
+        username: username,
+        nickname: nickname,
+        bio: bio,
+        phone: phone ?? this.phone,
+        email: email ?? this.email,
+        tier: tier,
+        createdAt: createdAt,
+      );
 
   Map<String, dynamic> toMap() => {
         'id': id,
@@ -144,7 +139,7 @@ class AccountDevice {
       );
 }
 
-/// 注销结果：明确区分服务端账号是否已删除、本机会话资料是否已清除。
+/// 注销结果：区分服务端账号是否已删除、本机会话资料是否已清除。
 class AccountDeletionResult {
   const AccountDeletionResult({
     required this.serverDeleted,
@@ -152,13 +147,8 @@ class AccountDeletionResult {
     this.note,
   });
 
-  /// 服务端账号记录是否已被删除。后端尚未提供注销端点时恒为 `false`。
   final bool serverDeleted;
-
-  /// 本机保存的会话令牌、用户资料与设备列表是否已清除。
   final bool localCleared;
-
-  /// 面向调用方的补充说明（本地演示账号 / 端点缺失等）。
   final String? note;
 }
 
@@ -167,7 +157,6 @@ class AccountController extends ChangeNotifier {
   AccountController._();
 
   static final AccountController instance = AccountController._();
-
   static const Duration _heartbeatInterval = Duration(seconds: 30);
 
   AccountUser? user;
@@ -184,8 +173,6 @@ class AccountController extends ChangeNotifier {
   bool _disposed = false;
 
   bool get isLoggedIn => token != null && user != null;
-
-  /// 当前是否为仅保存在本机的演示账号会话。
   bool get localSession => _localSession;
 
   Future<DeviceIdentity> identity() async {
@@ -208,25 +195,22 @@ class AccountController extends ChangeNotifier {
         if (rawUser is Map<String, dynamic>) {
           user = AccountUser.fromMap(rawUser);
         }
-        final storedLocalSession = map['localSession'] == true;
-        _localSession = storedLocalSession ||
+        _localSession = map['localSession'] == true ||
             (token ?? '').startsWith('local-demo-');
       }
     } catch (error) {
       BugReportController.instance.log('读取账号状态失败：$error');
     }
-
-    final migratedDemoUser = migrateLocalDemoContact(
+    final migrated = migrateLocalDemoContact(
       user: user,
       localSession: _localSession,
       token: token,
     );
-    if (migratedDemoUser != null) {
-      user = migratedDemoUser;
+    if (migrated != null) {
+      user = migrated;
       _localSession = true;
       await _save();
     }
-
     booting = false;
     _notify();
     if (isLoggedIn && !_localSession) {
@@ -248,15 +232,10 @@ class AccountController extends ChangeNotifier {
     }
   }
 
-  /// 删除本机账号状态文件（仅 token / user / localSession 三项；
-  /// 密码、登录方式等本就不持久化到磁盘，无需额外清理）。
-  /// 协议同意记录由 [AgreementConsentStore] 单独管理，不在此处删除。
   Future<void> _deleteStateFile() async {
     try {
       final file = await _statePath();
-      if (await file.exists()) {
-        await file.delete();
-      }
+      if (await file.exists()) await file.delete();
     } catch (error) {
       BugReportController.instance.log('清除本机账号状态文件失败：$error');
     }
@@ -272,7 +251,6 @@ class AccountController extends ChangeNotifier {
     };
   }
 
-  /// 发送手机号 / 邮箱验证码；后端接口预留，字段为 [identifier] 与 [purpose]。
   Future<void> sendVerificationCode({
     required String identifier,
     String purpose = 'register',
@@ -280,10 +258,7 @@ class AccountController extends ChangeNotifier {
     await _run(() async {
       await ApiClient.instance.post(
         '/auth/verification-code',
-        body: {
-          'identifier': identifier,
-          'purpose': purpose,
-        },
+        body: {'identifier': identifier, 'purpose': purpose},
       );
     });
   }
@@ -296,14 +271,14 @@ class AccountController extends ChangeNotifier {
     required String nickname,
     required String bio,
   }) async {
-    verificationCode = normalizeVerificationCode(verificationCode);
+    final code = normalizeVerificationCode(verificationCode);
     await _run(() async {
       final payload = await _devicePayload();
       final result = await ApiClient.instance.post(
         '/auth/register',
         body: {
           'identifier': identifier,
-          'verificationCode': verificationCode,
+          'verificationCode': code,
           'password': password,
           'username': username,
           'nickname': nickname,
@@ -320,12 +295,12 @@ class AccountController extends ChangeNotifier {
     required String verificationCode,
     String? password,
   }) async {
-    verificationCode = normalizeVerificationCode(verificationCode);
+    final code = normalizeVerificationCode(verificationCode);
     await _run(() async {
       final demo = _matchDemoAccount(
         identifier: identifier,
         password: password,
-        verificationCode: verificationCode,
+        verificationCode: code,
       );
       if (demo != null) {
         await _applyLocalDemo(demo);
@@ -336,7 +311,7 @@ class AccountController extends ChangeNotifier {
         '/auth/login',
         body: {
           'identifier': identifier,
-          'verificationCode': verificationCode,
+          'verificationCode': code,
           if (password != null && password.isNotEmpty) 'password': password,
           'device': payload,
         },
@@ -351,9 +326,8 @@ class AccountController extends ChangeNotifier {
     required String verificationCode,
   }) {
     final name = identifier.trim().toLowerCase();
-    final secret = (password != null && password.isNotEmpty)
-        ? password
-        : verificationCode;
+    final secret =
+        (password != null && password.isNotEmpty) ? password : verificationCode;
     if (name.isEmpty || secret.isEmpty) return null;
     for (final account in DemoAccount.accounts) {
       if (account.username == name && account.password == secret) {
@@ -363,8 +337,6 @@ class AccountController extends ChangeNotifier {
     return null;
   }
 
-  /// 旧版本可能已把测试账号资料写入本地会话。启动时按当前本地账号定义迁移
-  /// 手机号和邮箱，避免用户退出重登前仍看到旧值。
   @visibleForTesting
   static AccountUser? migrateLocalDemoContact({
     required AccountUser? user,
@@ -372,10 +344,9 @@ class AccountController extends ChangeNotifier {
     String? token,
   }) {
     if (user == null) return null;
-    final isLocalDemo = localSession ||
-        (token ?? '').startsWith('local-demo-');
+    final isLocalDemo =
+        localSession || (token ?? '').startsWith('local-demo-');
     if (!isLocalDemo) return null;
-
     final username = user.username.trim().toLowerCase();
     DemoAccount? demo;
     for (final candidate in DemoAccount.accounts) {
@@ -417,8 +388,6 @@ class AccountController extends ChangeNotifier {
       user = AccountUser.fromMap(rawUser);
     }
     lastError = null;
-    // 先持久化并通知登录态，避免设备列表慢或失败时注册页拿不到 user、
-    // 已消费验证码却无法进入资料页。设备列表属于辅助信息，不阻塞注册完成。
     await _save();
     _notify();
     _startHeartbeat();
@@ -429,17 +398,14 @@ class AccountController extends ChangeNotifier {
     final current = token;
     final wasLocal = _localSession;
     await _clearLocalSession();
-    if (current != null && !wasLocal) {
-      try {
-        await ApiClient.instance.post('/auth/logout', token: current);
-      } catch (_) {
-        // 本地已经退出，网络失败不阻塞。
-      }
+    if (current == null || wasLocal) return;
+    try {
+      await ApiClient.instance.post('/auth/logout', token: current);
+    } catch (_) {
+      // 本地已经退出，网络失败不阻塞。
     }
   }
 
-  /// 清除本机保存的会话令牌、用户资料、设备列表并停止心跳；
-  /// 同时删除账号状态文件，不保留空 token / 密码 / 记住登录等残留字段。
   Future<void> _clearLocalSession() async {
     token = null;
     user = null;
@@ -452,13 +418,6 @@ class AccountController extends ChangeNotifier {
     await ConnectionHistoryStore.instance.clear();
   }
 
-  /// 注销当前账号。
-  ///
-  /// 本地演示账号不写入服务端：仅清除本机会话资料，返回
-  /// [AccountDeletionResult.serverDeleted] 为 `false`、[AccountDeletionResult.localCleared]
-  /// 为 `true`。远程账号必须保留当前 token 并调用 `DELETE /me/account`；
-  /// 只有服务端明确返回成功后才清除本机会话。网络错误或鉴权失败时保留登录态，
-  /// 由调用方提示用户重试，不能先退出再注销。
   Future<AccountDeletionResult> deleteAccount() async {
     final current = token;
     if (current == null) {
@@ -476,16 +435,9 @@ class AccountController extends ChangeNotifier {
         note: '本地演示账号仅保存在本机，会话资料已清除',
       );
     }
-    await ApiClient.instance.request(
-      'DELETE',
-      '/me/account',
-      token: current,
-    );
+    await ApiClient.instance.request('DELETE', '/me/account', token: current);
     await _clearLocalSession();
-    return const AccountDeletionResult(
-      serverDeleted: true,
-      localCleared: true,
-    );
+    return const AccountDeletionResult(serverDeleted: true, localCleared: true);
   }
 
   Future<void> refreshDevices() async {
@@ -497,8 +449,7 @@ class AccountController extends ChangeNotifier {
       return;
     }
     try {
-      final result =
-          await ApiClient.instance.get('/devices', token: current);
+      final result = await ApiClient.instance.get('/devices', token: current);
       final raw = result['devices'];
       if (raw is List) {
         devices = raw
@@ -527,28 +478,25 @@ class AccountController extends ChangeNotifier {
       body: {'oldPassword': oldPassword, 'newPassword': newPassword},
       token: current,
     );
-    // 服务端修改密码后会撤销该账号的全部会话，包括当前 token。
     await _clearLocalSession();
   }
 
-  /// 验证码重置密码：手机号 / 邮箱 + 验证码 + 新密码。
   Future<void> resetPassword({
     required String identifier,
     required String verificationCode,
     required String newPassword,
   }) async {
-    verificationCode = normalizeVerificationCode(verificationCode);
+    final code = normalizeVerificationCode(verificationCode);
     await ApiClient.instance.post(
       '/auth/reset-password',
       body: {
         'identifier': identifier,
-        'verificationCode': verificationCode,
+        'verificationCode': code,
         'newPassword': newPassword,
       },
     );
   }
 
-  /// 从后端账号服务区重新拉取当前账号资料，保存成功后刷新本地状态。
   Future<void> fetchCurrentUser() async {
     final current = token;
     if (current == null || _localSession) return;
@@ -560,26 +508,26 @@ class AccountController extends ChangeNotifier {
     _notify();
   }
 
-  /// 保存登录后个人资料页的昵称与简介。
   Future<AccountUser?> updateProfile({
     required String username,
     required String nickname,
     required String bio,
   }) {
-    return _saveProfile('/me/profile',
+    return _saveProfile(
+      '/me/profile',
       username: username,
       nickname: nickname,
       bio: bio,
     );
   }
 
-  /// 保存注册流程专属资料页中的用户名、昵称与简介。
   Future<AccountUser?> completeRegistrationProfile({
     required String username,
     required String nickname,
     required String bio,
   }) {
-    return _saveProfile('/me/registration-profile',
+    return _saveProfile(
+      '/me/registration-profile',
       username: username,
       nickname: nickname,
       bio: bio,
@@ -612,11 +560,7 @@ class AccountController extends ChangeNotifier {
     }
     await ApiClient.instance.post(
       path,
-      body: {
-        'username': username,
-        'nickname': nickname,
-        'bio': bio,
-      },
+      body: {'username': username, 'nickname': nickname, 'bio': bio},
       token: current,
     );
     await fetchCurrentUser();
@@ -669,9 +613,7 @@ class AccountController extends ChangeNotifier {
         token: current,
       );
     } on ApiException catch (error) {
-      if (error.statusCode == 401) {
-        await _expireSession();
-      }
+      if (error.statusCode == 401) await _expireSession();
     } catch (_) {
       // 心跳失败不影响前台功能。
     }

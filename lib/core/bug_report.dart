@@ -15,12 +15,10 @@ import 'native_fallback.dart';
 class _LogEntry {
   const _LogEntry(this.time, this.message);
 
-  factory _LogEntry.fromJson(Map<String, dynamic> json) {
-    return _LogEntry(
-      DateTime.tryParse(json['t'] as String? ?? '') ?? DateTime.now(),
-      json['m'] as String? ?? '',
-    );
-  }
+  factory _LogEntry.fromJson(Map<String, dynamic> json) => _LogEntry(
+        DateTime.tryParse(json['t'] as String? ?? '') ?? DateTime.now(),
+        json['m'] as String? ?? '',
+      );
 
   final DateTime time;
   final String message;
@@ -69,10 +67,7 @@ class _FrameSample {
   }
 }
 
-/// 收集应用运行日志，并在发生未捕获异常时弹出统一的问题反馈引导。
-///
-/// 日志同时保存在内存和应用私有目录的 JSONL 文件中。闪退发生后，用户下次
-/// 启动仍可从文件中提取退出前 15 秒的操作、慢帧 trace 和异常信息。
+/// 收集应用运行日志，并在未捕获异常时弹出问题反馈引导。
 class BugReportController with WidgetsBindingObserver {
   BugReportController._();
 
@@ -101,7 +96,6 @@ class BugReportController with WidgetsBindingObserver {
   bool _initialized = false;
   IOSink? _sink;
   Timer? _flushTimer;
-
   DateTime? _startedAt;
   DateTime? _lastUserInputAt;
   DateTime? _lastRssAt;
@@ -132,7 +126,6 @@ class BugReportController with WidgetsBindingObserver {
   );
   static final RegExp _frameLinePattern = RegExp(r'^\[TRACE\]\[FRAME\]');
 
-  /// 最近日志文本，供复制、分享和反馈提交使用。
   String get logs => _formatEntries(_entries).join('\n');
 
   List<String> get logLines =>
@@ -146,48 +139,42 @@ class BugReportController with WidgetsBindingObserver {
     _initialized = true;
     _startedAt = DateTime.now();
     WidgetsBinding.instance.addObserver(this);
-
     try {
       final directory = await getApplicationDocumentsDirectory();
       final file = File('${directory.path}/echotone_runtime_logs.jsonl');
-
       if (await file.exists()) {
-        final previousEntries = <_LogEntry>[];
+        final previous = <_LogEntry>[];
         var endedNormally = false;
         for (final line in await file.readAsLines()) {
           if (line.trim().isEmpty) continue;
           try {
-            final entry = _LogEntry.fromJson(jsonDecode(line) as Map<String, dynamic>);
+            final entry = _LogEntry.fromJson(
+              jsonDecode(line) as Map<String, dynamic>,
+            );
             if (entry.message == '[SESSION] end') {
               endedNormally = true;
               continue;
             }
-            previousEntries.add(entry);
+            previous.add(entry);
           } catch (_) {
             // 损坏的单行不影响后续日志读取。
           }
         }
-
-        if (!endedNormally && previousEntries.isNotEmpty) {
+        if (!endedNormally && previous.isNotEmpty) {
           final cutoff = DateTime.now().subtract(_crashWindow);
-          _pendingExitTail = previousEntries
+          _pendingExitTail = previous
               .where((entry) => entry.time.isAfter(cutoff))
               .toList();
         }
-
         final previousFile =
             File('${directory.path}/echotone_runtime_logs.previous.jsonl');
-        if (await previousFile.exists()) {
-          await previousFile.delete();
-        }
+        if (await previousFile.exists()) await previousFile.delete();
         await file.rename(previousFile.path);
       }
-
       _sink = file.openWrite(mode: FileMode.append);
       _writeRaw(_LogEntry(DateTime.now(), '[SESSION] start'));
       _logRuntimeContext('启动');
       await _sink?.flush();
-
       try {
         final nativeCrash =
             await _channel.invokeMethod<String>('consumeNativeCrashLogs');
@@ -212,9 +199,7 @@ class BugReportController with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     log('[LIFECYCLE] 应用生命周期切换：$state');
-    if (state == AppLifecycleState.detached) {
-      unawaited(markSessionEnd());
-    }
+    if (state == AppLifecycleState.detached) unawaited(markSessionEnd());
   }
 
   @override
@@ -222,7 +207,6 @@ class BugReportController with WidgetsBindingObserver {
     log('[MEMORY] 系统报告内存压力，当前 RSS=${_readRssMb()}MB');
   }
 
-  /// 记录底部页签切换，供卡顿和 UI 日志还原用户所在页面。
   void setActiveTab(String tab) {
     if (_activeTab == tab) return;
     final previous = _activeTab;
@@ -238,7 +222,6 @@ class BugReportController with WidgetsBindingObserver {
         : '[UI][TAB] 底部页签转场结束：$_activeTab');
   }
 
-  /// 记录全局指针活动时间和输入类型；不记录具体坐标，避免把屏幕内容带入日志。
   void recordPointerActivity(PointerEvent event) {
     if (event is! PointerDownEvent && event is! PointerUpEvent) return;
     _lastUserInputAt = DateTime.now();
@@ -287,12 +270,11 @@ class BugReportController with WidgetsBindingObserver {
 
   int _readRssMb() {
     final now = DateTime.now();
-    if (_lastRssAt != null &&
-        now.difference(_lastRssAt!).inMilliseconds < 2000) {
+    final last = _lastRssAt;
+    if (last != null && now.difference(last).inMilliseconds < 2000) {
       return _rssMb;
     }
     try {
-      // ProcessInfo.currentRss 的单位是字节，日志统一展示为 MiB。
       _rssMb = ProcessInfo.currentRss ~/ (1024 * 1024);
     } catch (_) {
       // 某些平台不支持 RSS 查询时保留上一次值。
@@ -352,7 +334,6 @@ class BugReportController with WidgetsBindingObserver {
     return baseName;
   }
 
-  /// 开始记录 Flutter 帧耗时，作为卡顿/掉帧反馈的性能 trace 来源。
   void startPerformanceMonitoring() {
     WidgetsBinding.instance.addTimingsCallback((timings) {
       for (final timing in timings) {
@@ -374,7 +355,6 @@ class BugReportController with WidgetsBindingObserver {
         while (_frameSamples.length > _maxFrameSamples) {
           _frameSamples.removeAt(0);
         }
-
         if (totalMs < 16) continue;
         log(
           '[TRACE][FRAME] frame=${timing.frameNumber} '
@@ -399,21 +379,18 @@ class BugReportController with WidgetsBindingObserver {
       return '[TRACE][SUMMARY] 近${window.inSeconds}秒没有帧采样；'
           '若日志来自闪退前会话，帧统计只保留在当次运行内存中。';
     }
-
     double average(double Function(_FrameSample) value) {
       return samples.map(value).reduce((a, b) => a + b) / samples.length;
     }
-
     List<double> sortedValues(double Function(_FrameSample) value) {
       return samples.map(value).toList()..sort();
     }
-
     double percentile(List<double> sorted, double p) {
       if (sorted.isEmpty) return 0;
-      final index = (p * (sorted.length - 1)).round().clamp(0, sorted.length - 1);
+      final index =
+          (p * (sorted.length - 1)).round().clamp(0, sorted.length - 1);
       return sorted[index];
     }
-
     final totals = sortedValues((sample) => sample.totalMs);
     final slow = samples.where((sample) => sample.totalMs >= 16).toList();
     final dominantCounts = <String, int>{
@@ -426,12 +403,8 @@ class BugReportController with WidgetsBindingObserver {
       dominantCounts[sample.bottleneck] =
           (dominantCounts[sample.bottleneck] ?? 0) + 1;
     }
-    final maxSample = samples.reduce(
-      (a, b) => a.totalMs >= b.totalMs ? a : b,
-    );
-
-    final actualSpan =
-        DateTime.now().difference(samples.first.time).inSeconds;
+    final maxSample = samples.reduce((a, b) => a.totalMs >= b.totalMs ? a : b);
+    final actualSpan = DateTime.now().difference(samples.first.time).inSeconds;
     return '[TRACE][SUMMARY] requestedWindow=${window.inSeconds}s '
         'actualSpan=${actualSpan}s '
         'samples=${samples.length} slow=${slow.length} '
@@ -456,7 +429,6 @@ class BugReportController with WidgetsBindingObserver {
   void _addEntry(_LogEntry entry) {
     _entries.add(entry);
     _trim(_entries, _maxLogs);
-
     if (_performancePattern.hasMatch(entry.message)) {
       _performanceEntries.add(entry);
       _trim(_performanceEntries, _maxPerformanceLogs);
@@ -472,9 +444,7 @@ class BugReportController with WidgetsBindingObserver {
   }
 
   void _trim(List<_LogEntry> entries, int max) {
-    if (entries.length > max) {
-      entries.removeRange(0, entries.length - max);
-    }
+    if (entries.length > max) entries.removeRange(0, entries.length - max);
   }
 
   void _writeRaw(_LogEntry entry) {
@@ -492,18 +462,12 @@ class BugReportController with WidgetsBindingObserver {
     });
   }
 
-  /// 记录异常并弹出统一的自带弹窗反馈引导。
-  void recordError(
-    Object error,
-    StackTrace? stack, {
-    String? context,
-  }) {
+  void recordError(Object error, StackTrace? stack, {String? context}) {
     final prefix = context == null ? '' : '[$context] ';
     final stackText = stack?.toString().trim() ?? '';
     final message = '$prefix ERROR: $error'
         '${stackText.isEmpty ? '' : '\n$stackText'}';
     final entry = _LogEntry(DateTime.now(), message);
-
     _entries.add(entry);
     _trim(_entries, _maxLogs);
     _errorEntries.add(entry);
@@ -512,7 +476,6 @@ class BugReportController with WidgetsBindingObserver {
       _uiEntries.add(entry);
       _trim(_uiEntries, _maxUiLogs);
     }
-
     debugPrint(entry.display);
     unawaited(() async {
       _writeRaw(entry);
@@ -521,7 +484,6 @@ class BugReportController with WidgetsBindingObserver {
     unawaited(showAutoFeedback());
   }
 
-  /// 按反馈分类提取相关日志。
   List<String> logsMatching(List<RegExp> patterns, {int maxLines = 160}) {
     final matched = _entries.where((entry) {
       return patterns.any((pattern) => pattern.hasMatch(entry.message));
@@ -530,8 +492,6 @@ class BugReportController with WidgetsBindingObserver {
     return _formatEntries(matched.sublist(matched.length - maxLines));
   }
 
-  /// 反馈页按分类生成日志文本。每个分类都保留可提交的上下文，避免只抓到
-  /// 一条启动日志或因为关键词不匹配而显示为空。
   List<String> logsForCategory(String categoryId) {
     switch (categoryId) {
       case 'popup':
@@ -565,13 +525,11 @@ class BugReportController with WidgetsBindingObserver {
     }
     result
       ..add('# 卡顿前后 15 秒操作、页面跳转与异常上下文')
-      ..addAll(_formatEntries(
-        _recentEntries(
-          _crashWindow,
-          max: 260,
-          excludePattern: _frameLinePattern,
-        ),
-      ));
+      ..addAll(_formatEntries(_recentEntries(
+        _crashWindow,
+        max: 260,
+        excludePattern: _frameLinePattern,
+      )));
     return _capLines(result, 700);
   }
 
@@ -591,13 +549,11 @@ class BugReportController with WidgetsBindingObserver {
     }
     result
       ..add('# UI 问题前后 15 秒操作上下文')
-      ..addAll(_formatEntries(
-        _recentEntries(
-          _crashWindow,
-          max: 260,
-          excludePattern: _frameLinePattern,
-        ),
-      ));
+      ..addAll(_formatEntries(_recentEntries(
+        _crashWindow,
+        max: 260,
+        excludePattern: _frameLinePattern,
+      )));
     return _capLines(result, 700);
   }
 
@@ -608,29 +564,24 @@ class BugReportController with WidgetsBindingObserver {
         ..add('# 原生崩溃栈（保留原生来源日志）')
         ..addAll(_nativeCrashReports);
     }
-
     result
       ..add('# 本次启动运行上下文')
       ..add(_deviceHeader);
-
     if (_pendingExitTail.isEmpty) {
       result
         ..add('# 最近帧统计')
         ..add(_frameSummary(window: const Duration(seconds: 15)))
         ..add(_frameSummary(window: const Duration(seconds: 60)));
     }
-
     result
       ..add('# Dart/Flutter 异常栈')
       ..addAll(_formatEntries(_errorEntries));
-
     final exitTail = _pendingExitTail.isNotEmpty
         ? _pendingExitTail
         : _recentEntries(_crashWindow, max: 260);
     result
       ..add('# 退出前 15 秒操作、卡顿 trace 与连接状态')
       ..addAll(_formatEntries(exitTail));
-
     if (_errorEntries.isEmpty && _nativeCrashReports.isEmpty) {
       result.insert(
         0,
@@ -655,13 +606,11 @@ class BugReportController with WidgetsBindingObserver {
     }
     result
       ..add('# 局域网问题前后 15 秒页面与操作上下文')
-      ..addAll(_formatEntries(
-        _recentEntries(
-          _crashWindow,
-          max: 220,
-          excludePattern: _frameLinePattern,
-        ),
-      ));
+      ..addAll(_formatEntries(_recentEntries(
+        _crashWindow,
+        max: 220,
+        excludePattern: _frameLinePattern,
+      )));
     return _capLines(result, 700);
   }
 
@@ -699,7 +648,6 @@ class BugReportController with WidgetsBindingObserver {
     return lines.sublist(lines.length - max);
   }
 
-  /// 自带弹窗优先使用异常兜底记录；没有异常栈时回退到最近运行日志。
   List<String> logsForPopup() {
     if (_errorEntries.isNotEmpty) return _formatEntries(_errorEntries);
     if (_entries.length <= 160) return _formatEntries(_entries);
@@ -761,7 +709,6 @@ class BugReportController with WidgetsBindingObserver {
     }
   }
 
-  /// 旧入口保留为统一异常弹窗；设置页新入口直接跳转反馈二级页。
   Future<void> showFeedback({
     String title = '遇到问题？',
     String message = '',
@@ -770,7 +717,6 @@ class BugReportController with WidgetsBindingObserver {
   }
 }
 
-/// 记录页面跳转，供 UI/动画问题和闪退前操作日志使用。
 class BugReportNavigatorObserver extends NavigatorObserver {
   @override
   void didPush(Route<dynamic>? route, Route<dynamic>? previousRoute) {
