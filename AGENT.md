@@ -546,7 +546,7 @@ lib/core/native_frame_queue.dart
 - Kotlin 编译：`./gradlew :app:compileDebugKotlin` 成功；输出只有项目既有 deprecated API 警告。
 - 新增 `test/back_gesture_settings_test.dart`，覆盖手势+Android 13+ 显示与恢复、三键隐藏并重置、低版本隐藏、开关同步 Flutter 返回接管、非手势禁止开启、损坏状态文件兜底；6 个测试全部通过。
 - 完整 Flutter 测试最终为 74 个全部通过（`flutter test --no-pub`）；日志中的 path_provider/Binding 提示来自既有测试兜底，未导致失败。
-- 功能提交 `2ce0bb1`（`Add predictive back gesture setting`）已推送到公开 Release 前端仓 `Racc-r/EchoTone` 的 `main` 和私有 Debug 前端仓 `Racc-r/EchoTone_debug` 的 `main`；本文件的最终状态随后续文档提交同步。
+- 功能提交 `2ce0bb1`（`Add predictive back gesture setting`）和文档提交 `c10a5f7`（`Document predictive back gesture work`）均已推送到公开 Release 前端仓 `Racc-r/EchoTone` 的 `main` 和私有 Debug 前端仓 `Racc-r/EchoTone_debug` 的 `main`。
 - 尚未执行 Debug/Release APK 构建或 GitHub Release。
 
 等待用户确认：
