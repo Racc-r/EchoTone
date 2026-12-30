@@ -940,6 +940,19 @@ Debug 私有 Release 处理：
 - 附件已更新：`/sdcard/Download/DSH-Go/EchoTone-BETA-0.2.0.0-270101.0.1.apk`（约 35MB）、`/sdcard/Download/DSH-Go/EchoTone-BETA-0.2.0.0-1.0.1.apk`（约 201MB）。本轮未创建新 Release、未上传 Debug 资产；GitHub 上已有的 Debug Release 仍是上一版 UI。
 - 两仓已同步推送 `main`（公开仓 commit `add8ed1`，Debug 仓 commit `007e6ad`）。
 
+### 9.17 2026-12-31 Compose→Flutter 选定 UI 迁移与性能迭代
+
+- 完整会话记录见工作区 `/root/workspace/2026-12-31-UI迭代记录.md`。Compose 预览源码已删除，可经 git reflog 的 `36496b2` 找回（脚本：`git show 36496b2:compose-preview/app/src/main/kotlin/com/qikexing/echotone/composepreview/MainActivity.kt`）。
+- 用户保留项：底栏整体交互与图标（后明确改实色白底）、卡片样式与 Symbol 图标、分享记录/好友/设置三行组合卡片、控制设备页整体、分享入口动画去文字、MiSans。回退项：设置页入口、无障碍流程、验证码输入框 dialpad 图标、账号登录/注册卡片内容布局、弹窗。
+- 已完成：登录切换图标恢复 `Icons.swap_horiz_outlined`；固定尺寸图标容器加 `alignment` 修复被撑满（20dp/44dp）；底栏图标 25dp + 选中蓝色；分享页备注移入卡片；三合一与赞赏卡片位置互换；"进入设备与消息"当前最终为图标 + 文字（文字无渐隐动画，展开 0.5 后出现）。这些已随 9.16 之后的提交进入 main。
+- 顶栏：从旧 `MiuixTopAppBar` 改为 `MiuixGlassTopAppBar`，但当前**未启用 backdrop/progressiveBlur**；标题折叠改由新 `EchoTopBarScrollPhysics` 预消费驱动（上滑先折叠标题，折叠完再滚动内容；下滑在内容顶部才展开），移除首页 `MiuixScrollBehaviorListener`、整页 `MiuixLayerBackdropCapture` 和内容上提 8dp。内容不足一屏时不再被强制滚动。严格说尚未完成 Compose 的玻璃模糊视觉与内容穿过顶栏下方的完整 PageScaffold 结构。
+- 底栏：新增本地 `lib/widgets/echo_glass_navigation_bar.dart`（flutter_miuix 1.4.0 复制改名修改），当前 backdrop=null 实色白；实现 Compose 的 drag target/按压胶囊缩放/弹簧，并修复拖出底栏松手不选中；跟手阶段使用直接同步以降低帧耗时，外层加 RepaintBoundary。底栏内部实现使用了 flutter_miuix 的 src 内部导入。
+- 性能：移除首页整页 backdrop 采样与顶栏玻璃合成；预测性返回转场缓存 `MediaQuery` 的屏幕尺寸/圆角并给页面 child 加 RepaintBoundary。尚未做真机帧率验收。用户建议用 Rust，本轮未采用；掉帧点是 Flutter 逐帧合成，不是适合 Rust 的 CPU 算法。
+- 测试与构建：`flutter test -j 1` 77/77 通过（并行全量下 share_session_test 偶发失败）；`flutter analyze` 仍有约 40 条 info 与少量未使用私有字段 warning；Release APK 构建成功、v2 签名通过；版本仍为 Release `BETA-0.2.0.0-270101.0.1` / versionCode 200，未创建新 GitHub Release。
+- 最新交付：`/sdcard/Download/DSH-Go/EchoTone-Flutter-BETA-0.2.0.0-270101.0.1-compose-scroll.apk`。最新代码提交：公开 `eb9ee85` / 私有 `3e58cc2`。
+- 已知遗留差异：功能卡片/GlassTabRow/背景渐变 wallpaper 未迁移，仍为实色 Flutter 方案；顶栏无玻璃模糊且内容不在顶栏下方；`EchoCollapsiblePageScroll`、`EchoUiSpec.topBarCollapseScrollAllowance`、`_OptionalLayerBackdropCapture`、`_backdropCaptureEnabled`、`_updateGlassBackdrop` 等已成为未使用代码，可在后续清理。
+- 用户特别强调只改点名项、不要乱动其他设计；在"进入设备与消息"按钮文字与顶栏效果上用户多次改口，后续如再修改先确认。
+
 ## 10. 测试与验收清单
 
 ### 10.1 提交前检查
