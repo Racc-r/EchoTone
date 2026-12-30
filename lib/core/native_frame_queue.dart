@@ -229,7 +229,9 @@ class NativeFrameQueue {
           timestamp: DateTime.now(),
           width: width.value,
           height: height.value,
-          codec: codecFromWire(utf8.decode(codecBytes)),
+          codec: codecFromWire(
+            utf8.decode(codecBytes, allowMalformed: true),
+          ),
           payload: payload,
         );
         _freeReassemblerOut(sequence, width, height, outCodecPointer, length);

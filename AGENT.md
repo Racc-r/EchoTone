@@ -1,93 +1,531 @@
 # EchoTone 前端协作说明
 
-本文件用于指导 AI 助手和后续开发者在 EchoTone Flutter/Android 前端仓库中工作。Debug 与 Release 前端仓使用同一份说明；如两个仓库的权限边界不同，以“仓库边界”一节为准。
+本文件用于指导 AI 助手、后续开发者和自动化任务在 EchoTone Flutter/Android 前端仓库中工作。Debug 与 Release 前端仓使用同一份说明；如果两个仓库的权限边界不同，以“仓库边界与同步”一节为准。
 
-## 1. 项目范围
+> 文档与代码冲突时，先核对当前分支代码、Gradle 配置和测试结果，再更新本文档。不要凭记忆补写不存在的模块、通道或协议。
 
-- 本工程是 EchoTone 的 Flutter 前端与 Android 壳工程，包含局域网分享、文件传输、投屏与远程控制、账号与反馈等界面和通道。
-- 公开 Release 前端仓只保存前端代码、前端配置、文档和必要的前端构建脚本。
-- 前端项目采用 Apache License 2.0；新增第三方依赖或代码前确认其许可证与 Apache-2.0 兼容。
-- 后端服务、后端 API、密钥、证书私钥、后端构建产物不进入公开 Release 前端仓；后端代码按用户指定的私有后端仓和分支管理。
-- 私有 Debug 前端仓用于同步 Debug 前端代码和 Debug 构建资产；未明确要求时，不把后端实现、API 或密钥带入前端仓。
-- 不要提交以下本地文件，除非用户当轮明确要求：
-  - `android/app/key.properties`、`android/app/release.jks`、`android/app/release-credentials.txt`
-  - `android/local.properties`、SDK 路径、签名密码、Token 或其他凭据
-  - 本地 `backend/` 目录、APK 构建产物、`rust/target/`、`build/`
-- 公开 README 以用户可见的前端能力和更新日志为主；不保留后端实现介绍，更新日志除外。
+## 1. 项目概览
 
-## 2. 工作方式
+EchoTone 是一个 Flutter 前端 + Android 原生壳工程，当前核心能力包括：
 
-- EchoTone 的代码修改、校验、构建、上传和同步由当前主代理直接完成；除非用户当轮明确要求委派，否则不默认交给子代理。
-- 用户分段、断断续续发送需求时，中途不要回复或开始收尾；等整段需求完整后再统一执行和答复。
-- UI/UX 修改必须精准执行用户指定的字体、间距、动画、文案、跳转和边距；不要顺手重构未提及的界面。
-- 优先复用项目自有组件、`flutter_miuix` 本地 Skill、MIUI/HyperOS 官方适配文档和现有页面结构。已有界面未被点名时不要更换视觉体系。
-- 除公告弹窗确认按钮关闭点按触感反馈外，其他 `EchoButton` 保留默认 `HapticFeedback`。
-- 玻璃材质、转场、弹窗动画和品牌图片按用户指定分支与范围处理；未点名的旧分支不要删除，品牌图片不进入 `main`。
+- 局域网设备发现、验证码配对、连接仲裁和断线恢复；
+- 主控端/被控端远程控制、触控事件注入和投屏画面传输；
+- 局域网聊天、文本消息、文件发送/接收、缓存清理和系统下载目录保存；
+- 账号登录、注册、资料完善、协议同意状态和本地演示账号；
+- 版本检测、更新公告、问题反馈、日志收集和本地通知；
+- Android 前台服务、媒体投影、无障碍服务、Wi-Fi 组播锁、文件保存和系统手势避让。
 
-## 3. 常用验证命令
+关键标识：
 
-在 Flutter 工具链已配置的环境中，优先使用项目现有工具链；若当前 shell 找不到 Flutter、Android SDK 或 JDK，先从本机已安装位置补齐环境变量。
+- Dart 包名：`remote_control_app`；
+- Android 应用 ID / Kotlin 包名：`com.qikexing.echotone`；
+- Android 原生 MethodChannel 名称统一使用 `com.qikexing.echotone/<channel>` 前缀；
+- 应用显示名：`EchoTone`；
+- 前端采用 Apache License 2.0。新增第三方依赖、图片、字体或代码前，先确认许可证与 Apache-2.0 兼容。
+
+工程主要目录：
+
+```text
+lib/
+  account/       账号状态、API 客户端、演示账号
+  core/          持久化、权限、原生通道、日志、更新、反馈等基础能力
+  network/       局域网发现、配对、控制会话、分享会话、消息模型
+  pair/          验证码配对状态机
+  remote/        投屏帧、触控事件、Dart 侧媒体状态桥
+  ui/            页面、弹窗、通用组件和公告页
+android/app/src/main/
+  AndroidManifest.xml
+  kotlin/com/qikexing/echotone/
+                 MainActivity.kt
+                 ScreenMediaCodecController.kt
+                 RemoteControlService.kt
+                 RemoteControlAccessibilityService.kt
+                 SessionProvider.kt
+                 ShareAppWidgetProvider.kt
+test/            Dart 单元测试、Widget 测试和 Socket 测试
+```
+
+## 2. 仓库边界与同步
+
+### 2.1 前端仓库
+
+- 公开 Release 前端仓：`Racc-r/EchoTone`，本地 remote 通常为 `origin`。
+- 私有 Debug 前端仓：`Racc-r/EchoTone_debug`，本地 remote 通常为 `debug`。
+- 前端代码、配置、文档、测试和必要的前端构建脚本默认同时同步到两个仓库的 `main`。
+- 用户明确要求只改一边、暂不推送、只本地构建或只发附件时，按当轮指令执行。
+
+### 2.2 不进入公开前端仓的内容
+
+以下内容不得提交到公开 Release 仓：
+
+- 后端服务源码、后端 API 实现、后端配置、密钥、证书私钥；
+- 后端构建产物、后端依赖缓存和后端运行数据；
+- `android/app/key.properties`、`android/app/release.jks`、签名密码、Token；
+- `android/local.properties`、本机 SDK 路径、凭据和环境变量；
+- 本地 `backend/` 目录、APK 产物、`build/`、`rust/target/`；
+- 与本次修改无关的本地文件。
+
+后端代码只进入用户指定的私有后端仓。未明确要求审计、打包或同步后端时，不主动处理后端目录。
+
+### 2.3 Git 操作
+
+提交前至少检查：
 
 ```bash
-flutter analyze <修改过的 dart 文件>
-flutter test <相关测试文件>
+git status --short
+git diff --check
+git diff --stat
+```
+
+- 只暂存本次任务相关文件，不要把未跟踪的 `backend/`、APK、日志或凭据带入提交。
+- 普通 `git push` 遇到 credential helper 异常时，可使用本机已认证的 `gh` 配置构造临时认证；Token 不得写入文件、日志、提交信息或最终回复。
+- 不合并后端分支到公开前端分支。
+- 已发布的 GitHub Release 资产默认保留；不要覆盖、删除或重命名历史 APK，除非用户当轮明确要求。
+
+## 3. 本机工具链与常用命令
+
+非交互 shell 中如找不到工具，先显式设置：
+
+```bash
+export PATH="/home/user/toolchains/flutter/flutter/bin:$PATH"
+export ANDROID_HOME="/home/user/android-sdk"
+export JAVA_HOME="/home/user/jdk17/jdk-17.0.21.1+2"
+export CARGO_HOME="/home/user/.cargo"
+```
+
+常用命令：
+
+```bash
+# 针对性分析；信息级 lint 也可能使退出码非 0，需看日志内容
+flutter analyze lib/main.dart lib/ui/echo_ui.dart
+
+# 全量静态分析
+flutter analyze
+
+# 全量测试
+flutter test
+
+# 单个测试文件
+flutter test test/share_session_test.dart
+
+# Debug / Release APK
 flutter build apk --debug --no-pub
 flutter build apk --release --no-pub
 ```
 
-- 修改 Dart 逻辑后，至少运行相关测试和针对性 `flutter analyze`。
-- 修改 Kotlin、Gradle、原生通道或 Rust FFI 后，至少完成对应 Debug 或 Release APK 编译。
-- 不要对整个文件执行无意义的 `dart format`；只格式化本次改动涉及的代码段，避免产生大量无关 diff。
-- 构建后若 `android/app/src/main/jniLibs/*/libremote_control_native.so` 发生变化，先确认它是否由本次 Rust 源码改动或构建配置产生；只有预期的原生库更新才提交。
-- 真机专属行为（投屏画面、手势、弱网断开、后台留存、厂商 ROM 权限等）在没有真机验证时必须明确标注“待真机验收”，不能声称已验证。
+Gradle Wrapper 实际位于：
 
-## 4. 版本、公告与打包
+```text
+android/gradlew
+```
 
-- `versionCode`、`versionName` 和打包日期必须以用户当轮明确指令或 `android/app/build.gradle.kts` 的当前配置为准；未明确时先询问，不要自行递增。
-- Debug 版本按用户指定的 Debug 规则递增；Release 版本通常形如 `BETA-<主版本段>-<YYMMDD>.<当日序号>`，末尾当日序号不是补丁号。
-- 用户要求打包时，默认同时构建 Debug 与 Release，除非当轮明确只构建其中一个，或明确要求仅发附件、不上传。
-- Debug APK 构建完成后，按既有偏好上传到私有 Debug GitHub Release；上传时保留旧资产，不覆盖、不删除历史 APK。
-- Release APK 的公开 GitHub Release、公告弹窗和更新日志必须单独确认。用户未提供公告或更新日志内容时，不擅自填写、不创建公开 Release。
-- GitHub Release 标题必须以“版本现已发布”结尾：公开仓使用 `EchoTone <version>版本现已发布`，Debug 仓使用 `EchoTone Debug <version>版本现已发布`；Git tag 仍只使用版本号。
-- Debug 公告默认沿用上一版正文且不询问；Release 公告每次都要单独确认。用户明确要求沿用旧公告时，只更新公告头部版本号，保留旧正文。
+修改 Kotlin、Gradle、Android Manifest、原生通道或 Rust FFI 后，至少完成对应 Debug 或 Release APK 编译。仅跑 Dart 测试不能证明原生层可编译。
+
+### 3.1 验证优先级
+
+1. 改动对应的 Dart 单元测试或 Widget 测试；
+2. 针对性 `flutter analyze`，必要时全量 `flutter analyze`；
+3. 涉及原生层时执行 APK 构建；
+4. 涉及投屏、手势、后台保活、Wi-Fi 组播、厂商 ROM 权限时，明确标注“待真机验收”。
+
+没有成功执行的步骤不能标记为完成。被中断的构建、测试或上传要说明当前状态和恢复方式。
+
+### 3.2 格式化与 diff 纪律
+
+- 不要对整个文件执行无意义的 `dart format`，只格式化本次改动涉及的代码段。
+- UI/UX 修改必须精准执行用户指定的字体、间距、颜色、动画、文案、跳转、边距和组件状态；不要顺手重构未提及的界面。
+- 已有界面未被点名时，不更换视觉体系，不擅自迁移 Glass、Miuix 版本或主题系统。
+- 除公告弹窗确认按钮关闭点按触感反馈外，其他 `EchoButton` 保留默认 `HapticFeedback`。
+- 玻璃材质、转场、弹窗动画和品牌图片按用户指定分支与范围处理；未点名的旧分支不要删除，品牌图片不进入 `main`。
+
+## 4. 版本、公告、打包与 Release
+
+### 4.1 版本号
+
+- `versionCode`、`versionName`、`debugVersionCode`、`debugVersionName` 和打包日期以用户当轮明确指令或 `android/app/build.gradle.kts` 当前配置为准。
+- 未明确指定版本号、日期序号或 `versionCode` 时，不自行递增。
+- Release 版本通常形如：
+
+```text
+BETA-<主版本段>-<YYMMDD>.<当日序号>
+```
+
+例如 `BETA-0.1.0.5-261226.0.1`。末尾当日序号不是补丁号，不能按语义化版本自行推断。
+
+- Debug 版本规则以用户当前偏好和 Gradle 配置为准；历史上曾使用 `BETA-0.1.0.0-<debugCode>.0.1` 形式。
+
+### 4.2 公告规则
+
+- Debug 公告默认沿用上一版正文且不询问；用户明确要求沿用旧公告时，只更新公告头部版本号，保留旧正文。
+- Release 公告和更新日志必须每次单独确认。用户未提供内容时，不擅自填写、不创建公开 Release。
+- 公告正文是用户可见文案，必须按确认内容逐字使用；不要自行“优化”措辞。
+- 公告展示状态由 `AnnouncementStore` 按正文内容指纹保存；正文变化后会再次展示。
+- 公告弹窗的阅读倒计时、滚动到底判断和按钮状态只驱动按钮自身，避免每秒重建整个弹窗。
+
+### 4.3 GitHub Release
+
+- GitHub Release 标题必须以“版本现已发布”结尾：
+  - 公开仓：`EchoTone <version>版本现已发布`
+  - Debug 仓：`EchoTone Debug <version>版本现已发布`
+- Git tag 只使用版本号，例如 `BETA-0.1.0.5-261226.0.1`。
+- Debug APK 构建完成后，按既有偏好上传到私有 Debug GitHub Release；保留旧资产，不覆盖、不删除历史 APK。
+- 公开 Release 的创建、公告正文、更新日志和资产上传必须以用户确认和当轮指令为准。
+
+### 4.4 APK 文件名
+
+后续新构建的 APK 统一命名为：
+
+```text
+EchoTone-<versionName>.apk
+```
+
+不再追加日期、修复说明或 `release`/`debug` 长后缀。例如：
+
+```text
+EchoTone-BETA-0.1.0.5-261226.0.1.apk
+```
+
+已发布的历史长文件名资产不重命名、不删除，除非用户当轮明确要求处理。APK 是构建产物，不提交到 Git。
+
+### 4.5 README
+
+- 公开 README 以用户可见的前端能力和更新日志为主。
+- 不保留后端实现介绍；更新日志除外。
 - 未明确要求发版或打包时，改动留在当前迭代；README 中待发版内容合并为“下一版”，不要拆成多个未发版条目。
-- APK 是构建产物，不提交到 Git；上传资产和本地文件路径只在用户需要时报告。
-- 后续新构建的 APK 文件名统一为 `EchoTone-<versionName>.apk`，不再追加日期、修复说明或 release/debug 长后缀；已发布的历史资产不重命名、不删除，除非用户当轮明确要求处理。
 
-## 5. Git 与双仓同步
+## 5. 模块地图
 
-- 前端代码、配置、文档等改动默认同时同步到：
-  - 公开 Release 前端仓 `Racc-r/EchoTone`
-  - 私有 Debug 前端仓 `Racc-r/EchoTone_debug`
-- 用户明确只改一边、暂不推送或只做本地构建时，按当轮指令执行。
-- 提交前检查 `git status`、`git diff --check` 和暂存范围；不要把未跟踪的 `backend/`、密钥、APK 或无关构建产物加入提交。
-- 普通 Git 推送遇到凭据问题时，使用本机已认证的 GitHub CLI 或临时认证 URL；不要把 Token 写入文件、日志、提交信息或最终回复。
-- 不合并后端分支到公开前端分支，不把后端源码推送到公开前端仓。
+### 5.1 `lib/main.dart`：应用外壳与全局流程
 
-## 6. 局域网分享与投屏注意事项
+`main.dart` 是当前最大的 Dart 文件，包含应用启动、主题、首页底部/侧边导航、全局路由观察、异常兜底、账号入口、更新检测和部分设置/奖励弹窗。
 
-- 分享会话的连接、认证、断线重连、退避定时器和生命周期状态必须保持一致：
-  - 切后台时暂停自动重连，回前台后再按规则尝试。
-  - 进程被清理或进入 detached 后不继续自动重连。
-  - 用户手动关闭分享、停止主机或主动断开后，不自动重连；下次主动开启或连接时再恢复。
-- 主控端主动结束控制连接时，应在关闭 Socket 前发送应用层 `connection_closed` 帧；被控端只有收到该显式手动结束帧后才清除同 IP 自动信任、分享自动接受和信任主机。普通弱网导致的 TCP 断开仍保留短暂宽限与自动恢复。
-- 分享“设备与消息”二级页的文件保存、清理和拒绝反馈应使用该页面自己的 `MiuixSnackbarHost`，不要挂到首页全局 Snackbar Host，避免二级页不可见或层级错位。
-- 文件发送和接收写入需要跟踪活动 IO；关闭分享时可等待短暂时间，再清理明确属于分享功能的应用私有缓存：
-  - 接收缓存：应用文档目录下的 `received_share`
-  - 上传选择缓存：临时目录下的 `file_picker`
-- 已保存到系统 Download 目录的用户文件不属于缓存，不能删除；保存成功提示应展示实际保存路径，Android 10+ 优先使用原生回传的绝对路径。
-- 投屏黑屏、比例不适配、弱网断开和横滑手势问题，应优先核对真实显示尺寸、输出格式、解码器配置、背压、心跳超时、Socket 错误、重连和原始指针事件；不要仅凭日志猜测根因。
-- 接收端要检查视频帧序号连续性；发现序号缺口、解码器重建、分辨率变化或纹理重建后，应在收到下一个 IDR 前丢弃尚未送入 MediaCodec 的 P/B 帧并请求关键帧，避免参考链断裂后输出黑块、花屏或乱码。已经进入 MediaCodec 输入队列且位于缺口之前的连续帧不要盲目 `flush()`。
+启动链路大致为：
+
+```text
+main()
+  -> BugReportController.initialize()
+  -> PlatformCompatibility.ensureInitialized()
+  -> MiuixGlassRendering.load()
+  -> runApp(RemoteControlApp)
+  -> HomePage
+  -> AccountController.init()
+  -> AnnouncementStore.shouldShow()
+  -> UpdateChecker.check()
+```
+
+注意：
+
+- `runZonedGuarded` 和 `FlutterError.onError` 负责把未捕获异常送入日志/反馈体系，不要让单个插件异常直接拖垮主流程。
+- 首页持有 `PairController`、`ShareSession`、`ControlSession`、`LanDiscovery`、`ScreenMediaController` 等控制器；修改生命周期时要同时检查 `dispose`、前后台监听和路由观察者。
+- 更新公告弹窗已从 `main.dart` 抽离到 `lib/ui/update_announcement_dialog.dart`，后续新增弹窗优先按业务域拆文件，不要继续把所有对话框堆进 `main.dart`。
+
+### 5.2 `lib/account/`：账号与服务端访问
+
+- `account_controller.dart`：账号状态、Token、用户资料、本地会话、协议同意状态、设备列表、心跳和退出/注销清理。
+- `api_client.dart`：基于 `dart:io HttpClient` 的 JSON API 客户端、超时、Bearer Token、错误转换和非 JSON 响应处理。
+- `demo_account.dart`：离线演示账号和本地会话迁移。
+
+本地状态文件包括：
+
+```text
+agreement_consent.json
+account_state.json
+```
+
+这些文件损坏时应回退到安全默认值，不能让应用启动崩溃；读取失败要写日志。
+
+### 5.3 `lib/core/`：基础服务与原生桥
+
+| 文件 | 职责 |
+| --- | --- |
+| `announcement_store.dart` | 公告已展示状态和内容指纹 |
+| `app_version.dart` | 构建时版本注入与默认版本常量 |
+| `bug_report.dart` | 日志缓冲、异常记录、反馈引导和日志导出 |
+| `connection_history_store.dart` | 分享连接历史本地存储，最多保留 200 条 |
+| `content_audit.dart` | 前端文件内容/扩展名等基础审核规则 |
+| `control_injection_controller.dart` | 被控端触摸注入 MethodChannel 桥 |
+| `device_info.dart` | 机型、Android 版本和稳定设备标识 |
+| `feedback_service.dart` | 反馈分类、提交内容和顺序 |
+| `native_fallback.dart` | MethodChannel/FFI 不可用时的统一弹窗兜底 |
+| `native_frame_queue.dart` | Rust 原生帧队列与分片重组 FFI 绑定 |
+| `notification_controller.dart` | 分享消息本地通知 |
+| `permission_guard.dart` | 按业务场景申请权限 |
+| `platform_compatibility.dart` | Android 版本与 Material/MIUIX 兼容边界 |
+| `received_file_service.dart` | 已接收文件保存到系统下载目录后的结果处理 |
+| `remote_service_controller.dart` | Android 前台服务生命周期 |
+| `system_gesture_controller.dart` | 全屏投屏页系统手势避让 |
+| `update_checker.dart` | 后端版本检测、下载地址校验和更新结果模型 |
+| `verification_code.dart` | 全角数字、空白字符清洗 |
+| `wifi_multicast_controller.dart` | Wi-Fi 组播锁 |
+
+### 5.4 `lib/network/`：局域网与分享协议
+
+- `lan_addresses.dart`：本机网卡、IPv4 地址、广播地址和候选地址选择。
+- `lan_endpoint.dart`：设备端点模型、地址去重、候选连接和本机端点识别。
+- `lan_discovery.dart`：UDP 广播/组播发现、TCP 服务端点、发现超时、重试和网络变化刷新。
+- `lan_network_monitor.dart`：监听本机 IPv4 地址变化，处理 Wi-Fi 漫游、DHCP 续期和网络切换。
+- `lan_socket_helpers.dart`：TCP Socket 统一稳定性配置。
+- `pair_controller.dart`：6 位验证码生成、冷却、失效和配对状态。
+- `connection_offer.dart`：连接请求仲裁、重复连接去重、拒绝原因和连接方向。
+- `connection_session.dart`：视频帧通道与触控事件通道的会话边界。
+- `control_session.dart`：主控/被控控制事件、握手、心跳、手动结束和断线处理。
+- `share_session.dart`：分享发现、聊天消息、文件收发、缓存清理、投屏通道和重连策略，是当前最大的网络会话文件。
+- `share_message.dart`：聊天/文件消息模型。
+- `ble_pairing.dart`：BLE 配对占位实现。
+
+### 5.5 `lib/remote/`：投屏与触控
+
+- `screen_frame.dart`：视频帧模型、编解码类型、分片重组、SPS/PPS 配置帧标志和 codec 名称映射。
+- `control_event.dart`：触控/手势动作序列化、反序列化和坐标归一化。
+- `screen_media_controller.dart`：Dart 侧投屏采集、解码器配置、关键帧请求、纹理和原生事件状态桥。
+
+视频载荷是二进制数据，不能按 UTF-8 文本解码。只有 codec 名称、JSON 消息头和文本消息可以按 UTF-8 处理。
+
+### 5.6 `lib/ui/`：页面与共享组件
+
+- `echo_ui.dart`：`EchoButton`、`EchoText`、`EchoCard`、`EchoDialogScaffold`、`EchoConfirmDialog`、`EchoAlertDialog`、弹窗尺寸和间距规范。
+- `echo_layout.dart`：手机/平板/横屏共用的页面骨架、导航和响应式布局。
+- `account_profile.dart`：登录、注册、资料展示和账号相关表单；当前仍较大，后续可按登录、注册、资料详情拆分。
+- `agreement_page.dart`：用户协议页。
+- `registration_profile_page.dart`：注册资料完善页。
+- `feedback_pages.dart`：问题反馈二级页和反馈分类。
+- `share_history_page.dart`：分享连接历史。
+- `remote_share_panel.dart`：远程分享入口和占位骨架。
+- `update_announcement_dialog.dart`：更新公告弹窗、阅读倒计时和滚动到底逻辑。
+
+### 5.7 Android 原生层
+
+`android/app/src/main/kotlin/com/qikexing/echotone/`：
+
+- `MainActivity.kt`：Flutter Activity、所有 MethodChannel、权限请求、文件保存、通知、Wi-Fi 锁、投屏事件和系统手势。
+- `ScreenMediaCodecController.kt`：H.264 编解码器、MediaCodec 输入/输出、帧队列和纹理相关生命周期。
+- `RemoteControlService.kt`：前台服务骨架，承载采集、保活和通知。
+- `RemoteControlAccessibilityService.kt`：被控端触摸注入和无障碍服务。
+- `SessionProvider.kt`：会话状态 Provider 占位。
+- `ShareAppWidgetProvider.kt`：桌面分享入口小部件。
+
+Android 权限和组件以 `android/app/src/main/AndroidManifest.xml` 为准，包含网络、Wi-Fi、定位/附近设备、本地网络、前台服务、媒体投影、通知、旧版存储和无障碍权限。
+
+## 6. 主要数据流与协议
+
+### 6.1 局域网发现与连接
+
+```text
+UDP 广播/组播发现
+  -> LanEndpoint 解析与去重
+  -> 用户确认/验证码配对
+  -> TCP 控制通道或分享通道
+  -> 应用层 JSON 握手、心跳、消息和文件传输
+```
+
+- UDP 发现包可能来自其他设备、网络扫描器或损坏数据；解析失败应记录并忽略，不能让监听循环崩溃。
+- 正式帧流和触控事件走 TCP，避免 UDP 丢帧。
+- 本机端点、重复地址和未指定地址要在 `LanEndpoint`/`LanAddresses` 层去重和排除。
+- 网络切换后必须通过 `LanNetworkMonitor` 刷新本机地址、广播目标和已发现端点。
+
+### 6.2 控制会话与手动结束
+
+- 主控端主动结束连接时，应在关闭 Socket 前发送应用层 `connection_closed` 帧。
+- 被控端只有收到显式手动结束帧后，才清除同 IP 自动信任、分享自动接受和信任主机。
+- 普通弱网导致的 TCP 断开仍保留短暂宽限与自动恢复，不能和用户主动结束混为一谈。
+- 切后台时暂停自动重连，回前台后再按规则尝试；进程被清理或进入 detached 后不继续自动重连。
+- 用户手动关闭分享、停止主机或主动断开后，不自动重连；下次主动开启或连接时再恢复。
+
+### 6.3 分享消息与文件
+
+- 控制/分享消息头采用换行分隔的 UTF-8 JSON；二进制文件载荷单独按字节处理。
+- 文本消息、文件消息、进度消息和系统通知通过 `ShareMessage` 模型传递。
+- 接收文件先写入应用私有目录，完成后再按 Android 版本和原生文件通道保存到系统下载目录。
+- 已保存到系统 Download 目录的用户文件不属于缓存，不能删除。
+- 分享缓存主要包括：
+  - 接收缓存：应用文档目录下的 `received_share`；
+  - 上传选择缓存：临时目录下的 `file_picker`。
+- 关闭分享时可等待短暂时间，再清理明确属于分享功能的应用私有缓存；删除失败不能阻断断开流程。
+- 保存成功提示应展示实际保存路径；Android 10+ 优先使用原生回传的绝对路径。
+- 分享“设备与消息”二级页的文件保存、清理和拒绝反馈使用该页面自己的 `MiuixSnackbarHost`，不要挂到首页全局 Snackbar Host，避免二级页不可见或层级错位。
+
+### 6.4 投屏与解码
+
+- 视频帧可能经过分片重组、乱序到达、SPS/PPS 配置帧和 IDR 关键帧。
+- 接收端要检查帧序号连续性。发现序号缺口、解码器重建、分辨率变化或纹理重建后，应在收到下一个 IDR 前丢弃尚未送入 MediaCodec 的 P/B 帧并请求关键帧，避免参考链断裂后出现黑块、花屏或乱码。
+- 已进入 MediaCodec 输入队列且位于缺口之前的连续帧不要盲目 `flush()`。
+- 原生输入积压时需要背压或丢弃策略，避免内存持续增长；超大非法分片应触发协议保护并断开。
 - 投屏触控坐标必须按被控端实际显示区域和方向换算，避免把横滑误判为点击。
+- 真机花屏、黑屏、比例错误、弱网卡顿和手势冲突，应优先核对真实显示尺寸、输出格式、解码器配置、背压、心跳超时、Socket 错误、重连和原始指针事件，不要仅凭日志猜测根因。
 
-## 7. 完成标准
+### 6.5 账号与更新
+
+- 账号状态保存在本地 JSON；API 客户端负责服务端请求和错误转换。
+- 更新检测只在进入“我的”页后执行一次；后端不可达时静默降级，手动检测时再给出明确反馈。
+- 下载地址必须经过 scheme/host 校验，拒绝非官方或格式非法的 URL。
+- 更新公告正文由 Debug/Release 不同常量提供，通过 `kReleaseMode` 选择；公告指纹用于判断是否需要再次展示。
+
+## 7. 编码、乱码与解码错误处理
+
+### 7.1 源码编码基线
+
+当前源码文件应保持 UTF-8 无 BOM。2026-12-30 的全量扫描结果：
+
+- `lib/`、`test/`、Android Kotlin 源码及常见 XML/Gradle/Markdown 文件未发现 UTF-8 解码错误；
+- 未发现 Unicode 替换字符 `U+FFFD`；
+- 未发现源码文件带 UTF-8 BOM。
+
+后续新增文件不要使用 GBK、UTF-16 或带 BOM 的 UTF-8，除非有明确的原生工具链要求并在 PR 中说明。
+
+### 7.2 网络与本地数据解码
+
+- UDP 发现包、TCP JSON 消息头、HTTP 响应和本地 JSON 状态均按 UTF-8 文本处理。
+- 不可信网络数据不能直接假设合法。现有局域网发现、分享消息头和控制消息头通常已用 `try/catch` 捕获 `FormatException`、`TypeError` 或 JSON 解析错误；新增解析路径也要保留边界处理。
+- 损坏的 UDP 广播可以忽略并记录调试日志；损坏的 TCP 协议头应按协议违规处理，避免无限累积脏数据。
+- 本地账号、公告、连接历史和配对状态文件损坏时，应回退默认值或空列表，不能让应用启动失败。
+- 视频帧、图片、APK、文件传输载荷是二进制，不要调用 `utf8.decode`。
+- 对原生 FFI 返回的 codec 名称，可使用 `utf8.decode(bytes, allowMalformed: true)` 避免内部字节异常直接打断帧循环；未知 codec 仍应走默认安全分支。
+
+### 7.3 常见“乱码”误判
+
+以下情况不是源码编码问题：
+
+- 视频花屏、色块、绿屏、黑屏：优先检查 H.264 参考帧、IDR、SPS/PPS、解码器重建、帧序号和背压。
+- 中文显示为方框：优先检查字体资产、字重、字体回退和设备系统字体，而不是转码源码。
+- 文件名或下载路径异常：检查原生文件通道返回值、URI/路径转换、Android 版本和 MediaStore 行为。
+- 聊天消息乱码：检查发送端是否按 UTF-8 编码、消息头长度、二进制/文本通道是否混用，以及接收端是否按行缓冲切分。
+
+## 8. 原生通道清单
+
+Dart 与 Android 之间的主要 MethodChannel：
+
+| Channel | 用途 |
+| --- | --- |
+| `com.qikexing.echotone/bug_report` | 日志读取、导出和异常反馈 |
+| `com.qikexing.echotone/device_info` | 设备标识、机型和系统信息 |
+| `com.qikexing.echotone/wifi_multicast` | Wi-Fi 组播锁 |
+| `com.qikexing.echotone/local_network` | 本地网络权限请求 |
+| `com.qikexing.echotone/service` | 前台服务和投屏服务生命周期 |
+| `com.qikexing.echotone/notification` | 本地通知 |
+| `com.qikexing.echotone/files` | 文件保存、下载目录和系统媒体扫描 |
+| `com.qikexing.echotone/control_injection` | 无障碍触摸注入 |
+| `com.qikexing.echotone/system_gesture` | 全屏手势排除区域 |
+| `com.qikexing.echotone/screen_media` | 投屏编码帧、采集状态、投影授权和纹理事件 |
+
+另有 Rust FFI 帧队列绑定：
+
+```text
+lib/core/native_frame_queue.dart
+```
+
+修改通道名、参数 key、返回值结构或 Kotlin handler 时，必须同时修改 Dart 侧和原生侧，并运行对应测试或 APK 构建。不要只改一端。
+
+## 9. 代码清理与重构原则
+
+### 9.1 已确认的清理基线
+
+2026-12-30 审计时：
+
+- `lib/` 下 48 个 Dart 模块均可从 `lib/main.dart` 或 `test/` 的导入图到达，未发现完全不可达的 Dart 库文件；
+- 主要源码约 1.8 万行 Dart/Kotlin；
+- 最大文件包括 `lib/main.dart`、`lib/ui/account_profile.dart`、`lib/network/share_session.dart`、`lib/ui/echo_ui.dart`、`MainActivity.kt`、`lib/core/bug_report.dart` 和 `ScreenMediaCodecController.kt`；
+- 未发现实际遗留的 `TODO/FIXME/HACK` 标记；搜索命中的“临时”多为正常业务注释。
+
+本轮已做的安全清理：
+
+- 将更新公告弹窗从 `main.dart` 抽离到 `lib/ui/update_announcement_dialog.dart`，并删除因此不再使用的导入；
+- 修复公告/确认弹窗双按钮固定 `88dp` 宽度导致“立即更新”等文案可能被裁切的问题：保留最小宽度，实际宽度随文字和内边距自适应；
+- 新增 `test/dialog_button_test.dart`，验证按钮宽度能容纳文字和左右内边距；
+- 修复账号登录流程中 `await` 后使用 `BuildContext` 的异步上下文检查；
+- 原生 FFI codec 名称解码改为允许畸形字节，未知 codec 继续走默认 H.264 分支。
+
+### 9.2 不要进行无保护的大重构
+
+当前缺少完整真机回归和 UI 快照测试，以下改动应拆成小步、可验证、可回滚的提交：
+
+- 大规模拆分 `main.dart`；
+- 重写 `share_session.dart` 的连接、文件和投屏状态机；
+- 替换 `ScreenMediaCodecController.kt` 的编解码生命周期；
+- 批量替换 `package:flutter/material.dart` 为新的 `material_ui` 导入；
+- 统一替换所有弹窗、按钮或页面视觉组件。
+
+当前 `flutter analyze` 可能提示 `package:flutter/material.dart` 已废弃并建议使用 `package:material_ui/material_ui.dart`。这是当前 Flutter 版本的迁移提示，不代表现有功能错误；未经过完整编译和 UI 回归前，不做全仓机械替换。
+
+### 9.3 后续优先拆分方向
+
+1. `main.dart`
+   - 已抽出更新公告；
+   - 后续可继续抽离更新检测弹窗、设置页、奖励弹窗和首页 Tab 控制器。
+2. `share_session.dart`
+   - 将 UDP 发现、TCP 会话、文件 IO、消息协议和投屏通道分开；
+   - 拆分时必须保留现有断线重连、手动结束、缓存清理和协议违规测试。
+3. `account_profile.dart`
+   - 拆分登录表单、注册表单、资料展示和协议勾选；
+   - 保持路由名、返回值和账号状态刷新行为不变。
+4. `MainActivity.kt`
+   - 按 MethodChannel 拆分 handler；
+   - 保持 channel 名称、参数 key、权限请求码和原生回调线程不变。
+5. `ScreenMediaCodecController.kt`
+   - 拆分编码器、解码器、帧队列和纹理输出；
+   - 涉及真机花屏/黑屏的修改必须标注待真机验收。
+
+### 9.4 日志与异常
+
+- 业务日志优先使用 `BugReportController.instance.log(...)`，不要新增大量 `print`。
+- `debugPrint` 可用于开发期兜底，但不要输出 Token、密码、完整文件内容或敏感个人信息。
+- 捕获异常时要区分：
+  - 可忽略的损坏广播/缓存；
+  - 需要记录的网络失败；
+  - 需要断开的协议违规；
+  - 需要提示用户的权限或文件保存失败。
+- 不要用空 `catch` 吞掉所有错误；即使忽略，也应说明原因并在需要时写日志。
+
+## 10. 测试与验收清单
+
+### 10.1 提交前检查
+
+- [ ] `git status` 只包含本次相关文件；
+- [ ] `git diff --check` 无空白错误；
+- [ ] 改动文件通过针对性 `flutter analyze`；
+- [ ] 相关测试通过；逻辑改动尽量运行全量 `flutter test`；
+- [ ] Kotlin/Gradle/原生通道改动完成 APK 编译；
+- [ ] 未提交后端、密钥、APK、`backend/` 或构建产物；
+- [ ] 文档、版本号、公告和 Release 标题符合用户当轮指令；
+- [ ] 前端改动按要求同步公开仓和私有 Debug 仓。
+
+### 10.2 局域网与分享回归
+
+- [ ] 被控端广播可被主控端发现；
+- [ ] 同机地址、重复地址和无效地址被排除；
+- [ ] 验证码配对、错误验证码和冷却时间符合预期；
+- [ ] 主控端手动结束后，被控端不自动重连；
+- [ ] 普通弱网断开仍有短暂恢复；
+- [ ] 切后台不立即重连，回前台后恢复；
+- [ ] 文件接收中断会删除未完成临时文件；
+- [ ] 分享关闭后私有缓存按规则清理，系统下载文件保留；
+- [ ] 保存成功提示路径正确，Android 10+ 原生路径可用。
+
+### 10.3 投屏与控制回归
+
+- [ ] 正常 Wi-Fi 下画面连续、无明显花屏/绿屏；
+- [ ] 丢帧后能请求 IDR 并恢复，不持续输出坏帧；
+- [ ] 解码器重建、分辨率变化和纹理重建后画面可恢复；
+- [ ] 触控坐标在横屏、竖屏和不同显示区域下正确；
+- [ ] 无障碍权限未开启时给出明确引导；
+- [ ] 全屏页手势避让不影响返回和系统手势。
+
+### 10.4 账号、公告与更新回归
+
+- [ ] 登录、注册、协议勾选、退出登录和注销行为正确；
+- [ ] 本地账号状态损坏时不崩溃；
+- [ ] Debug/Release 公告正文选择正确；
+- [ ] 公告阅读倒计时、滚动到底和返回拦截符合预期；
+- [ ] 双按钮在小屏和长文案下不裁切、不溢出；
+- [ ] 更新检测、非法下载地址拦截和系统浏览器跳转正确。
+
+## 11. 完成回复格式
 
 一次任务完成后，最终回复应简要说明：
 
-- 改了哪些文件或行为；
-- 运行了哪些分析、测试或构建；
-- 提交和同步到了哪些仓库；
-- 生成的 APK、Release 或附件状态；
-- 仍需真机验收、用户确认或后续处理的事项。
+1. 改了哪些文件或行为；
+2. 运行了哪些分析、测试或构建；
+3. 提交和同步到了哪些仓库；
+4. 生成的 APK、Release 或附件状态；
+5. 仍需真机验收、用户确认或后续处理的事项。
 
-没有成功执行的步骤不能标记为完成；被中断的构建、上传或测试要说明当前状态和恢复方式。
+如果某一步失败，要明确说明失败原因、当前状态和恢复方式，不能把未执行的构建、测试、上传或提交标记为完成。

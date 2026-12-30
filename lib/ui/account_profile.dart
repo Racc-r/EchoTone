@@ -326,6 +326,7 @@ class _AccountLoginPageState extends State<AccountLoginPage>
       final user = AccountController.instance.user;
       if (!mounted || user == null) return;
       await AgreementConsentStore.saveConsent(true);
+      if (!mounted) return;
       Navigator.of(context).pop<EchoAccountProfile>(
         EchoAccountProfile.fromUser(user),
       );
