@@ -4,17 +4,9 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
-/// 分享连接来源。当前真实连接主要来自局域网；好友中继连接接入后复用同一记录。
-enum ConnectionHistorySource {
-  lan,
-  friend,
-}
+enum ConnectionHistorySource { lan, friend }
 
-/// 本机在该次连接中的角色。
-enum ConnectionHistoryDirection {
-  incoming,
-  outgoing,
-}
+enum ConnectionHistoryDirection { incoming, outgoing }
 
 class ConnectionHistoryRecord {
   const ConnectionHistoryRecord({
@@ -35,42 +27,32 @@ class ConnectionHistoryRecord {
   final ConnectionHistoryDirection direction;
   final DateTime connectedAt;
 
-  String get sourceLabel {
-    switch (source) {
-      case ConnectionHistorySource.lan:
-        return '局域网设备';
-      case ConnectionHistorySource.friend:
-        return '好友连接';
-    }
-  }
+  String get sourceLabel => switch (source) {
+        ConnectionHistorySource.lan => '局域网设备',
+        ConnectionHistorySource.friend => '好友连接',
+      };
 
-  String get directionLabel {
-    switch (direction) {
-      case ConnectionHistoryDirection.incoming:
-        return '对方接入本机';
-      case ConnectionHistoryDirection.outgoing:
-        return '本机连接对方';
-    }
-  }
+  String get directionLabel => switch (direction) {
+        ConnectionHistoryDirection.incoming => '对方接入本机',
+        ConnectionHistoryDirection.outgoing => '本机连接对方',
+      };
 
   String get endpointLabel {
-    final hostValue = host?.trim() ?? '';
-    if (hostValue.isEmpty) return '';
-    if (port != null && port! > 0) return '$hostValue:$port';
-    return hostValue;
+    final value = host?.trim() ?? '';
+    if (value.isEmpty) return '';
+    if (port != null && port! > 0) return '$value:$port';
+    return value;
   }
 
-  Map<String, dynamic> toJson() {
-    return <String, dynamic>{
-      'id': id,
-      'peerName': peerName,
-      'host': host,
-      'port': port,
-      'source': source.name,
-      'direction': direction.name,
-      'connectedAt': connectedAt.toIso8601String(),
-    };
-  }
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'id': id,
+        'peerName': peerName,
+        'host': host,
+        'port': port,
+        'source': source.name,
+        'direction': direction.name,
+        'connectedAt': connectedAt.toIso8601String(),
+      };
 
   factory ConnectionHistoryRecord.fromJson(Map<String, dynamic> json) {
     final connectedAt = DateTime.tryParse(json['connectedAt'] as String? ?? '');
@@ -92,12 +74,11 @@ class ConnectionHistoryRecord {
   }
 }
 
-/// 本地分享连接历史。只保存连接展示所需的最小元数据，不保存消息或文件内容。
+/// 本地分享连接历史。只保存连接展示所需的最小元数据。
 class ConnectionHistoryStore {
   ConnectionHistoryStore._();
 
   static final ConnectionHistoryStore instance = ConnectionHistoryStore._();
-
   static const int maxRecords = 200;
 
   @visibleForTesting
@@ -125,7 +106,6 @@ class ConnectionHistoryStore {
     }
   }
 
-  /// 退出登录或注销账号时清除本机分享连接历史。
   Future<void> clear() async {
     try {
       final file = await _stateFile();
@@ -133,7 +113,7 @@ class ConnectionHistoryStore {
         await file.delete();
       }
     } catch (_) {
-      // 历史文件清理失败不应阻塞退出登录；下次写入会覆盖旧文件。
+      // 清理失败不阻塞退出登录；下次写入会覆盖旧文件。
     }
   }
 
@@ -142,16 +122,16 @@ class ConnectionHistoryStore {
     String? host,
     int? port,
     ConnectionHistorySource source = ConnectionHistorySource.lan,
-    ConnectionHistoryDirection direction =
-        ConnectionHistoryDirection.outgoing,
+    ConnectionHistoryDirection direction = ConnectionHistoryDirection.outgoing,
     DateTime? connectedAt,
   }) async {
     final now = connectedAt ?? DateTime.now();
-    final trimmedName = peerName.trim().isEmpty ? '未知设备' : peerName.trim();
+    final name = peerName.trim();
+    final peer = name.isEmpty ? '未知设备' : name;
     final trimmedHost = host?.trim();
     final record = ConnectionHistoryRecord(
       id: '${now.microsecondsSinceEpoch}_${trimmedHost ?? ''}_${direction.name}',
-      peerName: trimmedName,
+      peerName: peer,
       host: trimmedHost,
       port: port,
       source: source,
@@ -160,14 +140,11 @@ class ConnectionHistoryStore {
     );
 
     try {
-      final records = (await load()).toList();
-      records.insert(0, record);
-      final trimmed = records.take(maxRecords).toList();
+      final records = (await load()).toList()..insert(0, record);
+      final trimmed = records.take(maxRecords);
       final file = await _stateFile();
-      await file.writeAsBytes(
-        utf8.encode(jsonEncode(trimmed.map((item) => item.toJson()).toList())),
-        flush: true,
-      );
+      final encoded = jsonEncode(trimmed.map((item) => item.toJson()).toList());
+      await file.writeAsBytes(utf8.encode(encoded), flush: true);
     } catch (_) {
       // 历史记录失败不能影响分享连接主流程。
     }

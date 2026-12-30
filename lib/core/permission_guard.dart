@@ -6,9 +6,6 @@ import 'package:permission_handler/permission_handler.dart';
 import 'device_info.dart';
 
 /// 按业务场景拆分权限申请。
-///
-/// 发现设备所需的定位、蓝牙权限只在用户进入配对/分享操作时申请；
-/// 通知权限只在需要后台分享状态提示时申请，避免启动时一揽子弹窗。
 class PermissionGuard {
   static const List<Permission> _discoveryPermissions = <Permission>[
     Permission.location,
@@ -17,11 +14,11 @@ class PermissionGuard {
     Permission.bluetoothScan,
   ];
 
-  static const MethodChannel _localNetworkChannel = MethodChannel(
-    'com.qikexing.echotone/local_network',
-  );
+  static const MethodChannel _localNetworkChannel =
+      MethodChannel('com.qikexing.echotone/local_network');
 
   static Future<void>? _requestQueue;
+  int? _androidSdkInt;
 
   Future<T> _serialize<T>(Future<T> Function() action) {
     final previous = _requestQueue;
@@ -35,8 +32,6 @@ class PermissionGuard {
 
   Future<Map<Permission, PermissionStatus>> requestNotifications() =>
       _serialize(() => <Permission>[Permission.notification].request());
-
-  int? _androidSdkInt;
 
   Future<int> _androidSdkVersion() async {
     if (!Platform.isAndroid) return 0;
@@ -52,8 +47,6 @@ class PermissionGuard {
     }
   }
 
-  /// Android 17（API 37）起才强制使用 ACCESS_LOCAL_NETWORK。旧系统上该权限
-  /// 不存在，且 targetSdk 37 的应用在旧系统仍由 INTERNET 隐式获得局域网访问。
   Future<bool> get _localNetworkRequired async =>
       Platform.isAndroid && await _androidSdkVersion() >= 37;
 
@@ -85,46 +78,38 @@ class PermissionGuard {
     final statuses = await Future.wait(
       _discoveryPermissions.map((permission) => permission.status),
     );
-    final permissionsReady = statuses.every(
-      (status) => status.isGranted || status.isLimited,
-    );
-    return permissionsReady && await _localNetworkGranted();
+    final granted = statuses.every(_isUsable);
+    return granted && await _localNetworkGranted();
   }
 
   Future<bool> ensureDiscovery() async {
-    final localNetworkGranted = await ensureLocalNetwork();
-    if (!localNetworkGranted) return false;
+    if (!await ensureLocalNetwork()) return false;
     final statuses = await requestDiscovery();
     if (!_grantedAll(statuses)) return false;
     return checkDiscovery();
   }
 
   Future<bool> checkNotifications() async {
-    final status = await Permission.notification.status;
-    return status.isGranted || status.isLimited;
+    return _isUsable(await Permission.notification.status);
   }
 
   Future<bool> ensureNotifications() async {
     if (await checkNotifications()) return true;
-    final statuses = await requestNotifications();
-    return _grantedAll(statuses);
+    return _grantedAll(await requestNotifications());
   }
 
-  /// 仅 Android 9 及以下写入公共 Download 目录时需要；Android 10+
-  /// 通过 MediaStore 写入，不申请存储权限。
   Future<bool> ensureStorage() async {
     if (!Platform.isAndroid) return true;
     final status = await Permission.storage.status;
-    if (status.isGranted || status.isLimited) return true;
-    final requested = await Permission.storage.request();
-    return requested.isGranted || requested.isLimited;
+    if (_isUsable(status)) return true;
+    return _isUsable(await Permission.storage.request());
   }
 
   Future<void> openSettingsIfNeeded() => openAppSettings();
 
-  bool _grantedAll(Map<Permission, PermissionStatus> statuses) {
-    return statuses.values.every(
-      (status) => status.isGranted || status.isLimited,
-    );
-  }
+  bool _isUsable(PermissionStatus status) =>
+      status.isGranted || status.isLimited;
+
+  bool _grantedAll(Map<Permission, PermissionStatus> statuses) =>
+      statuses.values.every(_isUsable);
 }

@@ -2,17 +2,17 @@ import 'package:flutter/services.dart';
 
 /// 已接收文件保存到系统下载目录后的结果。
 class SavedReceivedFile {
-  final String fileName;
-  final String relativePath;
-  final String? absolutePath;
-  final String? uri;
-
   const SavedReceivedFile({
     required this.fileName,
     required this.relativePath,
     this.absolutePath,
     this.uri,
   });
+
+  final String fileName;
+  final String relativePath;
+  final String? absolutePath;
+  final String? uri;
 
   factory SavedReceivedFile.fromMap(Map<dynamic, dynamic> map) {
     return SavedReceivedFile(
@@ -25,15 +25,11 @@ class SavedReceivedFile {
 }
 
 /// 把应用私有目录中已接收的文件导出到系统“下载”目录。
-///
-/// Android 10+ 使用 MediaStore.Downloads，不需要存储权限；Android 9 及以下
-/// 写入公共 Download 目录，由上层在 [PlatformException.code] 为
-/// `PERMISSION_DENIED` 时申请 WRITE_EXTERNAL_STORAGE。
 class ReceivedFileService {
+  const ReceivedFileService._();
+
   static const MethodChannel _channel =
       MethodChannel('com.qikexing.echotone/files');
-
-  const ReceivedFileService._();
 
   static ReceivedFileService get instance => const ReceivedFileService._();
 
