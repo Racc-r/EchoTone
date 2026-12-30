@@ -608,6 +608,7 @@ lib/core/native_frame_queue.dart
 - 针对性分析命令：`flutter analyze lib/main.dart lib/core/back_gesture_settings.dart lib/core/back_gesture_store.dart test/back_gesture_settings_test.dart --no-pub`；结果无 error/warning，仅有项目既有 `package:flutter/material.dart` 废弃 info。
 - 针对性测试：`flutter test test/back_gesture_settings_test.dart --no-pub`，6 个测试全部通过。
 - 全量测试：`flutter test --no-pub`，74 个测试全部通过；日志中的 path_provider/Binding 提示来自既有测试兜底，未导致失败。
+- 代码与本文档的首轮提交为 `dbe262b`（`Fix predictive back gesture transition`），已推送到公开 Release 前端仓 `Racc-r/EchoTone` 的 `main` 和私有 Debug 前端仓 `Racc-r/EchoTone_debug` 的 `main`。
 - 本轮没有修改版本号、没有构建 APK、没有上传 Release；用户当轮只要求修复问题和调整 UI，因此改动留在当前迭代。
 - 尚未进行真机验收。下一次打包前应在 Android 13+ 全面屏手势设备重点验证：设置页开关开启后，从设置页右滑能看到预测返回转场；滑到一半取消能回弹；提交后返回上一页；根页面右滑能预览桌面；关闭开关后恢复普通返回且不出现系统预测预览；重启后开关状态保持。若 HyperOS 系统设置中存在“预测性返回动画”开发者选项，也需确认未被 ROM 关闭。
 
