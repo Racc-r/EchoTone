@@ -929,6 +929,17 @@ Debug 私有 Release 处理：
 - 公开仓未创建 Release、未打 tag、未上传 Release APK（API 查询 `BETA-0.2.0.0-270101.0.1` 返回 404）；Release APK 仅作为本地附件交付。
 - 两仓 `lib/` 目录内容一致，构建后已还原被改写的 `android/app/src/main/jniLibs/*.so` 与 `pubspec.lock`，工作区干净并已推送 `main`。
 
+### 9.16 2026-12-31 恢复原版视觉并按反馈重做页面标题顶栏
+
+- 用户反馈上一版 HyperOS 4 玻璃/OS4 图标改造“完全乱套、不如原来的”，要求重做 UI，并把主页顶栏的 EchoTone 换成每个页签的页面标题（控制设备 / 分享 / 我的），上滑折叠到顶部并出现白色蒙版；同时把图标缩小、修复竖向对齐、把弹窗样式和登录方式切换图标回退到原来的设计。
+- 处理方式：将 `main.dart`、`lib/ui/*`、`lib/widgets/echo_page_transitions.dart` 恢复到用户更认可的原版视觉基线，保留非 UI 文件的等价重写；随后只叠加用户点名的改动，避免自定义设计偏离 flutter_miuix 文档。
+- 顶栏：主页改用 `MiuixTopAppBar`，`title` 按页签取 `控制设备 / 分享 / 我的`；使用 `MiuixExitUntilCollapsedScrollBehavior` 与包裹 `IndexedStack` 的 `MiuixScrollBehaviorListener` 驱动大标题折叠，切换页签时复位；顶栏 surface 纯色背景在折叠后覆盖内容形成白色蒙版；三个页面的内容区旧标题已删除。
+- 图标与对齐：`EchoUiSpec` 在保留原版风格的前提下缩小图标（导航 25→24、卡片 22→20、按钮 20→18、小图标 18→16、前置图标容器 46→44），`EchoCardHeader` 图标与文字改为垂直居中；侧边导航补回图标并压缩项高。
+- 回退项：弹窗样式随 `echo_ui.dart` 恢复为之前的圆角/间距/字号，默认信息图标保留；登录方式切换图标恢复为 `Icons.swap_horiz_outlined`；反馈分类与日志弹窗图标接口同步改回原 Material 图标。
+- 验证：`flutter analyze` 无 error/warning；`flutter test -j 1` 77/77 通过（冒烟测试改为断言标题位于 `MiuixTopAppBar`）；本机 Release 与 Debug APK 均重新构建成功，`aapt2` 校验版本仍为 Release `BETA-0.2.0.0-270101.0.1` / Debug `BETA-0.2.0.0-1.0.1`，versionCode 均为 200；构建后已还原 jniLibs 与 pubspec.lock。
+- 附件已更新：`/sdcard/Download/DSH-Go/EchoTone-BETA-0.2.0.0-270101.0.1.apk`（约 35MB）、`/sdcard/Download/DSH-Go/EchoTone-BETA-0.2.0.0-1.0.1.apk`（约 201MB）。本轮未创建新 Release、未上传 Debug 资产；GitHub 上已有的 Debug Release 仍是上一版 UI。
+- 两仓已同步推送 `main`（公开仓 commit `add8ed1`，Debug 仓 commit `007e6ad`）。
+
 ## 10. 测试与验收清单
 
 ### 10.1 提交前检查
