@@ -43,6 +43,7 @@ import 'ui/share_history_page.dart';
 import 'ui/update_announcement_dialog.dart';
 import 'widgets/echo_glass_navigation_bar.dart';
 import 'widgets/echo_page_transitions.dart';
+import 'widgets/echo_top_bar_scroll_physics.dart';
 
 void main() {
   final report = BugReportController.instance;
@@ -327,6 +328,9 @@ class _HomePageState extends State<HomePage>
   final GlobalKey _bodyKey = GlobalKey();
   int _pageSlide = 1;
   late final AnimationController _pageTransition;
+  late final AnimationController _topBarSettleController;
+  double _topBarSettleFrom = 0;
+  double _topBarSettleTo = 0;
   Timer? _permissionRefreshTimer;
   bool _permissionCheckInFlight = false;
   bool _projectionOpen = false;
@@ -362,6 +366,16 @@ class _HomePageState extends State<HomePage>
         WidgetsBinding.instance.addPostFrameCallback(
           (_) => _evaluateGlassBackdrop(),
         );
+      });
+    _topBarSettleController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 220),
+    )..addListener(() {
+        final t = Curves.easeOutCubic.transform(
+          _topBarSettleController.value,
+        );
+        _topBarBehavior.state.heightOffset =
+            _topBarSettleFrom + (_topBarSettleTo - _topBarSettleFrom) * t;
       });
     _controlSession.onControlEvent = (event) {
       ControlInjectionController.instance.inject(event);
@@ -1220,6 +1234,7 @@ class _HomePageState extends State<HomePage>
     WidgetsBinding.instance.removeObserver(this);
     appRouteObserver.unsubscribe(this);
     _pageTransition.dispose();
+    _topBarSettleController.dispose();
     _topBarBehavior.state.dispose();
     _uiRefreshTimer?.cancel();
     _permissionRefreshTimer?.cancel();
@@ -1248,11 +1263,33 @@ class _HomePageState extends State<HomePage>
     setState(() => _glassBackdropActive = true);
   }
 
+  void _cancelTopBarSettle() {
+    if (_topBarSettleController.isAnimating) {
+      _topBarSettleController.stop();
+    }
+  }
+
+  void _settleTopBar() {
+    final state = _topBarBehavior.state;
+    final limit = state.heightOffsetLimit;
+    if (!limit.isFinite || limit >= 0) return;
+    final current = state.heightOffset;
+    final target = state.collapsedFraction >= 0.5 ? limit : 0.0;
+    if ((current - target).abs() < 0.5) {
+      _cancelTopBarSettle();
+      return;
+    }
+    _topBarSettleFrom = current;
+    _topBarSettleTo = target;
+    _topBarSettleController.forward(from: 0);
+  }
+
   void _selectTab(int index) {
     if (index == _bottomIndex) return;
     final forward = index > _bottomIndex;
     const tabLabels = ['控制', '分享', '我的'];
     BugReportController.instance.setActiveTab(tabLabels[index]);
+    _cancelTopBarSettle();
     _topBarBehavior.state.heightOffset = 0;
     _topBarBehavior.state.contentOffset = 0;
     setState(() {
@@ -1318,7 +1355,8 @@ class _HomePageState extends State<HomePage>
               fontWeight: FontWeight.w400,
               height: 1.2,
             ),
-            child: EchoGlassNavigationBar(
+            child: RepaintBoundary(
+              child: EchoGlassNavigationBar(
               items: [
                 EchoGlassNavigationItem(
                   icon: Align(
@@ -1365,6 +1403,7 @@ class _HomePageState extends State<HomePage>
               ],
               selectedIndex: _bottomIndex,
               onSelect: _selectTab,
+              ),
             ),
           ),
         );
@@ -1374,11 +1413,15 @@ class _HomePageState extends State<HomePage>
           1 => '分享',
           _ => '我的',
         };
+        final homePhysics = EchoTopBarScrollPhysics(
+          topBarState: _topBarBehavior.state,
+          onUserOffset: _cancelTopBarSettle,
+        );
 
         return MiuixScaffold(
           containerColor: navTheme.colors.surface,
-          // 与 Compose 预览一致：页面标题使用玻璃顶栏，上滑折叠为小标题，
-          // 背后内容通过渐进模糊透出，而不是用纯白 surface 盖成蒙版。
+          // 页面标题使用透明玻璃顶栏；标题先折叠、内容不乱跑，避免旧版
+          // 纯白 surface 形成遮罩。
           topBar: legacyUi
               ? MiuixTopAppBar(
                   title: pageTitle,
@@ -1387,44 +1430,31 @@ class _HomePageState extends State<HomePage>
               : MiuixGlassTopAppBar(
                   title: pageTitle,
                   largeTitle: pageTitle,
-                  backdrop: _navBackdrop,
-                  progressiveBlur: true,
                   scrollBehavior: _topBarBehavior,
                 ),
           snackbarHost: NativeFallback.buildSnackbarHost(),
           bottomBar: useRail ? null : (legacyUi ? legacyNavigation : null),
           content: (padding) {
             Widget buildBody(BoxConstraints bodyConstraints) {
-              return _OptionalLayerBackdropCapture(
-                enabled: _backdropCaptureEnabled,
-                backdrop: _navBackdrop,
-                pixelRatio: 1.0,
-                child: ColoredBox(
-                  color: navTheme.colors.surface,
-                  child: EchoResponsiveBody(
-                    // 折叠后把内容整体上提 8dp：标题位置不动，只收紧标题下方
-                    // 的留白和到内容的间距；玻璃顶栏会在该区域透出内容。
-                    scaffoldPadding: padding.copyWith(
-                      top: (padding.top - 8).clamp(0.0, double.infinity).toDouble(),
-                    ),
-                    constraints: bodyConstraints,
-                    extendBehindBottomBar: !useRail && !legacyUi,
-                    child: NotificationListener<ScrollNotification>(
-                    onNotification: (notification) {
-                      _updateGlassBackdrop(notification);
-                      return false;
-                    },
+              return ColoredBox(
+                color: navTheme.colors.surface,
+                child: EchoResponsiveBody(
+                  scaffoldPadding: padding,
+                  constraints: bodyConstraints,
+                  extendBehindBottomBar: !useRail && !legacyUi,
+                  child: Listener(
+                    behavior: HitTestBehavior.translucent,
+                    onPointerUp: (_) => _settleTopBar(),
+                    onPointerCancel: (_) => _settleTopBar(),
                     child: RepaintBoundary(
                       child: AnimatedBuilder(
                         animation: _pageTransition,
-                        child: MiuixScrollBehaviorListener(
-                          behavior: _topBarBehavior,
-                          child: IndexedStack(
+                        child: IndexedStack(
                             key: _bodyKey,
                             index: _bottomIndex,
                             children: [
-                            SizedBox.expand(
-                              child: _ControlPanel(
+                            _ControlPanel(
+                              scrollPhysics: homePhysics,
                               roleIndex: _roleIndex,
                               onRoleChanged: (index) {
                                 BugReportController.instance.recordUserAction(
@@ -1467,19 +1497,17 @@ class _HomePageState extends State<HomePage>
                                     .instance.openAccessibilitySettings,
                               ),
                               ),
+                            ShareTab(
+                              scrollPhysics: homePhysics,
+                              mediaController: _screenMedia,
+                              session: _shareSession,
                             ),
-                            SizedBox.expand(
-                              child: ShareTab(
-                                mediaController: _screenMedia,
-                                session: _shareSession,
-                              ),
-                            ),
-                            SizedBox.expand(
-                              child: ProfileTab(active: _bottomIndex == 2),
+                            ProfileTab(
+                              active: _bottomIndex == 2,
+                              scrollPhysics: homePhysics,
                             ),
                             ],
                           ),
-                        ),
                         builder: (context, child) {
                           final progress = Curves.easeOutCubic
                               .transform(_pageTransition.value);
@@ -1496,7 +1524,6 @@ class _HomePageState extends State<HomePage>
                     ),
                   ),
                 ),
-              ),
             );
             }
 
@@ -1639,12 +1666,14 @@ class _ControlPanel extends StatelessWidget {
   final ValueChanged<int> onRoleChanged;
   final Widget master;
   final Widget host;
+  final ScrollPhysics scrollPhysics;
 
   const _ControlPanel({
     required this.roleIndex,
     required this.onRoleChanged,
     required this.master,
     required this.host,
+    required this.scrollPhysics,
   });
 
   @override
@@ -1660,10 +1689,9 @@ class _ControlPanel extends StatelessWidget {
         tabs: const ['主控端', '被控端'],
         selectedIndex: roleIndex,
         onSelected: onRoleChanged,
-        child: EchoCollapsiblePageScroll(
+        child: SingleChildScrollView(
           padding: scrollPadding,
-          physics: const EchoFitContentScrollPhysics(),
-          minScrollRange: EchoUiSpec.topBarCollapseScrollAllowance,
+          physics: scrollPhysics,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -1682,11 +1710,13 @@ class _ControlPanel extends StatelessWidget {
 class ShareTab extends StatefulWidget {
   final ScreenMediaController? mediaController;
   final ShareSession session;
+  final ScrollPhysics? scrollPhysics;
 
   const ShareTab({
     super.key,
     this.mediaController,
     required this.session,
+    this.scrollPhysics,
   });
 
   @override
@@ -1963,10 +1993,10 @@ class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
           listenable: _session,
           builder: (context, _) {
             final shareActionBlocked = _entryAnimating || _shareActionBusy;
-            return EchoCollapsiblePageScroll(
+            return SingleChildScrollView(
               padding: scrollPadding,
-              physics: const EchoFitContentScrollPhysics(),
-              minScrollRange: EchoUiSpec.topBarCollapseScrollAllowance,
+              physics:
+                  widget.scrollPhysics ?? const EchoFitContentScrollPhysics(),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
@@ -3561,9 +3591,10 @@ class _AccessibilityGuide extends StatelessWidget {
 }
 
 class ProfileTab extends StatefulWidget {
-  const ProfileTab({super.key, this.active = false});
+  const ProfileTab({super.key, this.active = false, this.scrollPhysics});
 
   final bool active;
+  final ScrollPhysics? scrollPhysics;
 
   @override
   State<ProfileTab> createState() => _ProfileTabState();
@@ -3715,14 +3746,12 @@ class _ProfileTabState extends State<ProfileTab> {
     );
     final scrollPadding = baseScrollPadding.copyWith(top: EchoUiSpec.spaceSm);
     final colors = MiuixTheme.of(context).colors;
-    return EchoCollapsiblePageScroll(
+    return ListView(
       controller: _scrollController,
-      physics: const EchoFitContentScrollPhysics(),
+      physics:
+          widget.scrollPhysics ?? const EchoFitContentScrollPhysics(),
       padding: scrollPadding,
-      minScrollRange: EchoUiSpec.topBarCollapseScrollAllowance,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+      children: [
         EchoCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -3899,8 +3928,7 @@ class _ProfileTabState extends State<ProfileTab> {
                   ],
                 ),
               ),
-        ],
-      ),
+      ],
     );
   }
 }

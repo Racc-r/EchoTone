@@ -315,6 +315,8 @@ class _EchoPredictiveBackSharedElementPageTransitionState
   CurvedAnimation? _curvedAnimationReversed;
   late Animation<Offset> _positionAnimation;
   Offset _lastDrag = Offset.zero;
+  Size _screenSize = Size.zero;
+  BorderRadiusGeometry? _displayCornerRadii;
 
   double _getYShiftPosition(double screenHeight) {
     final double startTouchY = widget.startBackEvent?.touchOffset?.dy ?? 0;
@@ -389,15 +391,17 @@ class _EchoPredictiveBackSharedElementPageTransitionState
     }
     if (widget.phase != oldWidget.phase &&
         widget.phase == _EchoPredictiveBackPhase.commit) {
-      _updateAnimations(MediaQuery.sizeOf(context));
+      _updateAnimations(_screenSize);
     }
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _screenSize = MediaQuery.sizeOf(context);
+    _displayCornerRadii = MediaQuery.displayCornerRadiiOf(context);
     _updateCurvedAnimations();
-    _updateAnimations(MediaQuery.sizeOf(context));
+    _updateAnimations(_screenSize);
   }
 
   @override
@@ -420,13 +424,13 @@ class _EchoPredictiveBackSharedElementPageTransitionState
               _EchoPredictiveBackPhase.commit => _positionAnimation.value,
               _ => _lastDrag = Offset(
                   _positionAnimation.value.dx,
-                  _getYShiftPosition(MediaQuery.heightOf(context)),
+                  _getYShiftPosition(_screenSize.height),
                 ),
             },
             child: Opacity(
               opacity: _opacityTween.evaluate(_commitAnimation),
               child: ClipRRect(
-                borderRadius: MediaQuery.displayCornerRadiiOf(context) ??
+                borderRadius: _displayCornerRadii ??
                     BorderRadius.circular(
                       _borderRadiusTween.evaluate(_bounceAnimation),
                     ),
@@ -436,7 +440,7 @@ class _EchoPredictiveBackSharedElementPageTransitionState
           ),
         );
       },
-      child: widget.child,
+      child: RepaintBoundary(child: widget.child),
     );
   }
 }

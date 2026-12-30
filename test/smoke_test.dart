@@ -69,7 +69,7 @@ void main() {
         expect(
           find.ancestor(
             of: find.text('赞赏'),
-            matching: find.byType(EchoCollapsiblePageScroll),
+            matching: find.byType(ListView),
           ),
           findsOneWidget,
         );

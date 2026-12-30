@@ -131,6 +131,7 @@ class _EchoGlassNavigationBarState extends State<EchoGlassNavigationBar>
   double _dragPickedLeft = 0;
   int _dragCurrent = 0;
   double? _dragGrabOffset;
+  double _devicePixelRatio = 1.0;
   late final _indicatorAnimation = Listenable.merge([_left, _right]);
   bool _positioned = false;
   bool get _disabledMotion =>
@@ -250,6 +251,12 @@ class _EchoGlassNavigationBarState extends State<EchoGlassNavigationBar>
       controller.dispose();
     }
     super.dispose();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
   }
 
   double _x(Offset global) =>
@@ -389,18 +396,21 @@ class _EchoGlassNavigationBarState extends State<EchoGlassNavigationBar>
               containerWidth: _width,
               delta: delta,
               changedItem: next != _dragCurrent,
-              devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+              devicePixelRatio: _devicePixelRatio,
             );
-            _animateIndicator(
-              target.left,
-              target.right,
-              target.following
-                  ? MiuixGlassMotion.navDragFollow
-                  : MiuixGlassMotion.edgeSpring(!target.movingRight),
-              target.following
-                  ? MiuixGlassMotion.navDragFollow
-                  : MiuixGlassMotion.edgeSpring(target.movingRight),
-            );
+            if (target.following) {
+              // 跟手阶段直接同步胶囊位置，避免每个指针事件都重建两条弹簧
+              // 造成帧耗时；跨条目/松手仍使用弹簧动画。
+              _left.value = target.left;
+              _right.value = target.right;
+            } else {
+              _animateIndicator(
+                target.left,
+                target.right,
+                MiuixGlassMotion.edgeSpring(!target.movingRight),
+                MiuixGlassMotion.edgeSpring(target.movingRight),
+              );
+            }
             _dragCurrent = next;
             _pressed = next;
           },
