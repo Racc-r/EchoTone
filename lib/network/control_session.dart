@@ -14,17 +14,10 @@ import 'lan_addresses.dart';
 import 'lan_endpoint.dart';
 import 'lan_socket_helpers.dart';
 
-/// 主控/被控之间的控制事件会话。
-///
-/// 设计边界：
-/// - 控制帧复用配对阶段由 `LanDiscovery` 建立的 TCP Socket，不在本会话重复
-///   bind 47821；配对校验仍由上层 `PairController` 负责；
-/// - 会话只负责控制事件的序列化、分帧收发与断线状态；真正的原生触摸注入由
-///   被控端 Android 无障碍服务承接，Dart 侧通过回调把事件交给原生通道。
-///
-/// 协议为“JSON 头行 + 换行”，控制帧无二进制载荷：
-/// `{"type":"control","action":"down","x":0.5,"y":0.5,"timestampMs":...}\n`
+/// 主控/被控之间的控制事件会话，协议为“JSON 头行 + 换行”。
 class ControlSession extends ChangeNotifier {
+  ControlSession();
+
   static const int servicePort = 47821;
   static const int discoveryPort = 47822;
   static const Duration acceptanceTimeout = Duration(seconds: 60);
@@ -37,7 +30,6 @@ class ControlSession extends ChangeNotifier {
   Socket? _socket;
   StreamSubscription<List<int>>? _subscription;
   final BytesBuilder _buffer = BytesBuilder();
-
   LanEndpoint? _localEndpoint;
   LanEndpoint? _peer;
   bool _connected = false;
@@ -54,37 +46,27 @@ class ControlSession extends ChangeNotifier {
   DateTime _lastInboundAt = DateTime.now();
   bool _peerHeartbeat = false;
 
-  /// 收到主控触控事件后的回调；由被控端页面/控制器注册，转交原生注入通道。
   void Function(ControlEvent event)? onControlEvent;
-
-  ControlSession();
 
   bool get isConnected => _socket != null && _connected;
   bool get isReconnecting => _reconnectTimer != null;
   bool get isHosting => false;
   bool get isActive => isConnected;
-
-  /// 服务端在关闭连接前给出的明确拒绝原因；客户端不应自动重连。
   String? get rejectionReason => _rejectionReason;
-
-  /// 对端是否通过应用层帧明确表示由用户主动结束。弱网导致的 TCP 关闭
-  /// 仍保留自动恢复与同 IP 信任，只有显式结束才应清除信任状态。
   bool get peerEndedManually => _peerEndedManually;
-
-  /// 主控端是否已收到被控端的用户确认。TCP 连接建立只代表网络可达。
   bool get isAccepted => _accepted;
+  LanEndpoint? get localEndpoint => _localEndpoint;
+  LanEndpoint? get peer => _peer;
 
-  /// 被控端用户允许连接后发送给主控端的确认帧。
   Future<void> sendConnectionAccepted() async {
     final socket = _socket;
     if (socket == null || !_connected || _disposed) return;
     try {
-      // 主控端按换行符切分 JSON 帧；确认帧缺少换行时会一直留在缓冲区，
-      // 表现为被控端已点允许、主控端仍等待确认直到超时。
-      socket.add(utf8.encode('${jsonEncode({
-            'type': 'connection_accepted',
-            'heartbeat': true,
-          })}\n'));
+      final frame = jsonEncode({
+        'type': 'connection_accepted',
+        'heartbeat': true,
+      });
+      socket.add(utf8.encode('$frame\n'));
       await socket.flush();
       BugReportController.instance.log('已发送控制连接确认');
     } catch (error) {
@@ -93,16 +75,15 @@ class ControlSession extends ChangeNotifier {
     }
   }
 
-  /// 主控端主动结束时，在关闭 TCP 前通知被控端。被控端据此区分
-  /// “用户手动结束”和“弱网短暂中断”，避免同一 IP 再次连接时自动放行。
   Future<void> sendConnectionEnded({String reason = 'user_end'}) async {
     final socket = _socket;
     if (socket == null || !_connected || _disposed) return;
     try {
-      socket.add(utf8.encode('${jsonEncode({
-            'type': connectionClosedType,
-            'reason': reason,
-          })}\n'));
+      final frame = jsonEncode({
+        'type': connectionClosedType,
+        'reason': reason,
+      });
+      socket.add(utf8.encode('$frame\n'));
       await socket.flush().timeout(const Duration(milliseconds: 500));
       BugReportController.instance.log('已发送控制连接手动结束通知');
     } catch (error) {
@@ -110,10 +91,6 @@ class ControlSession extends ChangeNotifier {
     }
   }
 
-  LanEndpoint? get localEndpoint => _localEndpoint;
-  LanEndpoint? get peer => _peer;
-
-  /// 被控端：登记本机端点；配对 TCP 监听由 `LanDiscovery` 持有。
   Future<LanEndpoint> startHost() async {
     final localIp = await _localIPv4();
     final identity = await DeviceInfoController.instance.getIdentity();
@@ -130,7 +107,6 @@ class ControlSession extends ChangeNotifier {
     return _localEndpoint!;
   }
 
-  /// 接入配对阶段已建立的 Socket；被控端由配对监听回调转交，主控端为直连复用。
   void attachSocket(Socket socket, LanEndpoint endpoint) {
     _cancelReconnect();
     _rejectionReason = null;
@@ -143,7 +119,6 @@ class ControlSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 主控端：连接被控端控制端口；复用配对端点的 TCP 连接。
   Future<void> connect(LanEndpoint endpoint) async {
     if (endpoint.isSelfEndpoint(_localEndpoint)) {
       throw StateError('不能连接自己：本机端点不能作为控制对端');
@@ -169,14 +144,12 @@ class ControlSession extends ChangeNotifier {
       acceptanceTimeout,
       onTimeout: () {
         _acceptedCompleter = null;
-        // 超时后释放当前 Socket 和订阅，避免底层连接残留到用户下次重试。
         _handleDisconnect();
         throw TimeoutException(acceptanceTimeoutMessage);
       },
     );
   }
 
-  /// 主控端发送一条触控事件；未连接或已断开时静默丢弃。
   Future<void> sendControlEvent(ControlEvent event) async {
     final socket = _socket;
     if (socket == null || !_connected || _disposed) return;
@@ -263,50 +236,47 @@ class ControlSession extends ChangeNotifier {
     final bytes = _buffer.toBytes();
     var offset = 0;
     while (offset < bytes.length) {
-      int? newline;
+      var newline = -1;
       for (var i = offset; i < bytes.length; i++) {
         if (bytes[i] == 10) {
           newline = i;
           break;
         }
       }
-      if (newline == null) break;
+      if (newline < 0) break;
       final headerBytes = bytes.sublist(offset, newline);
       offset = newline + 1;
       if (headerBytes.isEmpty) continue;
-
       Map<String, dynamic> header;
       try {
         header = jsonDecode(utf8.decode(headerBytes)) as Map<String, dynamic>;
       } catch (_) {
         continue;
       }
-      if (header['type'] == 'ping') {
+      final type = header['type'];
+      if (type == 'ping') {
         _peerHeartbeat = true;
         unawaited(_sendHeartbeatPong());
         continue;
       }
-      if (header['type'] == 'pong') {
+      if (type == 'pong') {
         _peerHeartbeat = true;
         continue;
       }
-
-      if (header['type'] == connectionClosedType) {
+      if (type == connectionClosedType) {
         final reason = header['reason']?.toString() ?? 'user_end';
         _peerEndedManually = true;
         BugReportController.instance.log('收到主控端手动结束控制连接：$reason');
         _handleDisconnect(reason: 'peer manually ended: $reason');
         return;
       }
-
-      if (header['type'] == ConnectionRejection.type) {
+      if (type == ConnectionRejection.type) {
         final reason = ConnectionRejection.reasonFromHeader(header) ??
             ConnectionOfferReasons.rejected;
         _handleExplicitRejection(reason);
         return;
       }
-
-      if (header['type'] == 'connection_accepted') {
+      if (type == 'connection_accepted') {
         _accepted = true;
         _peerHeartbeat = header['heartbeat'] == true || _peerHeartbeat;
         BugReportController.instance.log('主控端收到控制连接确认');
@@ -314,12 +284,9 @@ class ControlSession extends ChangeNotifier {
         if (completer != null && !completer.isCompleted) completer.complete();
         continue;
       }
-
-      if (header['type'] != 'control') continue;
-
+      if (type != 'control') continue;
       try {
-        final event = ControlEvent.decodeHeader(header);
-        onControlEvent?.call(event);
+        onControlEvent?.call(ControlEvent.decodeHeader(header));
       } catch (error) {
         BugReportController.instance.log('控制事件解析失败：$error');
       }
@@ -368,7 +335,6 @@ class ControlSession extends ChangeNotifier {
     _detachCurrentSocket();
     _peer = null;
     _buffer.clear();
-
     final endpoint = _reconnectEndpoint;
     if (_clientSide &&
         _accepted &&
@@ -412,7 +378,6 @@ class ControlSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 回前台或网络恢复时立即尝试重连，不必等待指数退避定时器。
   void reconnectNow() {
     if (_disposed ||
         !_clientSide ||
