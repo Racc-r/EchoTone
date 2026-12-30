@@ -1,8 +1,9 @@
 # EchoTone Android 应用
 
 ## 版本
-- Release：versionName `ALPHA-0.0.2.3-261203.0.1`，versionCode `23`
-- Debug：versionName `BETA-0.1.0.0-68.0.1`，versionCode `68`
+- Release：versionName `BETA-0.1.0.6-261230.0.1`，versionCode `106`；applicationId 为 `com.qikexing.echotone`。
+- Debug：versionName `BETA-0.1.0.0-72.0.1`，versionCode `72`；applicationId 为 `com.qikexing.echotone.debug`。
+- “当前 APP 版本”在 Android 运行时通过 `PackageManager` / `PackageInfoCompat` 读取真实安装包的 `versionName` 与 `versionCode`；构建注入值仅作为测试或特殊打包覆盖，不再依赖更新检查器里的陈旧常量。
 - UI：按 `flutter_miuix` / Miuix Skill 的 HyperOS 风格组件组织；本地 Skill 指南位于 `.claude/skills/flutter-miuix/`。
 
 ## 技术栈
@@ -12,27 +13,35 @@
 - 官方依据：Flutter Native interop / Bind to native code using FFI；平台通道适合序列化消息，FFI 适合大帧数据直连低延迟调用。
 
 ## 功能范围
-- 分享页在同一 Wi-Fi 下按端点 IP:端口通过 TCP Socket 直连，支持收发文本聊天消息与文件；接收文件保存到应用文档目录的 `received_share` 子目录。
-- 控制页内的主控端、被控端仅保留配对入口占位；屏幕投屏与触控远程控制延后。
-- 控制配对仍由被控端生成 6 位数字验证码，主控端输入验证码校验；端点信息随局域网 UDP 广播交换。
-- 局域网分享会话预留屏幕帧通道；触控事件通道暂不启用。
+- 分享页在同一 Wi-Fi 下按端点 IP:端口通过 TCP Socket 直连，支持收发文本聊天消息与文件；接收文件保存到应用文档目录的 `received_share` 子目录，并在会话结束或缓存超时时清理可自动清理的文件。
+- 控制页支持主控端/被控端配对、局域网连接、屏幕画面接收与远程触控操作入口；被控端通过无障碍服务执行手势注入，真实跨设备触控延迟和 ROM 兼容性仍需真机验收。
+- 控制配对由被控端生成 6 位数字验证码，主控端输入验证码校验；端点信息随局域网 UDP 广播交换，并保留断线重连、手动结束连接和异常提示。
+- 屏幕采集使用 `MediaProjection`、前台服务、原生编解码与 Flutter 纹理输出；投屏帧可经局域网会话传输，Rust 层承担帧队列、底栏位置平滑、Peer 去重与消息 ID 计数。
+- 我的/设置页包含账号资料、好友、公告、问题反馈、运行日志、版本检测和预测性返回开关；预测性返回仅在 Android 13+ 且系统识别为全面屏手势导航时显示，默认关闭。
+- 预测性返回开启后，二级页普通进入/退出仍保持项目原有 HyperOS 横向滑动与视差转场；手指实际拖动返回时使用预测返回共享元素动画。二级页入场动画未结束时也可被侧滑接管，取消后继续完成入场，提交后完成返回。
 
 ## 模块
 - `lib/pair`：验证码生成与校验。
-- `lib/network`：连接会话、局域网端点发现、聊天与文件传输会话（`share_session.dart`、`share_message.dart`）。
-- `lib/ui`：共享卡片、柔光玻璃面板、气泡、响应式页面骨架和动效曲线等 UI 规范组件。
-- `lib/capture`：屏幕采集入口。
-- `lib/core` / `rust`：Rust 原生帧队列、底栏平滑、Peer 去重与消息 ID FFI；`notification_controller.dart` 负责分享消息系统通知；`bug_report.dart` 负责运行日志收集与原生反馈对话框调用。
+- `lib/network`：连接会话、局域网端点发现、聊天、文件传输、投屏帧与重连逻辑（`share_session.dart`、`share_message.dart`）。
+- `lib/ui`：共享卡片、柔光玻璃面板、气泡、响应式页面骨架、公告弹窗和动效曲线等 UI 规范组件。
+- `lib/ui/update_announcement_dialog.dart`：Debug/Release 公告正文、阅读倒计时、滚动到底判断和公告内容指纹。
+- `lib/capture`：屏幕采集入口与采集状态管理。
+- `lib/widgets/echo_page_transitions.dart`：HyperOS 普通转场与预测性返回转场、入场中手势接管和进度映射。
+- `lib/core/back_gesture_settings.dart` / `back_gesture_store.dart`：预测返回开关、系统导航模式检测、能力门槛、状态持久化和 Flutter 返回接管。
+- `lib/core/app_version.dart` / `update_checker.dart`：运行时安装包版本读取、更新检测和版本比较。
+- `lib/core/feedback_service.dart` / `bug_report.dart`：反馈报告、运行日志收集与原生反馈对话框调用。
+- `lib/core` / `rust`：Rust 原生帧队列、底栏平滑、Peer 去重与消息 ID FFI；`notification_controller.dart` 负责分享消息系统通知。
+- Android 原生侧：`MainActivity.kt` 提供预测返回导航模式通道 `com.qikexing.echotone/back_gesture` 和安装包版本通道 `com.qikexing.echotone/app_info`；Manifest 声明 `android:enableOnBackInvokedCallback="true"`。
 
 ## 权限边界
 系统签名应用才可获得平台级输入注入权限；普通 debug 签名包只能运行界面与配对流程，不能真正跨界面注入触摸。真机 ROM 签名环境需单独配置平台密钥。
 
 ## 当前构建状态
-- Flutter 3.50.1 stable、Dart 3.14.0、Rust 1.100.1 已在本环境安装验证；Rust Android cdylib 已随 APK 打包到 arm64-v8a 与 armeabi-v7a。
-- 0.0.1.7 起使用 release 构建；APK 使用独立 `android/app/release.jks` 签名。
-- Release 构建配置：applicationId `com.qikexing.echotone`；versionCode `23`；versionName `ALPHA-0.0.2.3-261203.0.1`；minSdk 24；targetSdk 37；ABI `arm64-v8a`、`armeabi-v7a`。
-- Debug 构建覆盖：applicationId `com.qikexing.echotone.debug`；versionCode `68`；versionName `BETA-0.1.0.0-68.0.1`；后续仅递增后缀第一个构建版本号；使用 Android 默认 debug 签名。
-- 前端源码留在 `main`，后端源码分别留在三个后端分支；各分支保持独立，不执行分支合并；后端能力仍未在界面正式接线。
+- Flutter 3.50.1 stable、Dart 3.14.0、Rust 1.100.1 已在本环境安装验证；Rust Android cdylib 随 APK 打包到 arm64-v8a 与 armeabi-v7a。
+- Release 构建使用独立 `android/app/release.jks` 签名；applicationId `com.qikexing.echotone`，versionCode `106`，versionName `BETA-0.1.0.6-261230.0.1`，minSdk 24，targetSdk 37，ABI `arm64-v8a`、`armeabi-v7a`。
+- Debug 构建使用 Android 默认 debug 签名；applicationId `com.qikexing.echotone.debug`，versionCode `72`，versionName `BETA-0.1.0.0-72.0.1`。Debug 版本名按 `BETA-0.1.0.0-<versionCode>.0.1` 组织，同 versionCode 重建时用描述性资产名保留历史 APK。
+- `android/app/build.gradle.kts` 与 `android/gradle.properties` 必须同时维护版本号；后者会覆盖 Gradle 默认值。
+- 前端源码、配置、文档和前端构建产物说明同步到公开 Release 仓 `Racc-r/EchoTone` 与私有 Debug 仓 `Racc-r/EchoTone_debug`；APK 不提交到 Git，只通过 GitHub Release 资产分发。
 
 ## 小米澎湃OS 适配（对照开放平台官方标准实现）
 - 官方入口：https://dev.mi.com/xiaomihyperos/app-develop ；文档中心：https://dev.mi.com/xiaomihyperos/documentation
@@ -70,6 +79,7 @@
 - 运行时权限由 `lib/core/permission_guard.dart` 按具体业务动作申请；厂商 ROM 的特殊行为待真机核对。
 
 ## 本版已完成
+- BETA-0.1.0.6-261230.0.1（Release versionCode 106）/ BETA-0.1.0.0-72.0.1（Debug versionCode 72）：设置页第一条新增“预测性返回动画（Beta）”开关，仅在 Android 13+ 全面屏手势导航下显示，默认关闭并持久化；开启后二级页在手指实际拖动返回时使用预测返回共享元素动画，普通进入/退出仍保持原有 HyperOS 横向滑动与视差效果。修复二级页入场动画尚未结束时立即侧滑无法接管的问题，手势开始时按当前路由动画值映射进度，取消后继续完成入场、提交后完成返回。设置页“当前 APP 版本”改为运行时读取真实安装包版本，避免更新检查器兜底常量与 Gradle 版本不一致；反馈报告和更新检测也使用同一运行时版本来源。修复部分场景下公告/确认弹窗按钮文字显示不全的问题，按钮宽度随文字和内边距自适应。Release 公告更新为 `BETA-0.1.0.6-261230.0.1` 最终文案，更新日志包含预测性返回手势动画、APP 版本随包变化、弹窗按钮文字显示三项修复。当前已通过 77 项 Flutter 测试；最终双包校验、SHA-256 与 GitHub Release 资产地址见 `AGENT.md` 9.13。预测返回的真机跟手、取消/提交、三键隐藏和重启持久化仍需在 Android 13+ 全面屏手势设备验收。
 - BETA 68.0.1（versionCode 68）：屏幕采集授权或启动成功后立即刷新采集状态；被控端画面卡片更名为“被控端画面操控”，补充连接提示，主操作改为“接收被控端画面”，未检测到控制连接时禁用，断开连接时释放解码器；解码首帧到达前显示等待状态，并修复原生解码器输出未渲染到预览 Surface 的问题。同步更新好友连接、消息页备注与注销账号说明文案。当前已通过格式化、静态分析、全量 27 项 Flutter 测试和 Debug APK 构建；授权状态、连接门禁、远端画面与触控联动仍需真机验收。
 - BETA 67.0.1（versionCode 67）：弹窗白色卡片改为与文字共用同一套整卡进场动画；弹窗按钮字号、字重和文字居中方式对齐登录页与查看公告按钮，双按钮改为靠右排列的紧凑方块。统一收紧页面左右边距、卡片外边距、内边距和卡片间距，让功能分区更饱满；个人信息二级页移除误用的首页悬浮底栏预留空间，并改为仅在内容真实溢出时滚动，避免内容未超出时的空滑与回弹。当前已通过格式化、静态分析与全量 27 项 Flutter 测试；真机弹窗按钮、卡片密度和资料页滚动表现仍需验收。
 - BETA 66.0.1（versionCode 66）：修复分享入口在登录返回、权限或通知被拒、分享服务启动异常、会话通知合并及动画状态回调异常时可能停留在隐藏状态的问题；未登录时登录完成后自动继续开启流程，权限、通知和启动失败均给出明确反馈；入口动画增加基于真实会话状态的一致性纠正和 1.2 秒终态兜底。当前已通过格式化、静态分析与全量 27 项 Flutter 测试；真机入口显示和开启流程仍需验收。
@@ -141,9 +151,11 @@
 - 官方许可协议与版权声明随字体副本一并保留；未对字体字形或字体组件进行改编。
 
 ## 后续版本计划
+- 在 Android 13+ 全面屏手势设备上验收预测性返回动画：普通进出场保持 HyperOS 滑动、入场中途侧滑可接管、取消后继续入场、提交后完成返回、三键/两键导航下入口隐藏。
 - 分享页消息输入框的输入法弹起高度、窗口尺寸变化和边距适配，按 HyperOS 文档与真机复核。
 - 系统级 ANR / 原生卡死信号需在真机 ROM 侧继续观察；Flutter 侧当前承接未捕获异常日志与手动反馈入口。
 
 ## 未完成
 - 编码—传输—解码—渲染闭环已接入原生桥接；剩余真机投屏帧率、聊天文件传输稳定性与触控延迟实测。
-- HyperOS 真机上的窗口尺寸、状态栏通知、桌面部件点击跳转复核。
+- 预测性返回、局域网重连、投屏解码与 HyperOS 窗口/通知/桌面部件行为仍需真机回归。
+- 公开前端仓只保存 Flutter 前端、Android 壳、文档和前端构建说明；后端源码、密钥、API 配置与后端构建产物不进入本仓。
