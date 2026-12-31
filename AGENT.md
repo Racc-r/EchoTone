@@ -967,6 +967,14 @@ Debug 私有 Release 处理：
 - 最新 APK：`/sdcard/Download/DSH-Go/EchoTone-Flutter-BETA-0.2.0.0-270101.0.1-perf-pass.apk`。代码基线：公开 `8876d9c` / 私有 `817ddd7`。
 - 待办：真机复测页签切换、顶栏折叠、二级页进出场、预测性返回和底栏长按；若仍卡顿，用内置卡顿日志/ADB trace 定位，不要继续盲改或盲目下沉 Rust。
 
+### 9.19 2026-12-31 局域网设备列表手机图标
+
+- 用户要求将“局域网”里的设备列表图标全部改成手机图标。定位在分享页 → 进入设备与消息 → 局域网 tab 的 `_PeerPanel`：`_LocalPeerCard`、`_PeerCard` 和空状态“等待发现局域网设备…”。
+- 原图标：本机卡 `Icons.smartphone_outlined`（EchoIcon 映射为 OS4 screenCapture，不是手机轮廓）、远端卡/空状态 `Icons.devices_outlined`（映射为 OS4 layers）。三处统一改为 Material `Icons.phone_iphone`；该图标没有 OS4 映射，按 Material 手机轮廓显示。
+- 只改图标，不改文案、交互、连接状态；控制页“本机作为被控端”等其他 smartphone_outlined 位置未动，避免超出用户点名范围。
+- 验证：`flutter test -j 1` 77/77 通过；Release 构建成功。提交：公开 `c923961` / 私有 `4d11ea6`；APK：`/sdcard/Download/DSH-Go/EchoTone-Flutter-BETA-0.2.0.0-270101.0.1-lan-phone-icons.apk`。
+- 备注：临时测试进入设备与消息时被登录页挡住，没有 LAN 卡片实际截图；用户后续如仍觉得 Material 手机图标风格不搭，可再按用户给的样式替换。
+
 ## 10. 测试与验收清单
 
 ### 10.1 提交前检查
