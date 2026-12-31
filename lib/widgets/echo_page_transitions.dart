@@ -45,7 +45,7 @@ class EchoHyperOsPageTransitionsBuilder extends PageTransitionsBuilder {
             begin: Offset.zero,
             end: const Offset(-0.12, 0),
           ).animate(coverCurve),
-          child: child,
+          child: RepaintBoundary(child: child),
         ),
       ),
     );

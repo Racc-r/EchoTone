@@ -331,6 +331,17 @@ class _HomePageState extends State<HomePage>
   late final AnimationController _topBarSettleController;
   double _topBarSettleFrom = 0;
   double _topBarSettleTo = 0;
+  Widget? _cachedHomePages;
+  bool _homePagesDirty = true;
+
+  Widget _cachedHomePagesOrBuild(Widget Function() builder) {
+    if (_homePagesDirty || _cachedHomePages == null) {
+      _cachedHomePages = builder();
+      _homePagesDirty = false;
+    }
+    return _cachedHomePages!;
+  }
+
   Timer? _permissionRefreshTimer;
   bool _permissionCheckInFlight = false;
   bool _projectionOpen = false;
@@ -1309,6 +1320,7 @@ class _HomePageState extends State<HomePage>
 
   @override
   Widget build(BuildContext context) {
+    _homePagesDirty = true;
     return LayoutBuilder(
       builder: (context, constraints) {
         final useRail = AdaptiveLayout.useSideNavigation(context, constraints);
@@ -1450,7 +1462,9 @@ class _HomePageState extends State<HomePage>
                     child: RepaintBoundary(
                       child: AnimatedBuilder(
                         animation: _pageTransition,
-                        child: IndexedStack(
+                        child: _cachedHomePagesOrBuild(
+                          () => RepaintBoundary(
+                            child: IndexedStack(
                             key: _bodyKey,
                             index: _bottomIndex,
                             children: [
@@ -1509,6 +1523,8 @@ class _HomePageState extends State<HomePage>
                             ),
                             ],
                           ),
+                          ),
+                        ),
                         builder: (context, child) {
                           final progress = Curves.easeOutCubic
                               .transform(_pageTransition.value);

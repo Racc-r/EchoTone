@@ -450,18 +450,27 @@ class _EchoGlassNavigationBarState extends State<EchoGlassNavigationBar>
             _animatePressScale(false);
             _settleIndicator();
           },
-          child: MiuixGlassPanel(
-            backdrop: widget.backdrop,
-            style: widget.style,
-            material:
-                widget.material ?? MiuixGlassMaterials.puredThinGlass(dark),
-            shape: widget.shape ?? const MiuixGlassShape(cornerRadius: 999),
-            alpha: widget.alpha,
-            stroke: widget.showStroke
-                ? (widget.stroke ?? MiuixGlassStrokes.forTheme(dark))
-                : null,
-            shadow: widget.shadow,
-            shading: false,
+          child: DecoratedBox(
+            decoration: ShapeDecoration(
+              color: dark ? const Color(0xFF2C2C2C) : Colors.white,
+              shape: StadiumBorder(
+                side: widget.showStroke
+                    ? BorderSide(
+                        color: dark
+                            ? Colors.white.withValues(alpha: 0.10)
+                            : Colors.black.withValues(alpha: 0.06),
+                        width: 0.5,
+                      )
+                    : BorderSide.none,
+              ),
+              shadows: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.05),
+                  blurRadius: 24,
+                  offset: Offset.zero,
+                ),
+              ],
+            ),
             child: ValueListenableBuilder<int>(
               valueListenable: _pressedIndex,
               builder: (context, pressedIndex, _) {
