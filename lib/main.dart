@@ -1430,6 +1430,7 @@ class _HomePageState extends State<HomePage>
               : MiuixGlassTopAppBar(
                   title: pageTitle,
                   largeTitle: pageTitle,
+                  largeTitleBlurRadius: 0,
                   scrollBehavior: _topBarBehavior,
                 ),
           snackbarHost: NativeFallback.buildSnackbarHost(),
