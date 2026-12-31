@@ -23,7 +23,7 @@ class FeedbackHubPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MiuixScaffold(
-      topBar: MiuixSmallTopAppBar(
+      topBar: EchoSmallTopAppBar(
         title: '问题反馈',
         navigationIcon: IconButton(
           tooltip: '返回',
@@ -278,7 +278,7 @@ class _FeedbackFormPageState extends State<FeedbackFormPage> {
   Widget build(BuildContext context) {
     final isPopup = widget.category == FeedbackCategory.popup;
     return MiuixScaffold(
-      topBar: MiuixSmallTopAppBar(
+      topBar: EchoSmallTopAppBar(
         title: widget.category.entryTitle,
         navigationIcon: IconButton(
           tooltip: '返回',

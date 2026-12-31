@@ -357,7 +357,7 @@ class _AccountLoginPageState extends State<AccountLoginPage>
   Widget build(BuildContext context) {
     return MiuixScaffold(
       snackbarHost: NativeFallback.buildSnackbarHost(),
-      topBar: MiuixSmallTopAppBar(
+      topBar: EchoSmallTopAppBar(
         title: '账号登录',
         navigationIcon: IconButton(
           tooltip: '返回',
@@ -931,7 +931,7 @@ class _AccountRegisterPageState extends State<AccountRegisterPage>
   @override
   Widget build(BuildContext context) {
     return MiuixScaffold(
-      topBar: MiuixSmallTopAppBar(
+      topBar: EchoSmallTopAppBar(
         title: _isChangePassword ? '修改密码' : '注册账号',
         navigationIcon: IconButton(
           tooltip: '返回',
@@ -1559,7 +1559,7 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
   @override
   Widget build(BuildContext context) {
     return MiuixScaffold(
-      topBar: MiuixSmallTopAppBar(
+      topBar: EchoSmallTopAppBar(
         title: '个人信息',
         navigationIcon: IconButton(
           tooltip: '返回',
@@ -1609,7 +1609,7 @@ class FriendsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MiuixScaffold(
-      topBar: MiuixSmallTopAppBar(
+      topBar: EchoSmallTopAppBar(
         title: '好友',
         navigationIcon: IconButton(
           tooltip: '返回',

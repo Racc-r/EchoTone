@@ -205,7 +205,7 @@ class _AgreementPageState extends State<AgreementPage> {
     );
 
     return MiuixScaffold(
-      topBar: MiuixSmallTopAppBar(
+      topBar: EchoSmallTopAppBar(
         title: '用户注册协议',
         navigationIcon: IconButton(
           tooltip: '返回',

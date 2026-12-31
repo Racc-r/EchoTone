@@ -86,7 +86,7 @@ class _RegistrationProfilePageState extends State<RegistrationProfilePage> {
   @override
   Widget build(BuildContext context) {
     return MiuixScaffold(
-      topBar: MiuixSmallTopAppBar(
+      topBar: EchoSmallTopAppBar(
         title: '完善账号资料',
         navigationIcon: IconButton(
           tooltip: '返回',

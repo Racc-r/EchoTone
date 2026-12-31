@@ -1434,17 +1434,19 @@ class _HomePageState extends State<HomePage>
           containerColor: navTheme.colors.surface,
           // 页面标题使用透明玻璃顶栏；标题先折叠、内容不乱跑，避免旧版
           // 纯白 surface 形成遮罩。
-          topBar: legacyUi
-              ? MiuixTopAppBar(
-                  title: pageTitle,
-                  scrollBehavior: _topBarBehavior,
-                )
-              : MiuixGlassTopAppBar(
-                  title: pageTitle,
-                  largeTitle: pageTitle,
-                  largeTitleBlurRadius: 0,
-                  scrollBehavior: _topBarBehavior,
-                ),
+          topBar: EchoTopBarTypography(
+            child: legacyUi
+                ? MiuixTopAppBar(
+                    title: pageTitle,
+                    scrollBehavior: _topBarBehavior,
+                  )
+                : MiuixGlassTopAppBar(
+                    title: pageTitle,
+                    largeTitle: pageTitle,
+                    largeTitleBlurRadius: 0,
+                    scrollBehavior: _topBarBehavior,
+                  ),
+          ),
           snackbarHost: NativeFallback.buildSnackbarHost(),
           bottomBar: useRail ? null : (legacyUi ? legacyNavigation : null),
           content: (padding) {
@@ -2781,7 +2783,7 @@ class _ShareWorkspacePageState extends State<_ShareWorkspacePage> {
             state: _snackbarHostState,
             builder: NativeFallback.snackbarBuilder,
           ),
-          topBar: MiuixSmallTopAppBar(
+          topBar: EchoSmallTopAppBar(
             title: '设备与消息',
             navigationIcon: IconButton(
               tooltip: '返回',
@@ -4002,7 +4004,7 @@ class _SettingsPageState extends State<_SettingsPage> {
   @override
   Widget build(BuildContext context) {
     return MiuixScaffold(
-      topBar: MiuixSmallTopAppBar(
+      topBar: EchoSmallTopAppBar(
         title: '设置',
         navigationIcon: IconButton(
           tooltip: '返回',

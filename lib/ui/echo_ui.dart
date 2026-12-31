@@ -164,6 +164,93 @@ class EchoHaptic {
   static void longPress() => HapticFeedback.mediumImpact();
 }
 
+/// 顶栏标题强制使用固定字号，不随系统字体缩放变化。
+///
+/// 只包住顶部 AppBar，不影响正文和其他控件跟随系统字体；
+/// 大标题 32 -> 28，小标题 20 -> 18。
+class EchoTopBarTypography extends StatelessWidget {
+  const EchoTopBarTypography({super.key, required this.child});
+
+  static const double largeTitleSize = 28;
+  static const double smallTitleSize = 18;
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = MiuixTheme.of(context);
+    final textStyles = theme.textStyles.copy(
+      title1: theme.textStyles.title1.copyWith(fontSize: largeTitleSize),
+      title3: theme.textStyles.title3.copyWith(fontSize: smallTitleSize),
+    );
+    final fixedTheme = MiuixThemeData(
+      colors: theme.colors,
+      textStyles: textStyles,
+      brightness: theme.brightness,
+      fontWeightAdjustment: theme.fontWeightAdjustment,
+    );
+    return MediaQuery(
+      data: MediaQuery.of(context).copyWith(textScaler: TextScaler.noScaling),
+      child: MiuixTheme(data: fixedTheme, child: child),
+    );
+  }
+}
+
+/// 固定字号的小顶栏，转发 [MiuixSmallTopAppBar] 的参数。
+class EchoSmallTopAppBar extends StatelessWidget {
+  const EchoSmallTopAppBar({
+    super.key,
+    required this.title,
+    this.color,
+    this.titleColor,
+    this.subtitle = '',
+    this.subtitleColor,
+    this.navigationIcon,
+    this.actions,
+    this.scrollBehavior,
+    this.defaultWindowInsetsPadding = true,
+    this.titlePadding = MiuixTopAppBarDefaults.titlePadding,
+    this.navigationIconPadding = MiuixTopAppBarDefaults.navigationIconPadding,
+    this.actionIconPadding = MiuixTopAppBarDefaults.actionIconPadding,
+    this.bottomContent,
+  });
+
+  final String title;
+  final Color? color;
+  final Color? titleColor;
+  final String subtitle;
+  final Color? subtitleColor;
+  final Widget? navigationIcon;
+  final List<Widget>? actions;
+  final MiuixScrollBehavior? scrollBehavior;
+  final bool defaultWindowInsetsPadding;
+  final double titlePadding;
+  final double navigationIconPadding;
+  final double actionIconPadding;
+  final Widget? bottomContent;
+
+  @override
+  Widget build(BuildContext context) {
+    return EchoTopBarTypography(
+      child: MiuixSmallTopAppBar(
+        title: title,
+        color: color,
+        titleColor: titleColor,
+        subtitle: subtitle,
+        subtitleColor: subtitleColor,
+        navigationIcon: navigationIcon,
+        actions: actions,
+        scrollBehavior: scrollBehavior,
+        defaultWindowInsetsPadding: defaultWindowInsetsPadding,
+        titlePadding: titlePadding,
+        navigationIconPadding: navigationIconPadding,
+        actionIconPadding: actionIconPadding,
+        bottomContent: bottomContent,
+      ),
+    );
+  }
+}
+
 /// 统一图标包装：默认 Material 线性字形，常见功能图标映射为第二版 HyperOS 4
 /// 实心蓝色图标；三态颜色仍由语义角色解析。
 ///

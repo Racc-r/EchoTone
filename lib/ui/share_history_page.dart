@@ -40,7 +40,7 @@ class _ShareHistoryPageState extends State<ShareHistoryPage> {
   @override
   Widget build(BuildContext context) {
     return MiuixScaffold(
-      topBar: MiuixSmallTopAppBar(
+      topBar: EchoSmallTopAppBar(
         title: '分享记录',
         navigationIcon: IconButton(
           tooltip: '返回',
