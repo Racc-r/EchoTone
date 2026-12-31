@@ -975,6 +975,15 @@ Debug 私有 Release 处理：
 - 验证：`flutter test -j 1` 77/77 通过；Release 构建成功。提交：公开 `c923961` / 私有 `4d11ea6`；APK：`/sdcard/Download/DSH-Go/EchoTone-Flutter-BETA-0.2.0.0-270101.0.1-lan-phone-icons.apk`。
 - 备注：临时测试进入设备与消息时被登录页挡住，没有 LAN 卡片实际截图；用户后续如仍觉得 Material 手机图标风格不搭，可再按用户给的样式替换。
 
+### 9.20 2026-12-31 顶栏标题固定字号
+
+- 用户要求顶部标题强制固定字号、不随系统字体缩放并稍微调小。
+- `lib/ui/echo_ui.dart` 新增 `EchoTopBarTypography`：对顶栏子树使用 `TextScaler.noScaling`，并复制 MiuixTheme 的 textStyles，仅把 title1 设为 28、title3 设为 18（原来是 32/20）；另新增 `EchoSmallTopAppBar` 转发 MiuixSmallTopAppBar 全部参数。
+- 应用范围：首页的 `MiuixGlassTopAppBar` / legacy `MiuixTopAppBar`，以及所有 `MiuixSmallTopAppBar` 调用点（main.dart、account_profile.dart、agreement_page.dart、feedback_pages.dart、registration_profile_page.dart、share_history_page.dart）。正文仍跟随系统字体缩放；底部导航本来就不缩放。
+- 验证：临时探针在系统字体 scale 1.0 和 1.5 下读取首页标题 RichText，均为 fontSize=28、textScaler=noScaling；`flutter test -j 1` 77/77 通过；Release 构建成功。
+- 提交：公开 `c639702` / 私有 `08362da`；APK 为 `...-topbar-fixed-font.apk`。
+- 如用户觉得 28/18 还不够小，改 `EchoTopBarTypography` 中 `largeTitleSize`/`smallTitleSize` 即可，其他顶栏统一生效。
+
 ## 10. 测试与验收清单
 
 ### 10.1 提交前检查
