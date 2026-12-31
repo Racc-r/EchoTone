@@ -2269,7 +2269,7 @@ class _PeerPanelState extends State<_PeerPanel> {
         if (peers.isEmpty) {
           return const EchoEmptyState(
             key: ValueKey('peers-empty'),
-            icon: Icons.devices_outlined,
+            icon: Icons.phone_iphone,
             title: '等待发现局域网设备…',
             subtitle: '同一 Wi-Fi 下开启分享的设备会出现在这里',
           );
@@ -2317,7 +2317,7 @@ class _LocalPeerCard extends StatelessWidget {
               borderRadius: BorderRadius.circular(EchoUiSpec.chipCornerRadius),
             ),
             child: const EchoIcon(
-              icon: Icons.smartphone_outlined,
+              icon: Icons.phone_iphone,
               size: EchoUiSpec.iconSizeCard,
               disabled: true,
             ),
@@ -2381,7 +2381,7 @@ class _PeerCard extends StatelessWidget {
               borderRadius: BorderRadius.circular(EchoUiSpec.chipCornerRadius),
             ),
             child: const EchoIcon(
-              icon: Icons.devices_outlined,
+              icon: Icons.phone_iphone,
               size: EchoUiSpec.iconSizeCard,
               selected: true,
             ),
