@@ -984,6 +984,16 @@ Debug 私有 Release 处理：
 - 提交：公开 `c639702` / 私有 `08362da`；APK 为 `...-topbar-fixed-font.apk`。
 - 如用户觉得 28/18 还不够小，改 `EchoTopBarTypography` 中 `largeTitleSize`/`smallTitleSize` 即可，其他顶栏统一生效。
 
+### 9.21 2026-12-31 BETA-0.2 更新公告与公开 Release
+
+- 用户提供 0.2 更新公告原文并要求“把更新公告改一下放里面，然后重新打包上传至GitHub”。
+- 应用内：只替换 `lib/ui/update_announcement_dialog.dart` 的 `_releaseAnnouncementBody` 为用户原文（506 字符逐字一致）；`_debugAnnouncementBody` 按规则保持旧版 0.1.0.4 正文；`announcementContentKey` 基于正文 SHA-256，自动让已读用户重新看到新公告。
+- 版本未变：Release `BETA-0.2.0.0-270101.0.1` / versionCode 200；`flutter test -j 1` 77/77 通过；Release 构建成功（`.apk` 38,466,086 字节），v2 签名通过；`aapt2` 校验包名 `com.qikexing.echotone`、versionName/versionCode 正确。
+- 公开 GitHub Release：tag `BETA-0.2.0.0-270101.0.1`，标题 `EchoTone BETA-0.2.0.0-270101.0.1版本现已发布`，正文为用户公告原文，标记为 latest。URL：https://github.com/Racc-r/EchoTone/releases/tag/BETA-0.2.0.0-270101.0.1 。
+- 上传资产：`EchoTone-BETA-0.2.0.0-270101.0.1.apk`；本地/远端 SHA-256 `544edb6f350eb8e5ae4f091bddbdbbe351bb64d46daf0f86c40a5e98e0f4ce12`。本地标准文件 `/sdcard/Download/DSH-Go/EchoTone-BETA-0.2.0.0-270101.0.1.apk` 已复制。
+- 本轮只重新构建并上传 Release；没有构建、上传 Debug（私有 Debug Release 仍保留旧的 `BETA-0.2.0.0-1.0.1` 资产）。未修改 README。
+- 代码提交：公开 `29692b9` / 私有 `702b87b`。
+
 ## 10. 测试与验收清单
 
 ### 10.1 提交前检查
