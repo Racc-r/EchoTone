@@ -953,6 +953,20 @@ Debug 私有 Release 处理：
 - 已知遗留差异：功能卡片/GlassTabRow/背景渐变 wallpaper 未迁移，仍为实色 Flutter 方案；顶栏无玻璃模糊且内容不在顶栏下方；`EchoCollapsiblePageScroll`、`EchoUiSpec.topBarCollapseScrollAllowance`、`_OptionalLayerBackdropCapture`、`_backdropCaptureEnabled`、`_updateGlassBackdrop` 等已成为未使用代码，可在后续清理。
 - 用户特别强调只改点名项、不要乱动其他设计；在"进入设备与消息"按钮文字与顶栏效果上用户多次改口，后续如再修改先确认。
 
+### 9.18 2026-12-31 性能专项（手机连接与代码优化）
+
+- 用户要求连接手机，检查页面滑动、进入二级页、各种动画场景的掉帧，并直接优化。
+- 手机连接：MCP 一度能打开 EchoTone 并读取控制/分享页；随后多次读屏返回“屏幕 s17·系统界面·这是 DSH 自己的界面，不读取也不操作”，key home/open 不能稳定切回 EchoTone；`mcp__phone__android_shell` 为 disabled，本机 adb 无设备。因此本轮**没有拿到真机帧耗时 trace**，不能给出量化结论；不要声称已完成真机性能验收。
+- 应用内可用采样入口：我的 → 设置 → 问题反馈 → 提交应用卡顿问题 → 生成日志；日志包含 `FrameTiming` 的 15s/60s 帧摘要和慢帧明细。另可用 ADB/Shizuku 的 `dumpsys gfxinfo`。后续拿 trace 需用户解锁并停留 EchoTone 或开启 Shizuku/自连 ADB。
+- 代码层优化（公开提交 `8876d9c` / 私有 `817ddd7`）：
+  1. 首页顶栏预消费折叠会触发 MiuixScaffold content padding 变化，原先每次都会重建三个页签整棵子树；新增 `_cachedHomePages`、`_homePagesDirty`、`_cachedHomePagesOrBuild`，只在 HomePage 真正 rebuild 时重建页面，并在页面栈 child 内部加 RepaintBoundary，让页签切换的 Opacity/Transform 复用缓存图层。
+  2. 底栏已确定实色白（用户明确要求），删掉无用的 `MiuixGlassPanel`/`RenderGlass`/`ClipPath` 路径，改为实现阴影/描边相近的 `DecoratedBox` 实色胶囊；保留 drag target、按压缩放、直接跟手和松手弹簧逻辑。
+  3. `EchoHyperOsPageTransitionsBuilder` 的两层 SlideTransition 内部给页面 child 加 RepaintBoundary，普通二级页滑入/退出时缓存页面内容。
+  4. 延续此前：首页 backdrop 采样已移除、顶栏 progressiveBlur/backdrop 关闭、顶栏大标题模糊设为 0、预测性返回已缓存 MediaQuery 尺寸/圆角并加 RepaintBoundary。
+- 验证：`flutter test -j 1` 77/77 通过；`flutter analyze` 38 issues（info/旧未使用 warning，无 error）；Release 构建成功，v2 签名通过。版本未变 `BETA-0.2.0.0-270101.0.1` / versionCode 200，未创建 Release。
+- 最新 APK：`/sdcard/Download/DSH-Go/EchoTone-Flutter-BETA-0.2.0.0-270101.0.1-perf-pass.apk`。代码基线：公开 `8876d9c` / 私有 `817ddd7`。
+- 待办：真机复测页签切换、顶栏折叠、二级页进出场、预测性返回和底栏长按；若仍卡顿，用内置卡顿日志/ADB trace 定位，不要继续盲改或盲目下沉 Rust。
+
 ## 10. 测试与验收清单
 
 ### 10.1 提交前检查
