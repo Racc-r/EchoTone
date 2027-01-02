@@ -1003,6 +1003,17 @@ Debug 私有 Release 处理：
 - 代码提交：公开 `bd305f8` / 私有 `dbe12dd`。
 - 用户当轮明确要求“做完先只推代码，不打包”，因此本轮未运行 `flutter build apk`，未更新 GitHub Release 资产，也未创建新 Release；目前 GitHub 上 0.2 APK 仍是修复前版本。
 
+### 9.24 2027-01-02 控制断开后无法重连
+
+- 用户报告：控制页断开连接一次后无法再次连接，会弹失败；日志来自被控端（192.168.31.202）。日志中 21:03:39 收到 user_end，21:03:41 重新接入成功，21:06:36 socket done 后无新的 TCP 接入。
+- 修复点：
+  1. `_disconnectRemote` 增加 `_disconnectingRemote` 重入保护（`_connectRemote` 也检查），先发 `sendConnectionEnded` 再 `stop`/关闭 endpoint，清理包在 try/finally；不再清空 `_discovered`/`_lastDiscoveredKey`，保留最近发现端点供立即重试。
+  2. `ControlSession.connect` 先取消 pending 自动重连；加入 `_connectionGeneration`，在手动连接、stop、显式拒绝、dispose 时递增，过期的异步 `_reconnect` Socket 关闭丢弃，避免与手动重连竞争。
+  3. `PairController.markConnectionClosed` 保留验证码/revealed，新增 `reconnectCode`：连接结束后 10 分钟有效期内展示旧码供重连；`activeCode`/`codeExpired` 及 2 分钟生成冷却保持原语义。HostTab 连接结束状态显示“可继续使用当前验证码重新连接；2 分钟后可重新生成”。
+- 回归测试：新增主动断开后重连、手动连接取消 pending 自动重连且不重复开 Socket、连接结束保留/过期 reconnectCode 共 3 项；`flutter test -j 1` 81/81 通过；`flutter analyze` 39 issues（无 error）。
+- 代码提交：公开 `7177a04` / 私有 `7792f51`。按用户“只推代码，不打包”要求，本轮未构建 APK、未更新 GitHub Release；公开 0.2 APK 仍是修复前版本。
+- 待确认：用户给的是被控端日志，主控端重连失败的具体状态不在其中；若仍失败，需要主控端“局域网问题”日志或失败提示原文继续定位。
+
 ## 10. 测试与验收清单
 
 ### 10.1 提交前检查
