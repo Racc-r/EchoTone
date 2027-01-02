@@ -122,14 +122,17 @@ class RemoteControlAccessibilityService : AccessibilityService() {
         val token = ++activeStrokeToken
         activeStroke = stroke
 
-        runCatching {
+        val dispatched = runCatching {
             dispatchGesture(
                 GestureDescription.Builder().addStroke(stroke).build(),
                 createStrokeCallback(token),
                 null,
             )
-        }.onFailure { error ->
+        }.getOrElse { error ->
             Log.w(TAG, "开始连续触控笔画失败，回退为独立点击", error)
+            false
+        }
+        if (!dispatched) {
             if (activeStrokeToken == token) activeStroke = null
             dispatchTap(x, y, 120)
             fallbackTapDispatched = true
@@ -153,9 +156,10 @@ class RemoteControlAccessibilityService : AccessibilityService() {
             return
         }
 
-        val now = SystemClock.uptimeMillis()
-        val actualStart = (now - gestureStartUptimeMs).coerceAtLeast(1L)
-        val start = maxOf(actualStart, lastScheduledEndMs)
+        // continueStroke 的 startTime 相对于本次新 gesture 的投递时间，而不是
+        // 最初按下的时间。按剩余排队时间计算，避免拖动越久越延迟。
+        val elapsed = (SystemClock.uptimeMillis() - gestureStartUptimeMs).coerceAtLeast(0L)
+        val start = (lastScheduledEndMs - elapsed).coerceAtLeast(0L)
         val eventNow = eventTimestampMs ?: System.currentTimeMillis()
         val duration = (eventNow - lastEventEpochMs).coerceIn(8L, 48L)
         lastEventEpochMs = eventNow
@@ -168,21 +172,27 @@ class RemoteControlAccessibilityService : AccessibilityService() {
         }
         val nextStroke = previous.continueStroke(path, start, duration, true)
         val token = ++activeStrokeToken
+        // 必须把活动笔画推进到最新的 continuation；否则后续移动都会从
+        // 最初的笔画分叉，导致拖动丢段/幅度不对应。
+        activeStroke = nextStroke
 
-        runCatching {
+        val dispatched = runCatching {
             dispatchGesture(
                 GestureDescription.Builder().addStroke(nextStroke).build(),
                 createStrokeCallback(token),
                 null,
             )
-        }.onFailure { error ->
+        }.getOrElse { error ->
             Log.w(TAG, "延续连续触控笔画失败，回退为独立滑动", error)
+            false
+        }
+        if (!dispatched) {
             if (activeStrokeToken == token) activeStroke = null
             dispatchSwipe(lastX, lastY, x, y, 80)
             fallbackSwipeDispatched = true
         }
 
-        lastScheduledEndMs = start + duration
+        lastScheduledEndMs = elapsed + start + duration
         lastX = x
         lastY = y
     }
@@ -201,9 +211,8 @@ class RemoteControlAccessibilityService : AccessibilityService() {
             return
         }
 
-        val now = SystemClock.uptimeMillis()
-        val actualStart = (now - gestureStartUptimeMs).coerceAtLeast(1L)
-        val start = maxOf(actualStart, lastScheduledEndMs)
+        val elapsed = (SystemClock.uptimeMillis() - gestureStartUptimeMs).coerceAtLeast(0L)
+        val start = (lastScheduledEndMs - elapsed).coerceAtLeast(0L)
         val eventNow = eventTimestampMs ?: System.currentTimeMillis()
         val duration = (eventNow - lastEventEpochMs).coerceIn(16L, 80L)
 
@@ -215,18 +224,21 @@ class RemoteControlAccessibilityService : AccessibilityService() {
         val token = ++activeStrokeToken
         activeStroke = null
 
-        runCatching {
+        val dispatched = runCatching {
             dispatchGesture(
                 GestureDescription.Builder().addStroke(finalStroke).build(),
                 createStrokeCallback(token),
                 null,
             )
-        }.onFailure { error ->
+        }.getOrElse { error ->
             Log.w(TAG, "结束连续触控笔画失败，回退为独立点击", error)
+            false
+        }
+        if (!dispatched) {
             dispatchTap(x, y, 60)
         }
 
-        lastScheduledEndMs = start + duration
+        lastScheduledEndMs = elapsed + start + duration
         lastX = x
         lastY = y
         fallbackTapDispatched = false

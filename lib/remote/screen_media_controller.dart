@@ -269,7 +269,8 @@ class ScreenMediaController extends ChangeNotifier {
     }
     if (frame.width > 0 &&
         frame.height > 0 &&
-        videoSize.value?.width != frame.width.toDouble()) {
+        (videoSize.value?.width != frame.width.toDouble() ||
+            videoSize.value?.height != frame.height.toDouble())) {
       videoSize.value = Size(frame.width.toDouble(), frame.height.toDouble());
     }
     remoteCaptureActive.value = true;

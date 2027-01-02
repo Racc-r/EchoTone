@@ -671,6 +671,20 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun realDisplaySize(): Pair<Int, Int> {
+        val windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val point = Point()
+        val display = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            getDisplay()
+        } else {
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay
+        }
+        @Suppress("DEPRECATION")
+        display?.getRealSize(point)
+        return point.x to point.y
+    }
+
     private fun handleControlInjection(
         call: io.flutter.plugin.common.MethodCall,
         result: io.flutter.plugin.common.MethodChannel.Result,
@@ -685,19 +699,11 @@ class MainActivity : FlutterActivity() {
         val unitX = (call.argument<Number>("x")?.toFloat() ?: 0f).coerceIn(0f, 1f)
         val unitY = (call.argument<Number>("y")?.toFloat() ?: 0f).coerceIn(0f, 1f)
 
-        val windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val bounds = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            windowManager.currentWindowMetrics.bounds
-        } else {
-            @Suppress("DEPRECATION")
-            val display = windowManager.defaultDisplay
-            val point = android.graphics.Point()
-            @Suppress("DEPRECATION")
-            display.getRealSize(point)
-            android.graphics.Rect(0, 0, point.x, point.y)
-        }
-        val width = bounds.width().coerceAtLeast(1).toFloat()
-        val height = bounds.height().coerceAtLeast(1).toFloat()
+        // 投屏采集的是整块显示内容，注入坐标必须按完整显示区域换算；
+        // 不能使用宿主 Activity 的窗口尺寸，否则分屏/系统栏会导致幅度和位置偏移。
+        val (rawWidth, rawHeight) = realDisplaySize()
+        val width = rawWidth.coerceAtLeast(1).toFloat()
+        val height = rawHeight.coerceAtLeast(1).toFloat()
         val x = unitX * width
         val y = unitY * height
 
@@ -727,23 +733,7 @@ class MainActivity : FlutterActivity() {
         fallbackWidth: Int,
         fallbackHeight: Int,
     ): Pair<Int, Int> {
-        val windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        var rawWidth = 0
-        var rawHeight = 0
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val bounds = windowManager.currentWindowMetrics.bounds
-            rawWidth = bounds.width()
-            rawHeight = bounds.height()
-        } else {
-            @Suppress("DEPRECATION")
-            val display = windowManager.defaultDisplay
-            val point = Point()
-            @Suppress("DEPRECATION")
-            display.getRealSize(point)
-            rawWidth = point.x
-            rawHeight = point.y
-        }
+        val (rawWidth, rawHeight) = realDisplaySize()
 
         if (rawWidth <= 0 || rawHeight <= 0) {
             return if (fallbackWidth > 0 && fallbackHeight > 0) {
