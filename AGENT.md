@@ -1014,6 +1014,17 @@ Debug 私有 Release 处理：
 - 代码提交：公开 `7177a04` / 私有 `7792f51`。按用户“只推代码，不打包”要求，本轮未构建 APK、未更新 GitHub Release；公开 0.2 APK 仍是修复前版本。
 - 待确认：用户给的是被控端日志，主控端重连失败的具体状态不在其中；若仍失败，需要主控端“局域网问题”日志或失败提示原文继续定位。
 
+### 9.25 2027-01-02 手机投屏画面冻结
+
+- 用户报告：手机连接平板，手机上的画面不动，但滑动手机平板正常交互。手机端反馈日志（BETA-0.2.0.0-270101.0.1，1440x3200，dpr 3.51）处于 `ProjectionPage`，60 秒 636 帧/137 慢帧、rasterDominant 202、buildDominant 3、最大 222.8ms vsync 停顿，无崩溃/内存溢出；没有视频帧接收/解码/上屏统计。
+- 原生修复：`ScreenMediaCodecController` 的 `drainEncoder` / `drainDecoder` 原先没有处理 `INFO_OUTPUT_BUFFERS_CHANGED`（-3）或其它负值，会静默停止输出；两处都改为继续调度，并对编解码线程异常 try/catch、回传 Dart，避免画面冻结但控制仍通。
+- 原生遥测接口：解码器输出计数与最后一次输出时间、`decoderHealth()`、`onDecoderError`、`onEncoderError` 已通过 `MainActivity` 方法通道暴露；Dart 每秒查询健康状态。
+- Dart 自动恢复：4 秒没有真实渲染输出且最近 2 秒有远端帧时请求关键帧，1.2 秒未恢复则重建解码器/纹理、重放 codec config 并再次请求关键帧（连续最多 3 次）；每 10 秒写入投屏健康日志，冻结/恢复/错误日志纳入卡顿反馈。
+- 测试稳定性：`test/share_session_test.dart` 文件接收测试改为等待 `localPath` 出现，避免 progress=1 先于异步落盘的既有竞态；新增 `test/feedback_log_filter_test.dart` 验证卡顿反馈日志筛选包含投屏与编解码日志。
+- 验证：`flutter test -j 1` 82/82 通过；`flutter analyze` 39 条 info/warning 无 error；`./gradlew :app:compileReleaseKotlin --offline` 仅做 Kotlin 语法检查并通过（未打 APK）。
+- 代码提交：公开 `dc76ec6` / 私有 `59b94b5`。按用户“只推代码，不打包”要求，本轮未构建/上传 APK、未更新 GitHub Release；公开 0.2 APK 仍是修复前版本。
+- 待确认：本轮没有真机复现，也没有平板端编码日志；若手机画面再次冻结，需要新版手机端每 10 秒投屏健康日志，或平板端“投屏编码器异常”日志，以区分解码器/上屏链路和平板编码/采集链路。
+
 ## 10. 测试与验收清单
 
 ### 10.1 提交前检查
