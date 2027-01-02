@@ -19,8 +19,8 @@ class AppVersion {
   );
 
   /// 原生通道不可用时的最后兜底；正常 Android 包会使用 PackageManager 的值。
-  static const String fallbackVersionName = 'BETA-0.2.0.0-270101.0.1';
-  static const int fallbackVersionCode = 200;
+  static const String fallbackVersionName = 'BETA-0.2.0.1-270102.0.1';
+  static const int fallbackVersionCode = 201;
 
   static String? _runtimeVersionName;
   static int? _runtimeVersionCode;
