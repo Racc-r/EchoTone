@@ -1025,6 +1025,15 @@ Debug 私有 Release 处理：
 - 代码提交：公开 `dc76ec6` / 私有 `59b94b5`。按用户“只推代码，不打包”要求，本轮未构建/上传 APK、未更新 GitHub Release；公开 0.2 APK 仍是修复前版本。
 - 待确认：本轮没有真机复现，也没有平板端编码日志；若手机画面再次冻结，需要新版手机端每 10 秒投屏健康日志，或平板端“投屏编码器异常”日志，以区分解码器/上屏链路和平板编码/采集链路。
 
+### 9.26 2027-01-02 Release BETA-0.2.0.1-270102.0.1 发布
+
+- 用户给出最终公告（第二次发送的版本），要求按规则更新版本号、打包并推送至 Release 仓库；第一次发送的公告已作废，未使用。
+- 版本：Release `versionCode=201` / `versionName=BETA-0.2.0.1-270102.0.1`；Debug 配置保持 `200` / `BETA-0.2.0.0-1.0.1`，本轮未构建 Debug。
+- 配置改动：两仓 `android/app/build.gradle.kts` Release versionCode 200→201、versionName 改为新版本；`lib/core/app_version.dart` 兜底值同步为 201 / 新版本；两仓 `lib/ui/update_announcement_dialog.dart` 的 `_releaseAnnouncementBody` 逐字替换为用户最终公告（263 字符，验证时去除常量前导换行）。`_debugAnnouncementBody` 未改。
+- 验证：`flutter test -j 1` 82/82 通过；`flutter analyze` 39 条 info/warning 无 error；`flutter build apk --release --target-platform android-arm64 --no-pub` 成功（90.6 秒），产物 38,466,086 字节，SHA-256 `676c8ca9cd6cf5e4874739dce198110e35860c6f51964d93f80a28ed5fdbb57a`；`aapt2 dump badging` 校验包名 `com.qikexing.echotone`、versionCode 201、versionName `BETA-0.2.0.1-270102.0.1`；v2 签名校验通过。构建后已还原被改写的 `android/app/src/main/jniLibs/*.so`。
+- 公开 GitHub Release 已创建：tag `BETA-0.2.0.1-270102.0.1`，标题 `EchoTone BETA-0.2.0.1-270102.0.1版本现已发布`，公告正文逐字一致（263 字符），标记为 latest，资产 `EchoTone-BETA-0.2.0.1-270102.0.1.apk` 上传成功且远端/本地 SHA-256 一致。URL：https://github.com/Racc-r/EchoTone/releases/tag/BETA-0.2.0.1-270102.0.1 。
+- 本地交付：`/sdcard/Download/DSH-Go/EchoTone-BETA-0.2.0.1-270102.0.1.apk`；历史 0.2.0.0 APK 和 Release 资产保留。
+- 代码提交：公开 `a8e24d3` / 私有 `979b953`；本轮只构建/上传 Release，未重建或上传 Debug，私有 Debug Release 仍为 `BETA-0.2.0.0-1.0.1`。
 ## 10. 测试与验收清单
 
 ### 10.1 提交前检查
