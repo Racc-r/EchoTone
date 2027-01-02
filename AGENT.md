@@ -1053,6 +1053,20 @@ Debug 私有 Release 处理：
 - 验证：`flutter test -j 1` 90/90 通过；`flutter analyze` 39 条既有 info/warning、无 error；`git diff --check` 无空白错误。新增/更新测试覆盖 Windows 显示名与空身份字段、空验证码、手动地址解析、清旧 peer code、控制页 Windows 手动入口与电脑图标。
 - 产品确认（2027-01-03）：账号登录门槛 `_ensureAccount` 保持原样，不放开未登录局域网连接。Windows 真机上的控制确认后分享、2880×1800@30 解码/操控仍需联调验证。
 
+### 9.29 2027-01-03 触控跟手/点击修复与 Release BETA-0.2.0.2-270103.0.1
+
+- 用户反馈：投屏画面滑动时被控端移动幅度与主控端手指操作无法对应（不跟手），点击偶发无响应；反馈日志来自 `BETA-0.2.0.1-270102.0.1(201)`，日志未包含远端分辨率与输入事件明细。
+- 根因与修复：
+  - 被控端坐标注入与投屏采集改为使用完整显示尺寸（`Display.getRealSize`），不再使用宿主 Activity 的 `currentWindowMetrics`；宿主处于分屏、系统栏变化或窗口尺寸不同于整屏时，旧写法会同时造成幅度缩放和位置偏移。
+  - 连续手势每次 `continueStroke` 后都推进 `activeStroke`，避免后续 move 全部从最初笔画分叉；continuation 的 `startTime` 改为相对于本次新 gesture 的剩余排队时间（不再使用最初按下以来的累计时间），解决拖动越久越延迟、抬手无响应；`dispatchGesture` 返回 false 时也清理活动笔画并回退。
+  - 主控端解码帧只要宽或高任一变化就刷新 `videoSize`，避免分辨率/方向变化后仍按旧画面尺寸换算触控坐标。
+- 版本：Release `versionCode=202` / `versionName=BETA-0.2.0.2-270103.0.1`；Release 兜底版本同步。Debug 配置保持 `200` / `BETA-0.2.0.0-1.0.1`，本轮未构建 Debug。
+- 公告与 Release：用户本轮未提供新版本公告；`_releaseAnnouncementBody` 保持旧文案、未创建或上传 GitHub Release。
+- 验证：`flutter test -j 1` 90/90 通过；`flutter analyze` 39 条既有 info/warning、无 error；Release APK 构建成功（100.7 秒）。构建时生成的 `android/app/src/main/jniLibs` 改动已还原。
+- APK：`build/app/outputs/flutter-apk/app-release.apk`，38,466,118 字节，SHA-256 `b89bb17d9e75ebe5028f13490c676876f3c5e6a7e4c5593639c21e21f89b61ba`；`aapt2 dump badging` 确认 versionCode `202` / versionName `BETA-0.2.0.2-270103.0.1`，v2 签名校验通过；已复制到 `/sdcard/Download/DSH-Go/EchoTone-BETA-0.2.0.2-270103.0.1.apk`。
+- 提交：公开 `418f71c`（修复） / `b8a561f`（版本） / `3e5d8fb`（账号门槛确认记录）；私有 `c19f5d8` / `0b47272` / `7e688b2`。
+- 待验收：仍需真机验证长距离拖动、不同分屏/旋转场景、连续点击和 Windows 端主控输入是否恢复跟手；如仍异常，需要同时提供主控端与被控端日志及远端画面尺寸。
+
 ## 10. 测试与验收清单
 
 ### 10.1 提交前检查
