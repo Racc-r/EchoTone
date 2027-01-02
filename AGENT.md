@@ -994,6 +994,15 @@ Debug 私有 Release 处理：
 - 本轮只重新构建并上传 Release；没有构建、上传 Debug（私有 Debug Release 仍保留旧的 `BETA-0.2.0.0-1.0.1` 资产）。未修改 README。
 - 代码提交：公开 `29692b9` / 私有 `702b87b`。
 
+### 9.23 2027-01-02 横屏侧栏与顶部标题堆叠修复
+
+- 用户反馈：横屏侧边 tab 栏异常且与顶部标题堆叠，导致“控制”tab 无法点击；日志设备 `screen=3200x2136,dpr=2.5`。
+- 复现与根因：`HomePage` 的 `useRail` 分支将 `MiuixNavigationRail` 放在 `MiuixScaffold.content` 的 Row 中，但 rail 没有消费 `padding.top`，因此 rail 从屏幕顶部开始；全宽 `MiuixGlassTopAppBar` 的大标题占据同一位置，标题覆盖了 rail 顶部的“控制”。
+- 修复：`lib/main.dart` 的 useRail 分支给 rail 外包 `Padding(padding: EdgeInsets.only(top: padding.top))`，使侧栏从内容顶部（标题下）开始。属于最小修复：没有改成“rail 全高 + 标题只在右侧内容区”的大布局。
+- 验证：3200x2136/2.5 渲染截图确认标题在侧栏上方，无堆叠；新增 `test/landscape_navigation_rail_test.dart` 断言 `rail.top >= topBar.bottom - 1`，并实际点击“分享”“控制”侧栏项切换成功；`flutter test -j 1` 78/78 通过；`flutter analyze` 无 error。
+- 代码提交：公开 `bd305f8` / 私有 `dbe12dd`。
+- 用户当轮明确要求“做完先只推代码，不打包”，因此本轮未运行 `flutter build apk`，未更新 GitHub Release 资产，也未创建新 Release；目前 GitHub 上 0.2 APK 仍是修复前版本。
+
 ## 10. 测试与验收清单
 
 ### 10.1 提交前检查
