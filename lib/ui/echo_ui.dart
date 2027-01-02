@@ -261,6 +261,10 @@ class EchoSmallTopAppBar extends StatelessWidget {
 /// [size] 走 [EchoUiSpec] 刻度（导航 [EchoUiSpec.iconSizeNav]、卡片
 /// [EchoUiSpec.iconSizeCard]、按钮 [EchoUiSpec.iconSizeButton]、辅助
 /// [EchoUiSpec.iconSizeSmall]）；[label] 为空时图标为装饰性，不挂语义标签。
+/// 设备列表卡片前置图标：Windows 设备显示电脑，其余显示手机。
+IconData echoDeviceIcon({required bool isWindows}) =>
+    isWindows ? Icons.computer : Icons.phone_iphone;
+
 class EchoIcon extends StatelessWidget {
   const EchoIcon({
     super.key,

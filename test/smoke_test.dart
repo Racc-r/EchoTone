@@ -4,9 +4,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:remote_control_app/core/platform_compatibility.dart';
 import 'package:remote_control_app/main.dart';
 import 'package:remote_control_app/ui/echo_layout.dart';
+import 'package:remote_control_app/ui/echo_ui.dart';
 import 'package:remote_control_app/widgets/echo_glass_navigation_bar.dart';
 
 void main() {
+  test('Windows 设备使用电脑图标，其他设备保持手机图标', () {
+    expect(echoDeviceIcon(isWindows: true), Icons.computer);
+    expect(echoDeviceIcon(isWindows: false), Icons.phone_iphone);
+  });
+
   test('Android 15 为 Material 降级边界，API 34 降级、API 35 保留当前界面', () {
     expect(useLegacyMaterialUi(34), isTrue);
     expect(useLegacyMaterialUi(35), isFalse);
@@ -129,5 +135,16 @@ void main() {
       expect(decoration == null || identical(decoration, TextDecoration.none),
           isTrue);
     }
+  });
+
+  testWidgets('控制页提供 Windows设备手动连接入口和电脑图标', (tester) async {
+    await tester.pumpWidget(const RemoteControlApp());
+    final fields = tester
+        .widgetList<MiuixTextField>(find.byType(MiuixTextField))
+        .map((field) => field.label)
+        .toList();
+    expect(fields, contains('手动连接 Windows设备（IP[:端口]）'));
+    expect(fields, contains('输入对端 6 位验证码'));
+    expect(find.byIcon(Icons.computer), findsWidgets);
   });
 }

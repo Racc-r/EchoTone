@@ -290,7 +290,7 @@ class LanDiscovery with WidgetsBindingObserver {
             _lastSeenLog[discoveryKey] = now;
             BugReportController.instance.log(
               '局域网发现收到广播：$discoveryKey'
-              '${endpoint.model == null || endpoint.model!.isEmpty ? '' : '，型号 ${endpoint.model}'}',
+              '${endpoint.deviceTypeLabel.isEmpty ? '' : '，型号 ${endpoint.deviceTypeLabel}'}',
             );
           }
           _discoveryErrorText = null;

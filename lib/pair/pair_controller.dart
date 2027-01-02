@@ -131,6 +131,11 @@ class PairController {
   void acceptPeerCode(String code) =>
       _peerCode = code.replaceAll(RegExp(r'\D'), '');
 
+  /// 手动地址或没有验证码的发现报文不能复用上一次对端的验证码。
+  void clearPeerCode() {
+    _peerCode = null;
+  }
+
   PairVerdict verifyCode(String input) {
     final digits = input.replaceAll(RegExp(r'\D'), '');
     final verifyingPeerCode = _peerCode != null;

@@ -54,4 +54,14 @@ void main() {
     expect(pair.verifyCode('123456'), PairVerdict.ok);
     expect(pair.verifyCode('654321'), PairVerdict.mismatch);
   });
+
+  test('清除旧 peer code 后手动连接不会复用上一台设备的验证码', () {
+    final pair = PairController();
+    pair.acceptPeerCode('123456');
+    expect(pair.verifyCode('123456'), PairVerdict.ok);
+
+    pair.clearPeerCode();
+    expect(pair.hasPeerCode, isFalse);
+    expect(pair.verifyCode('123456'), PairVerdict.missingPeer);
+  });
 }

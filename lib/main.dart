@@ -302,6 +302,7 @@ class _HomePageState extends State<HomePage>
   final BlePairing _ble = BlePairing();
   final ScreenMediaController _screenMedia = ScreenMediaController();
   final TextEditingController _codeController = TextEditingController();
+  final TextEditingController _manualControlController = TextEditingController();
   final MiuixLayerBackdrop _navBackdrop = MiuixLayerBackdrop();
   final MiuixExitUntilCollapsedScrollBehavior _topBarBehavior =
       MiuixExitUntilCollapsedScrollBehavior();
@@ -431,7 +432,7 @@ class _HomePageState extends State<HomePage>
     };
     _ble.advertised.listen((ad) => _pair.acceptPeerCode(ad.code));
     _lan.found.listen((endpoint) {
-      if (endpoint.pairingCode != null) {
+      if (endpoint.hasPairingCode) {
         _pair.acceptPeerCode(endpoint.pairingCode!);
       }
       final discoveryKey =
@@ -729,6 +730,10 @@ class _HomePageState extends State<HomePage>
     if (_isControlHost) {
       if (!connected && _hostConnected) {
         _hostControlDisconnectTimer?.cancel();
+        // 控制通道失效后立即停止自动放行新的分享连接；只有再次完成
+        // 控制确认后才恢复同 IP 的分享信任。
+        _shareSession.autoAcceptIncoming = false;
+        _shareSession.trustedIncomingHost = null;
         if (_controlSession.peerEndedManually) {
           // 主控端主动结束不是弱网抖动：清除同 IP 自动信任，之后重新连接
           // 必须再次经过被控端确认。
@@ -777,7 +782,10 @@ class _HomePageState extends State<HomePage>
         _hostControlDisconnectTimer?.cancel();
         setState(() {
           _remoteConnected = false;
-          _status = _connectionRejectionText(rejection);
+          _status = _connectionRejectionText(
+            rejection,
+            isWindows: _controlSession.peer?.isWindows ?? false,
+          );
         });
         unawaited(_screenMedia.releaseDecoder());
         return;
@@ -812,10 +820,11 @@ class _HomePageState extends State<HomePage>
     }
   }
 
-  String _connectionRejectionText(String reason) {
+  String _connectionRejectionText(String reason, {bool isWindows = false}) {
+    final peer = isWindows ? 'Windows 端' : '对方';
     switch (reason) {
       case ConnectionOfferReasons.userDenied:
-        return '对方已拒绝本次连接，不会自动重复请求';
+        return '$peer已拒绝本次连接，不会自动重复请求';
       case ConnectionOfferReasons.duplicate:
         return '连接请求正在处理中，请等待对方确认';
       case ConnectionOfferReasons.busy:
@@ -824,7 +833,7 @@ class _HomePageState extends State<HomePage>
       case ConnectionOfferReasons.tieLost:
         return '两台设备同时发起连接，本次由另一侧受理';
       default:
-        return '连接已被对方拒绝，不会自动重复请求';
+        return '$peer已拒绝本次连接，不会自动重复请求';
     }
   }
 
@@ -842,48 +851,92 @@ class _HomePageState extends State<HomePage>
 
   Future<void> _connectRemoteInternal() async {
     if (!await _ensureAccount(context) || !mounted) return;
-    await _ensureDiscovery();
-    if (!_discoveryReady) return;
+    final manualInput = _manualControlController.text.trim();
+    late final LanEndpoint endpoint;
+    var localCodeVerified = false;
 
-    final endpoint = _discovered;
-    if (endpoint == null) {
-      final discoveryError = _lan.discoveryError;
-      setState(() {
-        if (discoveryError != null) {
-          _status = '局域网发现监听异常：$discoveryError';
-        } else if (!_lan.isDiscovering) {
-          _status = '局域网发现监听未启动，请重新进入主控页或检查本地网络权限';
-        } else {
-          _status = '尚未发现局域网内的被控端设备；请确认被控端已启动且与本机在同一可互通 Wi-Fi';
+    if (manualInput.isNotEmpty) {
+      final manualEndpoint = LanEndpoint.parseManualAddress(
+        manualInput,
+        defaultPort: ControlSession.servicePort,
+        model: LanEndpoint.windowsModel,
+      );
+      if (manualEndpoint == null) {
+        setState(() {
+          _status = '手动地址格式不正确，请输入 IPv4[:端口]，例如 192.168.1.20:47821';
+        });
+        return;
+      }
+      final localNetworkReady = await _permissions.ensureLocalNetwork();
+      if (!mounted) return;
+      if (!localNetworkReady) {
+        setState(() {
+          _status = '需要允许本地网络权限后才能连接 Windows设备';
+        });
+        return;
+      }
+      // 手动地址没有发现报文中的 pairingCode；不能复用上一次的 peer code。
+      _pair.clearPeerCode();
+      endpoint = manualEndpoint;
+    } else {
+      await _ensureDiscovery();
+      if (!_discoveryReady) return;
+
+      final discovered = _discovered;
+      if (discovered == null) {
+        final discoveryError = _lan.discoveryError;
+        setState(() {
+          if (discoveryError != null) {
+            _status = '局域网发现监听异常：$discoveryError';
+          } else if (!_lan.isDiscovering) {
+            _status = '局域网发现监听未启动，请重新进入主控页或检查本地网络权限';
+          } else {
+            _status = '尚未发现局域网内的被控端设备；请确认被控端已启动且与本机在同一可互通 Wi-Fi，'
+                '或在上方填写 Windows设备 IP[:端口] 手动连接';
+          }
+        });
+        return;
+      }
+
+      if (discovered.hasPairingCode) {
+        _pair.acceptPeerCode(discovered.pairingCode!);
+        final verdict = _pair.verifyCode(_codeController.text);
+        if (verdict != PairVerdict.ok) {
+          setState(() {
+            switch (verdict) {
+              case PairVerdict.ok:
+                _status = '验证码校验通过，等待建立局域网连接';
+              case PairVerdict.missingPeer:
+                _status = '尚未收到被控端广播的验证码，请等待广播后再连接';
+              case PairVerdict.mismatch:
+                _status = '验证码不匹配，请核对 6 位数字';
+              case PairVerdict.expired:
+                _status = '验证码已超过 10 分钟有效期，请在被控端重新生成';
+            }
+          });
+          return;
         }
-      });
-      return;
-    }
-    if (endpoint.pairingCode != null) {
-      _pair.acceptPeerCode(endpoint.pairingCode!);
+        localCodeVerified = true;
+      } else {
+        // 发现报文不带验证码时不复用旧 peer code，仍由被控端确认允许。
+        _pair.clearPeerCode();
+      }
+      endpoint = discovered;
     }
 
-    final verdict = _pair.verifyCode(_codeController.text);
-    if (verdict != PairVerdict.ok) {
-      setState(() {
-        switch (verdict) {
-          case PairVerdict.ok:
-            _status = '验证码校验通过，等待建立局域网连接';
-          case PairVerdict.missingPeer:
-            _status = '尚未收到被控端广播的验证码，请等待广播后再连接';
-          case PairVerdict.mismatch:
-            _status = '验证码不匹配，请核对 6 位数字';
-          case PairVerdict.expired:
-            _status = '验证码已超过 10 分钟有效期，请在被控端重新生成';
-        }
-      });
-      return;
-    }
-    setState(() => _status = '验证码校验通过，正在连接局域网…');
+    setState(() {
+      if (endpoint.isWindows) {
+        _status = '正在连接 Windows设备…';
+      } else if (localCodeVerified) {
+        _status = '验证码校验通过，正在连接局域网…';
+      } else {
+        _status = '正在连接局域网…';
+      }
+    });
     var tcpChannelReady = false;
     try {
       if (endpoint.host == '0.0.0.0' || !endpoint.isValid) {
-        setState(() => _status = '发现的被控端地址无效，请确认两台设备处于同一Wi-Fi');
+        setState(() => _status = '设备地址无效，请确认两台设备处于同一Wi-Fi或重新输入IPv4地址');
         return;
       }
       final confirmed = await _confirmOutgoing(endpoint);
@@ -901,13 +954,22 @@ class _HomePageState extends State<HomePage>
       await endpoint.connect();
       tcpChannelReady = true;
       _isControlHost = false;
+      if (mounted) {
+        setState(() {
+          _status = endpoint.isWindows
+              ? '等待 Windows 端允许'
+              : '等待被控端确认连接';
+        });
+      }
       await _controlSession.connect(endpoint);
       BugReportController.instance.log('主控端控制通道已确认建立');
       _lan.clearOutgoingAttempt();
       _session.attach(video: false, control: true, remote: endpoint);
       setState(() {
         _remoteConnected = true;
-        _status = '控制通道已建立，可接收被控端画面';
+        _status = endpoint.isWindows
+            ? 'Windows设备已允许连接，可接收画面'
+            : '控制通道已建立，可接收被控端画面';
       });
     } catch (error) {
       final rejection = _controlSession.rejectionReason;
@@ -936,13 +998,22 @@ class _HomePageState extends State<HomePage>
       setState(() {
         _remoteConnected = false;
         _status = rejection != null
-            ? _connectionRejectionText(rejection)
+            ? _connectionRejectionText(
+                rejection,
+                isWindows: endpoint.isWindows,
+              )
             : acceptanceTimeout
-                ? '等待被控端确认连接超时，请确认被控端已允许连接后重试'
+                ? (endpoint.isWindows
+                    ? '等待 Windows 端允许超时，请在 Windows 上点击允许后重试'
+                    : '等待被控端确认连接超时，请确认被控端已允许连接后重试')
                 : tcpTimeout
-                    ? '无法连接被控端：请确认两台手机在同一可互通 Wi-Fi，关闭 VPN/私人 DNS，路由器未开启 AP 隔离或访客网络，并保持被控端在控制页'
+                    ? (endpoint.isWindows
+                        ? '无法连接 Windows设备：请确认两台设备处于同一可互通 Wi-Fi，关闭 VPN/私人 DNS，路由器未开启 AP 隔离或访客网络，检查 Windows 防火墙专用网络，并确认 Windows 端已开启控制服务'
+                        : '无法连接被控端：请确认两台手机在同一可互通 Wi-Fi，关闭 VPN/私人 DNS，路由器未开启 AP 隔离或访客网络，并保持被控端在控制页')
                     : connectionRefused
-                        ? '被控端已被发现，但控制端口未就绪；请在被控端重新开启控制页后重试'
+                        ? (endpoint.isWindows
+                            ? 'Windows 端控制端口未就绪；请确认 Windows 端已开启控制服务后重试'
+                            : '被控端已被发现，但控制端口未就绪；请在被控端重新开启控制页后重试')
                         : networkUnreachable
                             ? '本机当前没有可用的局域网路由，请检查 Wi-Fi、移动数据、VPN 或私人 DNS 后重试'
                             : errorText.contains('不能连接自己')
@@ -1140,7 +1211,11 @@ class _HomePageState extends State<HomePage>
       }
       _screenMedia.requestRemoteKeyFrame();
       if (mounted) {
-        setState(() => _status = '投屏通道已建立，等待被控端画面…');
+        setState(() {
+          _status = _controlSession.peer?.isWindows == true
+              ? '投屏通道已建立；如 Windows 未自动共享屏幕，请在 Windows 上点击开始共享屏幕'
+              : '投屏通道已建立，等待被控端画面…';
+        });
       }
     } catch (error) {
       BugReportController.instance.log('投屏通道连接失败：$error');
@@ -1275,6 +1350,7 @@ class _HomePageState extends State<HomePage>
     _shareSession.dispose();
     _screenMedia.dispose();
     _codeController.dispose();
+    _manualControlController.dispose();
     _navBackdrop.dispose();
     super.dispose();
   }
@@ -1500,6 +1576,7 @@ class _HomePageState extends State<HomePage>
                                 permissionsReady: _discoveryReady,
                                 status: _status,
                                 codeController: _codeController,
+                                manualAddressController: _manualControlController,
                                 connected: _remoteConnected &&
                                     _controlSession.isConnected,
                                 connecting: _connectingRemote,
@@ -2208,6 +2285,11 @@ class _PeerPanel extends StatefulWidget {
 }
 
 class _PeerPanelState extends State<_PeerPanel> {
+  final TextEditingController _manualAddressController = TextEditingController();
+  LanEndpoint? _manualPeer;
+  bool _manualConnecting = false;
+  String? _manualError;
+
   @override
   void initState() {
     super.initState();
@@ -2216,6 +2298,7 @@ class _PeerPanelState extends State<_PeerPanel> {
 
   @override
   void dispose() {
+    _manualAddressController.dispose();
     widget.session.removeListener(_refresh);
     super.dispose();
   }
@@ -2235,12 +2318,108 @@ class _PeerPanelState extends State<_PeerPanel> {
     return result ?? false;
   }
 
+  Future<void> _connectManual() async {
+    if (_manualConnecting) return;
+    final input = _manualAddressController.text.trim();
+    if (input.isEmpty) {
+      setState(() => _manualError = '请输入 Windows设备 IP[:端口]');
+      return;
+    }
+    final peer = LanEndpoint.parseManualAddress(
+      input,
+      defaultPort: ShareSession.servicePort,
+      model: LanEndpoint.windowsModel,
+    );
+    if (peer == null) {
+      setState(() {
+        _manualError = '地址格式不正确，请输入 IPv4[:端口]，例如 192.168.1.20:47831';
+      });
+      return;
+    }
+    if (widget.session.isSelfPeer(peer)) {
+      setState(() => _manualError = '不能连接本机端点');
+      return;
+    }
+    setState(() {
+      _manualError = null;
+      _manualPeer = peer;
+      _manualConnecting = true;
+    });
+    try {
+      await _connect(peer);
+    } finally {
+      if (mounted) setState(() => _manualConnecting = false);
+    }
+  }
+
+  Widget _buildManualConnectCard(BuildContext context) {
+    final colors = MiuixTheme.of(context).colors;
+    return EchoCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const EchoCardHeader(
+            icon: Icons.computer,
+            title: '手动连接 Windows设备',
+            subtitle: '发现不到设备时输入 IPv4[:端口]，分享默认端口 47831',
+          ),
+          const SizedBox(height: EchoUiSpec.spaceMd),
+          MiuixTextField(
+            controller: _manualAddressController,
+            keyboardType: TextInputType.url,
+            label: 'Windows设备地址（IP[:端口]）',
+            leadingIcon: const Padding(
+              padding: EdgeInsets.only(left: 12, right: 10),
+              child: EchoIcon(icon: Icons.computer),
+            ),
+            singleLine: true,
+            enabled: !_manualConnecting,
+            onSubmitted: (_) => _connectManual(),
+          ),
+          if (_manualError != null) ...[
+            const SizedBox(height: EchoUiSpec.spaceSm),
+            EchoText(
+              _manualError!,
+              color: Theme.of(context).colorScheme.error,
+              fontSize: EchoUiSpec.fontSizeCaption,
+            ),
+          ],
+          const SizedBox(height: EchoUiSpec.spaceSm),
+          EchoText(
+            'Windows设备需要先在控制页完成连接并被允许，才能建立分享。',
+            color: colors.onSurfaceVariantSummary,
+            fontSize: EchoUiSpec.fontSizeCaption,
+          ),
+          const SizedBox(height: EchoUiSpec.spaceMd),
+          SizedBox(
+            width: double.infinity,
+            child: EchoButton(
+              onPressed: _manualConnecting ? null : _connectManual,
+              colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const EchoIcon(
+                    icon: Icons.computer,
+                    size: EchoUiSpec.iconSizeButton,
+                  ),
+                  const SizedBox(width: EchoUiSpec.spaceSm),
+                  EchoText(_manualConnecting ? '正在连接…' : '连接 Windows设备'),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _connect(LanEndpoint peer) async {
     if (widget.session.isSelfPeer(peer)) {
       await showEchoAlertDialog(
         context,
         title: '不能连接自己',
-        message: '本机端点不能作为分享对端；请连接同一局域网内的其他手机。',
+        message: '本机端点不能作为分享对端；请连接同一局域网内的其他设备。',
         actionText: '关闭',
       );
       return;
@@ -2265,28 +2444,39 @@ class _PeerPanelState extends State<_PeerPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final peers = widget.session.peers
+    final discoveredPeers = widget.session.peers
         .where((peer) => !widget.session.isSelfEndpoint(peer))
         .toList();
+    final manualPeer = _manualPeer;
+    final peers = <LanEndpoint>[
+      if (manualPeer != null &&
+          !discoveredPeers.any((peer) =>
+              peer.host == manualPeer.host && peer.port == manualPeer.port))
+        manualPeer,
+      ...discoveredPeers,
+    ];
     final localEndpoint = widget.session.localEndpoint;
-
     final hasLocal = localEndpoint != null;
-    final itemCount = (hasLocal ? 1 : 0) + (peers.isEmpty ? 1 : peers.length);
+    final itemCount =
+        1 + (hasLocal ? 1 : 0) + (peers.isEmpty ? 1 : peers.length);
     final connected = widget.session.isConnected;
 
     return ListView.builder(
       padding: const EdgeInsets.only(bottom: EchoUiSpec.spaceLg),
       itemCount: itemCount,
       itemBuilder: (context, index) {
-        var localIndex = 0;
+        if (index == 0) {
+          return _buildManualConnectCard(context);
+        }
+        var cursor = 1;
         if (hasLocal) {
-          if (index == 0) {
+          if (index == cursor) {
             return _LocalPeerCard(
               key: const ValueKey('local-endpoint'),
               endpoint: localEndpoint,
             );
           }
-          localIndex = 1;
+          cursor++;
         }
         if (peers.isEmpty) {
           return const EchoEmptyState(
@@ -2296,9 +2486,9 @@ class _PeerPanelState extends State<_PeerPanel> {
             subtitle: '同一 Wi-Fi 下开启分享的设备会出现在这里',
           );
         }
-        final peer = peers[index - localIndex];
+        final peer = peers[index - cursor];
         final isConnectedPeer =
-            connected && widget.session.status.contains(peer.host);
+            connected && widget.session.connectedHost == peer.host;
         return Padding(
           key: ValueKey('${peer.host}:${peer.port}'),
           padding: const EdgeInsets.only(bottom: EchoUiSpec.cardGap),
@@ -2338,8 +2528,8 @@ class _LocalPeerCard extends StatelessWidget {
               color: colors.surfaceContainerHigh,
               borderRadius: BorderRadius.circular(EchoUiSpec.chipCornerRadius),
             ),
-            child: const EchoIcon(
-              icon: Icons.phone_iphone,
+            child: EchoIcon(
+              icon: echoDeviceIcon(isWindows: endpoint.isWindows),
               size: EchoUiSpec.iconSizeCard,
               disabled: true,
             ),
@@ -2402,8 +2592,8 @@ class _PeerCard extends StatelessWidget {
               color: colors.surfaceContainerHigh,
               borderRadius: BorderRadius.circular(EchoUiSpec.chipCornerRadius),
             ),
-            child: const EchoIcon(
-              icon: Icons.phone_iphone,
+            child: EchoIcon(
+              icon: echoDeviceIcon(isWindows: peer.isWindows),
               size: EchoUiSpec.iconSizeCard,
               selected: true,
             ),
@@ -2848,6 +3038,7 @@ class MasterTab extends StatelessWidget {
   final ScreenMediaController screenMedia;
   final String status;
   final TextEditingController codeController;
+  final TextEditingController manualAddressController;
   final VoidCallback onConnect;
   final VoidCallback onDisconnect;
   final VoidCallback onOpenSettings;
@@ -2864,6 +3055,7 @@ class MasterTab extends StatelessWidget {
     required this.screenMedia,
     required this.status,
     required this.codeController,
+    required this.manualAddressController,
     required this.onConnect,
     required this.onDisconnect,
     required this.onOpenSettings,
@@ -2901,6 +3093,26 @@ class MasterTab extends StatelessWidget {
                 ),
                 singleLine: true,
                 onSubmitted: (_) => onConnect(),
+              ),
+              const SizedBox(height: EchoUiSpec.spaceMd),
+              MiuixTextField(
+                controller: manualAddressController,
+                keyboardType: TextInputType.url,
+                label: '手动连接 Windows设备（IP[:端口]）',
+                leadingIcon: const Padding(
+                  padding: EdgeInsets.only(left: 12, right: 10),
+                  child: EchoIcon(icon: Icons.computer),
+                ),
+                singleLine: true,
+                enabled: !connected,
+                onSubmitted: (_) => onConnect(),
+              ),
+              const SizedBox(height: EchoUiSpec.spaceSm),
+              EchoText(
+                '可选。发现不到 Windows设备时可以填这里；控制默认端口 47821，'
+                '手动地址不校验本地验证码，由 Windows 端确认允许。',
+                color: colors.onSurfaceVariantSummary,
+                fontSize: EchoUiSpec.fontSizeCaption,
               ),
               const SizedBox(height: EchoUiSpec.spaceLg),
               SizedBox(

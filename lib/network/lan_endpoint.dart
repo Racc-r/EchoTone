@@ -7,6 +7,9 @@ import 'lan_socket_helpers.dart';
 
 /// 局域网设备端点：配对成功后主控端按 IP:端口连接被控端。
 class LanEndpoint {
+  static const String windowsModel = 'Windows PC';
+  static const String windowsDisplayLabel = 'Windows设备';
+
   LanEndpoint({
     required this.host,
     required this.port,
@@ -36,6 +39,23 @@ class LanEndpoint {
   String? connectedHost;
 
   bool get isValid => host.isNotEmpty && port > 0 && port < 65536;
+
+  /// Windows 端当前通过 discovery 的 model 字段传递平台；手动地址没有
+  /// discovery 信息，调用方可用 [windowsModel] 标记为 Windows 设备。
+  bool get isWindows {
+    final raw = model?.trim().toLowerCase() ?? '';
+    return raw == 'windows pc' ||
+        raw == 'windows设备' ||
+        raw.contains('windows');
+  }
+
+  String get deviceTypeLabel {
+    if (isWindows) return windowsDisplayLabel;
+    return model?.trim() ?? '';
+  }
+
+  /// 发现报文中配对码需要是非空字符串；空串按“没有验证码”处理。
+  bool get hasPairingCode => (pairingCode?.trim() ?? '').isNotEmpty;
 
   bool get isConnectable {
     if (!isValid) return false;
@@ -78,9 +98,35 @@ class LanEndpoint {
 
   String get displayName {
     final name = nickname?.trim() ?? '';
-    final deviceModel = model?.trim() ?? '';
-    if (name.isEmpty) return deviceModel.isEmpty ? '未知设备' : deviceModel;
-    return deviceModel.isEmpty ? name : '$name-$deviceModel';
+    final deviceType = deviceTypeLabel;
+    if (name.isEmpty) return deviceType.isEmpty ? '未知设备' : deviceType;
+    if (deviceType.isEmpty) return name;
+    if (name == deviceType) return name;
+    return '$name-$deviceType';
+  }
+
+  /// 解析手动输入的 IPv4[:port]；不合法、IPv6、域名和 0.0.0.0 都返回 null。
+  static LanEndpoint? parseManualAddress(
+    String input, {
+    required int defaultPort,
+    String? model,
+  }) {
+    final text = input.trim();
+    if (text.isEmpty) return null;
+    final parts = text.split(':');
+    if (parts.length > 2) return null;
+    final host = parts.first.trim();
+    final parsed = InternetAddress.tryParse(host);
+    if (parsed == null ||
+        parsed.type != InternetAddressType.IPv4 ||
+        host == '0.0.0.0') {
+      return null;
+    }
+    final port = parts.length == 2
+        ? int.tryParse(parts[1].trim())
+        : defaultPort;
+    if (port == null || port <= 0 || port > 65535) return null;
+    return LanEndpoint(host: host, port: port, model: model);
   }
 
   bool isSelfEndpoint(LanEndpoint? other) {
