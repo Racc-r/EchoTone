@@ -1131,6 +1131,14 @@ Debug 私有 Release 处理：
 - 构建：原版本号 `BETA-0.2.0.2-270103.0.1` / versionCode 202 重打成功（49.5 秒）；`/sdcard/Download/DSH-Go/EchoTone-BETA-0.2.0.2-270103.0.1.apk`，38,466,134 字节，SHA-256 `b83119077fde163584486472f6a9bac68afa0138b2f738523db8bed8a3d397fa`；v2 签名校验通过；构建后还原 `jniLibs`。
 - 提交：公开 `c309f7e` / 私有 `2aadc66`（代码）；本记录与两仓 AGENT.md 随文档提交推送。
 - 未改版本号、公告或 GitHub Release；账号门槛保持原样。
+### 9.34 2027-01-03 主控配对卡顶部留白对齐其他卡片
+
+- 用户反馈主控配对卡顶部留白过大，要求和其他卡片（如被控端卡片）一致。
+- 问题来自上一轮给标题区额外加的 `Padding(top: 4)`；已移除该 Padding，标题行直接作为卡片内容起始，恢复与其他 `EchoCard` 相同的顶部内边距。标题切换仍不做位移动画、按钮仍紧跟标题，前一轮 12/8 区块间距和配对切换动画 320/650ms 参数不变；被控端卡片未改。
+- 验证：`flutter test -j 1` 95/95 通过；`flutter analyze` 39 条既有 info/warning、无 error；`git diff --check` 通过。
+- 构建：原版本号 `BETA-0.2.0.2-270103.0.1` / versionCode 202 重打成功（54.9 秒）；`/sdcard/Download/DSH-Go/EchoTone-BETA-0.2.0.2-270103.0.1.apk`，38,466,134 字节，SHA-256 `c034c4a3535ec4dcbe5370d6dd538841845ec8c425c23695768d1b1fc48458ea`；v2 签名校验通过；构建后还原 `jniLibs`。
+- 提交：公开 `1712d4f` / 私有 `21e9fc3`（代码）；本记录与两仓 AGENT.md 随文档提交推送。
+- 未改版本号、公告或 GitHub Release；账号门槛保持原样。
 ## 10. 测试与验收清单
 
 ### 10.1 提交前检查
