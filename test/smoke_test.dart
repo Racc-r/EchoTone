@@ -237,6 +237,38 @@ void main() {
     expect(tester.widget<EchoGlassNavigationBar>(barFinder).selectedIndex, 1);
   });
 
+
+  testWidgets('我的页分组设置行按压高亮按卡片圆角裁剪', (tester) async {
+    await tester.pumpWidget(const RemoteControlApp());
+    final rail = find.byType(MiuixNavigationRail);
+    if (rail.evaluate().isNotEmpty) {
+      await tester.tap(
+        find.descendant(of: rail, matching: find.text('我的')),
+      );
+    } else {
+      await tester.tap(
+        find.descendant(
+          of: find.byType(EchoGlassNavigationBar),
+          matching: find.text('我的'),
+        ),
+      );
+    }
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final clip = find.ancestor(
+      of: find.text('分享记录'),
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is ClipPath &&
+            widget.clipper is ShapeBorderClipper &&
+            (widget.clipper as ShapeBorderClipper).shape
+                is MiuixSquircleBorder,
+      ),
+    );
+    expect(clip, findsOneWidget);
+  });
+
   testWidgets('控制页可在验证码配对与手动配对之间切换', (tester) async {
     await tester.pumpWidget(const RemoteControlApp());
     expect(find.text('验证码配对'), findsOneWidget);
@@ -245,26 +277,12 @@ void main() {
       find.textContaining('需获取网络及定位权限才可使用'),
       findsNothing,
     );
-    double toggleRight(String label) => tester
-        .getRect(
-          find.ancestor(
-            of: find.text(label),
-            matching: find.byType(EchoButton),
-          ),
-        )
-        .right;
-    final toggleRightBefore = toggleRight('可切换手动配对');
-
     await tester.tap(find.text('可切换手动配对'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
 
     expect(find.text('手动配对'), findsOneWidget);
     expect(find.text('可切换验证码配对'), findsOneWidget);
-    expect(
-      (toggleRight('可切换验证码配对') - toggleRightBefore).abs(),
-      lessThan(0.5),
-    );
     expect(find.text('手动连接Windows设备'), findsNothing);
     expect(
       find.byWidgetPredicate(

@@ -1489,6 +1489,7 @@ class _HomePageState extends State<HomePage>
                       vectorOverride: EchoSymbolIcons.screenMirroring,
                       size: EchoUiSpec.iconSizeNav,
                       selected: _bottomIndex == 0,
+                      label: '控制',
                     ),
                   ),
                   label: '控制',
@@ -1502,6 +1503,7 @@ class _HomePageState extends State<HomePage>
                       vectorOverride: EchoSymbolIcons.share,
                       size: EchoUiSpec.iconSizeNav,
                       selected: _bottomIndex == 1,
+                      label: '分享',
                     ),
                   ),
                   label: '分享',
@@ -1515,6 +1517,7 @@ class _HomePageState extends State<HomePage>
                       vectorOverride: EchoSymbolIcons.contactsCircle,
                       size: EchoUiSpec.iconSizeNav,
                       selected: _bottomIndex == 2,
+                      label: '我的',
                     ),
                   ),
                   label: '我的',
@@ -2538,7 +2541,7 @@ class _WindowsConnectEntryCard extends StatelessWidget {
                 Icon(
                   Icons.computer,
                   size: EchoUiSpec.iconSizeCard,
-                  color: connected ? primary : Colors.white,
+                  color: primary,
                 ),
                 if (connected)
                   Positioned(
@@ -3614,49 +3617,52 @@ class _PairingCardState extends State<_PairingCard>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: EchoText(
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 4,
+                        runSpacing: 2,
+                        children: [
+                          EchoText(
                             manualMode ? '手动配对' : '验证码配对',
                             fontSize: EchoUiSpec.fontSizeBody,
                             fontWeight: EchoUiSpec.fontWeightTitle,
                           ),
-                        ),
-                        const SizedBox(width: 4),
-                        EchoButton(
-                          onPressed: _switching ? null : _toggleMode,
-                          compact: true,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              AnimatedBuilder(
-                                animation: _switchIconController,
-                                builder: (context, child) {
-                                  final direction =
-                                      _switchToManual ? 1.0 : -1.0;
-                                  return Transform.rotate(
-                                    angle: direction *
-                                        _switchRotation.value *
-                                        math.pi,
-                                    child: child,
-                                  );
-                                },
-                                child: const EchoIcon(
-                                  icon: Icons.swap_horiz_outlined,
-                                  size: EchoUiSpec.iconSizeButton,
+                          EchoButton(
+                            onPressed: _switching ? null : _toggleMode,
+                            compact: true,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                AnimatedBuilder(
+                                  animation: _switchIconController,
+                                  builder: (context, child) {
+                                    final direction =
+                                        _switchToManual ? 1.0 : -1.0;
+                                    return Transform.rotate(
+                                      angle: direction *
+                                          _switchRotation.value *
+                                          math.pi,
+                                      child: child,
+                                    );
+                                  },
+                                  child: const EchoIcon(
+                                    icon: Icons.swap_horiz_outlined,
+                                    size: EchoUiSpec.iconSizeButton,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(width: 4),
-                              EchoText(
-                                manualMode ? '可切换验证码配对' : '可切换手动配对',
-                                color: colors.onSurfaceVariantSummary,
-                                fontSize: EchoUiSpec.fontSizeCaption,
-                              ),
-                            ],
+                                const SizedBox(width: 4),
+                                EchoText(
+                                  manualMode ? '可切换验证码配对' : '可切换手动配对',
+                                  color: colors.onSurfaceVariantSummary,
+                                  fontSize: EchoUiSpec.fontSizeCaption,
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                     const SizedBox(height: EchoUiSpec.spaceXs),
                     EchoText(
@@ -4670,42 +4676,51 @@ class _ProfileTabState extends State<ProfileTab> {
               const SizedBox(height: EchoUiSpec.cardGap),
               EchoCard(
                 padding: EdgeInsets.zero,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    MiuixArrowPreference(
-                      title: '分享记录',
-                      summary: '查看分享连接记录',
-                      startAction: EchoIcon(
-                        icon: Icons.history_outlined,
-                        vectorOverride: EchoSymbolIcons.browsingHistory,
-                        size: EchoUiSpec.iconSizeCard,
-                        selected: true,
-                      ),
-                      onClick: _openShareHistory,
+                // 箭头设置行自身的按压高亮没有圆角；用与卡片一致的 squircle
+                // 轮廓裁剪，避免上下边缘出现纯直角高亮。
+                child: ClipPath(
+                  clipper: const ShapeBorderClipper(
+                    shape: MiuixSquircleBorder(
+                      cornerRadius: EchoUiSpec.cardCornerRadius,
                     ),
-                    MiuixArrowPreference(
-                      title: '好友',
-                      startAction: EchoIcon(
-                        icon: Icons.group_outlined,
-                        vectorOverride: EchoSymbolIcons.community,
-                        size: EchoUiSpec.iconSizeCard,
-                        selected: true,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      MiuixArrowPreference(
+                        title: '分享记录',
+                        summary: '查看分享连接记录',
+                        startAction: EchoIcon(
+                          icon: Icons.history_outlined,
+                          vectorOverride: EchoSymbolIcons.browsingHistory,
+                          size: EchoUiSpec.iconSizeCard,
+                          selected: true,
+                        ),
+                        onClick: _openShareHistory,
                       ),
-                      onClick: _profile == null ? null : _openFriends,
-                    ),
-                    MiuixArrowPreference(
-                      title: '设置',
-                      summary: 'EchoTone 功能设置',
-                      startAction: EchoIcon(
-                        icon: Icons.settings_outlined,
-                        vectorOverride: EchoSymbolIcons.settings,
-                        size: EchoUiSpec.iconSizeCard,
-                        selected: true,
+                      MiuixArrowPreference(
+                        title: '好友',
+                        startAction: EchoIcon(
+                          icon: Icons.group_outlined,
+                          vectorOverride: EchoSymbolIcons.community,
+                          size: EchoUiSpec.iconSizeCard,
+                          selected: true,
+                        ),
+                        onClick: _profile == null ? null : _openFriends,
                       ),
-                      onClick: _openSettings,
-                    ),
-                  ],
+                      MiuixArrowPreference(
+                        title: '设置',
+                        summary: 'EchoTone 功能设置',
+                        startAction: EchoIcon(
+                          icon: Icons.settings_outlined,
+                          vectorOverride: EchoSymbolIcons.settings,
+                          size: EchoUiSpec.iconSizeCard,
+                          selected: true,
+                        ),
+                        onClick: _openSettings,
+                      ),
+                    ],
+                  ),
                 ),
               ),
       ],
