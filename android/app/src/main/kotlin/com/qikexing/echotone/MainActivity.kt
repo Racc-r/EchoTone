@@ -61,7 +61,11 @@ class MainActivity : FlutterActivity() {
         const val APP_INFO_CHANNEL = "com.qikexing.echotone/app_info"
         const val MESSAGE_CHANNEL_ID = "echotone_share_messages"
         const val MESSAGE_NOTIFICATION_ID_BASE = 2002
+        const val SYSTEM_CHANNEL_ID = "echotone_system_notifications"
+        const val SYSTEM_NOTIFICATION_ID_BASE = 3002
+        const val SYSTEM_NOTIFICATION_PERMISSION_REQUEST_CODE = 1005
         const val OPEN_SHARE_EXTRA = "open_share"
+        const val OPEN_ROUTE_EXTRA = "open_route"
         const val DIALOG_LOG_LIMIT = 6000
         const val PROJECTION_REQUEST_CODE = 1001
         const val CAPTURE_SERVICE_READY_TIMEOUT_MS = 2_000L
@@ -72,7 +76,18 @@ class MainActivity : FlutterActivity() {
         const val NAVIGATION_MODE_GESTURE = 2
     }
 
+    private data class PendingSystemNotification(
+        val id: String?,
+        val title: String?,
+        val body: String?,
+        val routePath: String?,
+    )
+
     private var messageNotificationId = 0
+    private var systemNotificationId = 0
+    private var pendingSystemNotification: PendingSystemNotification? = null
+    private var pendingOpenRoute: String? = null
+    private var notificationChannel: MethodChannel? = null
     private var multicastLock: WifiManager.MulticastLock? = null
     private var fullscreenWifiLock: WifiManager.WifiLock? = null
     private val screenMediaCodec = ScreenMediaCodecController(this)
@@ -276,7 +291,9 @@ class MainActivity : FlutterActivity() {
             }
         }
 
-        MethodChannel(engine.dartExecutor.binaryMessenger, NOTIFICATION_CHANNEL).setMethodCallHandler { call, result ->
+        val channel = MethodChannel(engine.dartExecutor.binaryMessenger, NOTIFICATION_CHANNEL)
+        notificationChannel = channel
+        channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "showShareMessage" -> {
                     showShareMessage(
@@ -285,8 +302,20 @@ class MainActivity : FlutterActivity() {
                     )
                     result.success(true)
                 }
+                "showSystemNotification" -> {
+                    showSystemNotification(
+                        id = call.argument<String>("id"),
+                        title = call.argument<String>("title"),
+                        body = call.argument<String>("body"),
+                        routePath = call.argument<String>("routePath"),
+                    )
+                    result.success(true)
+                }
                 "initialOpenShare" -> {
                     result.success(intent?.getBooleanExtra(OPEN_SHARE_EXTRA, false) == true)
+                }
+                "consumeOpenRoute" -> {
+                    result.success(consumeOpenRoute())
                 }
                 else -> result.notImplemented()
             }
@@ -343,6 +372,19 @@ class MainActivity : FlutterActivity() {
         MethodChannel(engine.dartExecutor.binaryMessenger, APP_INFO_CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "restartApp" -> {
+                        result.success(true)
+                        runOnUiThread {
+                            val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                            }
+                            if (launchIntent != null) {
+                                startActivity(launchIntent)
+                            }
+                            finishAffinity()
+                            Runtime.getRuntime().exit(0)
+                        }
+                    }
                     "getAppInfo" -> {
                         try {
                             val packageInfo =
@@ -486,12 +528,29 @@ class MainActivity : FlutterActivity() {
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode != LOCAL_NETWORK_REQUEST_CODE) return
-
-        val granted = grantResults.isNotEmpty() &&
-            grantResults[0] == PackageManager.PERMISSION_GRANTED
-        pendingLocalNetworkResult?.success(granted)
-        pendingLocalNetworkResult = null
+        if (requestCode == LOCAL_NETWORK_REQUEST_CODE) {
+            val granted = grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            pendingLocalNetworkResult?.success(granted)
+            pendingLocalNetworkResult = null
+            return
+        }
+        if (requestCode == SYSTEM_NOTIFICATION_PERMISSION_REQUEST_CODE) {
+            val pending = pendingSystemNotification
+            pendingSystemNotification = null
+            if (
+                grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED &&
+                pending != null
+            ) {
+                showSystemNotification(
+                    id = pending.id,
+                    title = pending.title,
+                    body = pending.body,
+                    routePath = pending.routePath,
+                )
+            }
+        }
     }
 
     private fun saveFileToDownloads(
@@ -857,6 +916,25 @@ class MainActivity : FlutterActivity() {
         installNativeCrashHandler()
         ensureNotificationChannel()
         ensureShareMessageChannel()
+        ensureSystemNotificationChannel()
+        pendingOpenRoute = intent?.getStringExtra(OPEN_ROUTE_EXTRA)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val route = intent.getStringExtra(OPEN_ROUTE_EXTRA)
+        if (!route.isNullOrBlank()) {
+            pendingOpenRoute = route
+            notificationChannel?.invokeMethod("onOpenRoute", route)
+        }
+    }
+
+    private fun consumeOpenRoute(): String? {
+        val route = pendingOpenRoute
+        pendingOpenRoute = null
+        intent?.removeExtra(OPEN_ROUTE_EXTRA)
+        return route
     }
 
     private fun installNativeCrashHandler() {
@@ -1067,6 +1145,75 @@ class MainActivity : FlutterActivity() {
             description = "局域网分享收到的文本或文件消息通知"
         }
         manager.createNotificationChannel(channel)
+    }
+
+    private fun ensureSystemNotificationChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = getSystemService(NotificationManager::class.java)
+        if (manager.getNotificationChannel(SYSTEM_CHANNEL_ID) != null) return
+
+        val channel = NotificationChannel(
+            SYSTEM_CHANNEL_ID,
+            "EchoTone 系统通知",
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = "反馈处理进度、官方公告和软件内系统通知的手机系统提醒"
+        }
+        manager.createNotificationChannel(channel)
+    }
+
+    private fun showSystemNotification(
+        id: String?,
+        title: String?,
+        body: String?,
+        routePath: String?,
+    ) {
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ActivityCompat.checkSelfPermission(
+                this,
+                android.Manifest.permission.POST_NOTIFICATIONS,
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingSystemNotification =
+                PendingSystemNotification(id, title, body, routePath)
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),
+                SYSTEM_NOTIFICATION_PERMISSION_REQUEST_CODE,
+            )
+            return
+        }
+        ensureSystemNotificationChannel()
+        val manager = getSystemService(NotificationManager::class.java)
+        val safeTitle = title?.takeIf { it.isNotBlank() } ?: "EchoTone 系统通知"
+        val safeBody = body?.takeIf { it.isNotBlank() } ?: "您有一条新的系统通知"
+        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+            if (!routePath.isNullOrBlank()) putExtra(OPEN_ROUTE_EXTRA, routePath)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val requestCode = ((id ?: safeTitle).hashCode() and 0x7fffffff) % 100000
+        val contentIntent = launchIntent?.let {
+            PendingIntent.getActivity(
+                this,
+                requestCode,
+                it,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+        }
+
+        val notification = Notification.Builder(this, SYSTEM_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_echotone)
+            .setContentTitle(safeTitle)
+            .setContentText(safeBody)
+            .setStyle(Notification.BigTextStyle().bigText(safeBody))
+            .setAutoCancel(true)
+            .setCategory(Notification.CATEGORY_EVENT)
+            .setPriority(Notification.PRIORITY_DEFAULT)
+            .setContentIntent(contentIntent)
+            .build()
+
+        manager.notify(SYSTEM_NOTIFICATION_ID_BASE + systemNotificationId++, notification)
     }
 
     private fun showShareMessage(peer: String?, preview: String?) {

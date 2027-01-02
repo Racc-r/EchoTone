@@ -257,7 +257,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
 
     final clip = find.ancestor(
-      of: find.text('分享记录'),
+      of: find.text('连接记录'),
       matching: find.byWidgetPredicate(
         (widget) =>
             widget is ClipPath &&

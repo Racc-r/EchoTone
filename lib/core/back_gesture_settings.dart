@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'back_gesture_store.dart';
+import 'platform_compatibility.dart';
 
 /// 预测性返回手势的设置状态与 Android 导航模式检测。
 class BackGestureSettings extends ChangeNotifier {
@@ -37,9 +38,15 @@ class BackGestureSettings extends ChangeNotifier {
   bool get enabled => _enabled;
 
   bool get isEnabled =>
-      _enabled && isGestureNavigation && isPredictiveBackSupported;
+      _enabled &&
+      isGestureNavigation &&
+      isPredictiveBackSupported &&
+      !PlatformCompatibility.instance.legacyUi;
 
-  bool get showSwitch => isGestureNavigation && isPredictiveBackSupported;
+  bool get showSwitch =>
+      isGestureNavigation &&
+      isPredictiveBackSupported &&
+      !PlatformCompatibility.instance.legacyUi;
 
   bool get isGestureNavigation => _isAndroid && _gestureNavigation;
 

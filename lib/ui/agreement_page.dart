@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import '../core/adaptive_layout.dart';
+import '../core/backend_content.dart';
 import 'echo_layout.dart';
 import 'echo_ui.dart';
 
@@ -76,12 +77,31 @@ class AgreementPage extends StatefulWidget {
 class _AgreementPageState extends State<AgreementPage> {
   final ScrollController _controller = ScrollController();
   bool _reachedBottom = false;
+  AgreementDocument? _remoteDocument;
 
   @override
   void initState() {
     super.initState();
     _controller.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkBottom());
+    _loadRemoteAgreement();
+  }
+
+  Future<void> _loadRemoteAgreement() async {
+    try {
+      final document = await BackendServices.fetchAgreement();
+      if (document != null && mounted) {
+        setState(() => _remoteDocument = document);
+      }
+    } catch (_) {
+      // 后端未接入或网络不可用时保留项目内置协议正文。
+    }
+  }
+
+  String _formatDate(DateTime? value) {
+    if (value == null) return '2026年12月23日';
+    final local = value.toLocal();
+    return '${local.year}年${local.month}月${local.day}日';
   }
 
   void _onScroll() => _checkBottom();
@@ -102,23 +122,37 @@ class _AgreementPageState extends State<AgreementPage> {
 
   Widget _document(BuildContext context) {
     final colors = MiuixTheme.of(context).colors;
+    final remote = _remoteDocument;
+    final remoteHasSections = remote?.sections.isNotEmpty ?? false;
+    final remoteContent = remote?.content.trim() ?? '';
+    final sections = remoteHasSections
+        ? remote!.sections
+        : AgreementPage._sections
+            .map((section) => AgreementSection(
+                  title: section.title,
+                  items: section.items,
+                ))
+            .toList();
+    final usedRemoteContent = remoteHasSections || remoteContent.isNotEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const EchoText(
-          'EchoTone用户注册协议',
+        EchoText(
+          remote?.title ?? 'EchoTone用户注册协议',
           fontSize: EchoUiSpec.fontSizeTitle,
           fontWeight: EchoUiSpec.fontWeightTitle,
         ),
         const SizedBox(height: EchoUiSpec.spaceSm),
         EchoText(
-          '协议更新日期：2026年12月23日',
+          '协议更新日期：${_formatDate(remote?.updatedAt)}',
           color: colors.onSurfaceVariantSummary,
           fontSize: EchoUiSpec.fontSizeCaption,
         ),
         const SizedBox(height: EchoUiSpec.spaceXs),
         EchoText(
-          '协议生效日期：2026年12月23日',
+          remote?.version.isNotEmpty == true
+              ? '协议版本：${remote!.version}'
+              : '协议生效日期：${_formatDate(remote?.updatedAt)}',
           color: colors.onSurfaceVariantSummary,
           fontSize: EchoUiSpec.fontSizeCaption,
         ),
@@ -128,23 +162,49 @@ class _AgreementPageState extends State<AgreementPage> {
           height: EchoUiSpec.lineHeightBody,
         ),
         const SizedBox(height: EchoUiSpec.spaceLg),
-        for (final section in AgreementPage._sections) ...[
-          EchoText(
-            section.title,
-            fontSize: EchoUiSpec.fontSizeBody,
-            fontWeight: EchoUiSpec.fontWeightTitle,
-          ),
-          const SizedBox(height: EchoUiSpec.spaceMd),
-          for (final item in section.items) ...[
+        if (remoteHasSections)
+          for (final section in sections) ...[
             EchoText(
-              item,
+              section.title,
               fontSize: EchoUiSpec.fontSizeBody,
-              height: EchoUiSpec.lineHeightBody,
+              fontWeight: EchoUiSpec.fontWeightTitle,
             ),
-            const SizedBox(height: EchoUiSpec.spaceSm),
+            const SizedBox(height: EchoUiSpec.spaceMd),
+            for (final item in section.items) ...[
+              EchoText(
+                item,
+                fontSize: EchoUiSpec.fontSizeBody,
+                height: EchoUiSpec.lineHeightBody,
+              ),
+              const SizedBox(height: EchoUiSpec.spaceSm),
+            ],
+            const SizedBox(height: EchoUiSpec.spaceMd),
+          ]
+        else if (remoteContent.isNotEmpty)
+          EchoText(
+            remoteContent,
+            fontSize: EchoUiSpec.fontSizeBody,
+            height: EchoUiSpec.lineHeightBody,
+          )
+        else
+          for (final section in sections) ...[
+            EchoText(
+              section.title,
+              fontSize: EchoUiSpec.fontSizeBody,
+              fontWeight: EchoUiSpec.fontWeightTitle,
+            ),
+            const SizedBox(height: EchoUiSpec.spaceMd),
+            for (final item in section.items) ...[
+              EchoText(
+                item,
+                fontSize: EchoUiSpec.fontSizeBody,
+                height: EchoUiSpec.lineHeightBody,
+              ),
+              const SizedBox(height: EchoUiSpec.spaceSm),
+            ],
+            const SizedBox(height: EchoUiSpec.spaceMd),
           ],
-          const SizedBox(height: EchoUiSpec.spaceMd),
-        ],
+        if (!usedRemoteContent) ...[
         const SizedBox(height: EchoUiSpec.spaceMd),
         const EchoText(
           '联系我们',
@@ -186,6 +246,7 @@ class _AgreementPageState extends State<AgreementPage> {
             ],
           ),
         ),
+        ],
       ],
     );
   }

@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
+import '../core/platform_compatibility.dart';
+
 /// 按 Compose 的 NestedScrollConnection 语义折叠首页顶栏：
 /// 上滑时先消费位移让大标题折叠，折叠完才滚动内容；下滑时如果在内容顶部，
 /// 先把折叠的标题展开。内容不足一屏时不再强制滚动内容，也不会出现白底遮罩。
-class EchoTopBarScrollPhysics extends ClampingScrollPhysics {
+class EchoTopBarScrollPhysics extends BouncingScrollPhysics {
   const EchoTopBarScrollPhysics({
     required this.topBarState,
     this.onUserOffset,
@@ -14,6 +16,8 @@ class EchoTopBarScrollPhysics extends ClampingScrollPhysics {
   final MiuixTopAppBarState topBarState;
   final VoidCallback? onUserOffset;
 
+  ClampingScrollPhysics get _clamping => ClampingScrollPhysics(parent: parent);
+
   @override
   EchoTopBarScrollPhysics applyTo(ScrollPhysics? ancestor) {
     return EchoTopBarScrollPhysics(
@@ -21,6 +25,25 @@ class EchoTopBarScrollPhysics extends ClampingScrollPhysics {
       onUserOffset: onUserOffset,
       parent: buildParent(ancestor),
     );
+  }
+
+  @override
+  double applyBoundaryConditions(ScrollMetrics position, double value) {
+    if (PlatformCompatibility.instance.legacyUi) {
+      return _clamping.applyBoundaryConditions(position, value);
+    }
+    return super.applyBoundaryConditions(position, value);
+  }
+
+  @override
+  Simulation? createBallisticSimulation(
+    ScrollMetrics position,
+    double velocity,
+  ) {
+    if (PlatformCompatibility.instance.legacyUi) {
+      return _clamping.createBallisticSimulation(position, velocity);
+    }
+    return super.createBallisticSimulation(position, velocity);
   }
 
   @override
@@ -55,6 +78,9 @@ class EchoTopBarScrollPhysics extends ClampingScrollPhysics {
     // 短页面没有可滚动内容时丢弃余量，避免内容被强制滚动。
     if (position.maxScrollExtent <= position.minScrollExtent + 0.5) {
       return 0.0;
+    }
+    if (PlatformCompatibility.instance.legacyUi) {
+      return _clamping.applyPhysicsToUserOffset(position, remaining);
     }
     return super.applyPhysicsToUserOffset(position, remaining);
   }

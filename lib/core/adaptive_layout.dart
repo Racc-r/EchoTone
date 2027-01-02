@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'app_preferences.dart';
 import 'platform_compatibility.dart';
 
 /// 手机、窄分屏与平板窗口共用的响应式布局基线。
@@ -46,7 +47,8 @@ class AdaptiveLayout {
     BoxConstraints constraints,
   ) {
     final legacy = PlatformCompatibility.instance.legacyUi;
-    if (legacy || useSideNavigation(context, constraints)) {
+    final floatingEnabled = AppPreferences.instance.floatingNavigationEnabled;
+    if (legacy || !floatingEnabled || useSideNavigation(context, constraints)) {
       return EdgeInsets.zero;
     }
     final systemBottom = MediaQuery.viewPaddingOf(context).bottom;

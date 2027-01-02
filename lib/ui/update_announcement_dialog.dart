@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import '../core/announcement_store.dart';
+import '../core/platform_compatibility.dart';
 import 'echo_ui.dart';
 
 class UpdateAnnouncementDialog extends StatefulWidget {
@@ -213,7 +214,9 @@ Future<void> showUpdateAnnouncement(
   return showDialog<void>(
     context: context,
     barrierDismissible: false,
-    animationStyle: AnimationStyle.noAnimation,
+    animationStyle: PlatformCompatibility.instance.legacyUi
+        ? null
+        : AnimationStyle.noAnimation,
     routeSettings: const RouteSettings(name: 'UpdateAnnouncementDialog'),
     builder: (_) => UpdateAnnouncementDialog(enforceReading: enforceReading),
   );

@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import '../ui/echo_ui.dart';
 import 'app_version.dart';
 import 'native_fallback.dart';
+import 'platform_compatibility.dart';
 
 class _LogEntry {
   const _LogEntry(this.time, this.message);
@@ -676,7 +677,9 @@ class BugReportController with WidgetsBindingObserver {
       await showDialog<void>(
         context: context,
         barrierDismissible: false,
-        animationStyle: AnimationStyle.noAnimation,
+        animationStyle: PlatformCompatibility.instance.legacyUi
+            ? null
+            : AnimationStyle.noAnimation,
         routeSettings: const RouteSettings(name: 'AutoFeedbackDialog'),
         builder: (dialogContext) {
           return EchoDialogScaffold(

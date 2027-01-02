@@ -938,7 +938,9 @@ Future<bool?> showEchoConfirmDialog(
   return showDialog<bool>(
     context: context,
     barrierDismissible: false,
-    animationStyle: AnimationStyle.noAnimation,
+    animationStyle: PlatformCompatibility.instance.legacyUi
+        ? null
+        : AnimationStyle.noAnimation,
     routeSettings: RouteSettings(name: 'EchoConfirmDialog', arguments: title),
     builder: (context) => EchoConfirmDialog(
       icon: icon,
@@ -980,7 +982,9 @@ Future<T?> showEchoAlertDialog<T>(
   return showDialog<T>(
     context: context,
     barrierDismissible: barrierDismissible,
-    animationStyle: AnimationStyle.noAnimation,
+    animationStyle: PlatformCompatibility.instance.legacyUi
+        ? null
+        : AnimationStyle.noAnimation,
     routeSettings: RouteSettings(name: 'EchoAlertDialog', arguments: title),
     builder: (context) => EchoAlertDialog<T>(
       icon: icon,
@@ -1086,6 +1090,7 @@ class _EchoDialogTransitionState extends State<EchoDialogTransition>
 
   @override
   Widget build(BuildContext context) {
+    if (PlatformCompatibility.instance.legacyUi) return widget.child;
     return FadeTransition(
       opacity: _opacity,
       child: RepaintBoundary(

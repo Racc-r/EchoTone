@@ -112,8 +112,50 @@ class ConnectionHistoryStore {
       if (await file.exists()) {
         await file.delete();
       }
+      final owner = await _ownerFile();
+      if (await owner.exists()) {
+        await owner.delete();
+      }
     } catch (_) {
       // 清理失败不阻塞退出登录；下次写入会覆盖旧文件。
+    }
+  }
+
+  Future<File> _ownerFile() async {
+    final directory =
+        debugDirectory ?? await getApplicationDocumentsDirectory();
+    return File('${directory.path}/connection_history_owner.txt');
+  }
+
+  Future<String?> loadOwner() async {
+    try {
+      final file = await _ownerFile();
+      if (!await file.exists()) return null;
+      final value = (await file.readAsString()).trim();
+      return value.isEmpty ? null : value;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveOwner(String owner) async {
+    try {
+      final file = await _ownerFile();
+      await file.writeAsString(owner.trim(), flush: true);
+    } catch (_) {
+      // 归属标记保存失败不阻塞连接；下次登录会再次校正。
+    }
+  }
+
+  /// 用服务端返回的账号记录替换本地缓存（登录后恢复、关闭留存时清空）。
+  Future<void> replaceAll(Iterable<ConnectionHistoryRecord> records) async {
+    try {
+      final trimmed = records.take(maxRecords).toList();
+      final file = await _stateFile();
+      final encoded = jsonEncode(trimmed.map((item) => item.toJson()).toList());
+      await file.writeAsBytes(utf8.encode(encoded), flush: true);
+    } catch (_) {
+      // 缓存恢复失败不影响服务器端数据；下次登录重试。
     }
   }
 

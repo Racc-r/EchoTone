@@ -9,12 +9,14 @@ import '../account/api_client.dart';
 import '../core/account_username.dart';
 import '../core/adaptive_layout.dart';
 import '../core/native_fallback.dart';
+import '../core/platform_compatibility.dart';
 import '../core/verification_code.dart';
 import 'agreement_page.dart';
 import 'echo_layout.dart';
 import 'echo_symbol_icons.dart';
 import 'echo_ui.dart';
 import 'registration_profile_page.dart';
+import 'remote_share_panel.dart';
 
 /// 手机号或邮箱格式校验；后端账号标识以该格式预留。
 bool isValidAccountIdentifier(String value) {
@@ -187,7 +189,9 @@ class _AccountLoginPageState extends State<AccountLoginPage>
     super.initState();
     _switchIconController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 250),
+      duration: PlatformCompatibility.instance.legacyUi
+          ? Duration.zero
+          : const Duration(milliseconds: 250),
     );
     _switchRotation = CurvedAnimation(
       parent: _switchIconController,
@@ -210,9 +214,14 @@ class _AccountLoginPageState extends State<AccountLoginPage>
     });
     _switchIconController.forward(from: 0);
     _switchTimer?.cancel();
-    _switchTimer = Timer(const Duration(milliseconds: 500), () {
-      if (mounted) setState(() => _switching = false);
-    });
+    _switchTimer = Timer(
+      PlatformCompatibility.instance.legacyUi
+          ? Duration.zero
+          : const Duration(milliseconds: 500),
+      () {
+        if (mounted) setState(() => _switching = false);
+      },
+    );
   }
 
   Future<void> _loadConsent() async {
@@ -459,7 +468,9 @@ class _AccountLoginPageState extends State<AccountLoginPage>
                       ),
                     const SizedBox(height: EchoUiSpec.spaceLg),
                     AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 500),
+                      duration: PlatformCompatibility.instance.legacyUi
+                          ? Duration.zero
+                          : const Duration(milliseconds: 500),
                       transitionBuilder: (child, animation) {
                         final entering = child.key ==
                             ValueKey(
@@ -1581,13 +1592,13 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              MiuixTabRow(
+              EchoAnimatedTabRow(
                 tabs: const ['个人资料', '账号信息'],
                 selectedTabIndex: _tabIndex,
                 onTabSelected: (index) => setState(() => _tabIndex = index),
               ),
               const SizedBox(height: EchoUiSpec.cardGap),
-              IndexedStack(
+              EchoLazyIndexedStack(
                 index: _tabIndex,
                 children: [
                   _buildProfileTab(context),
@@ -1630,23 +1641,7 @@ class FriendsPage extends StatelessWidget {
             context,
             BoxConstraints.tight(MediaQuery.sizeOf(context)),
           ),
-          child: const EchoCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                EchoCardHeader(
-                  icon: Icons.group_outlined,
-                  title: '好友',
-                ),
-                SizedBox(height: EchoUiSpec.spaceLg),
-                EchoEmptyState(
-                  icon: Icons.group_outlined,
-                  title: '暂无好友',
-                  subtitle: '登录后可通过唯一用户 ID 添加好友。',
-                ),
-              ],
-            ),
-          ),
+          child: const FriendsSharePanel(),
         ),
       ),
     );

@@ -8,10 +8,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'core/adaptive_layout.dart';
 import 'core/announcement_store.dart';
+import 'core/app_preferences.dart';
+import 'core/app_restart.dart';
 import 'core/app_version.dart';
+import 'core/backend_content.dart';
 import 'core/back_gesture_settings.dart';
 import 'core/bug_report.dart';
 import 'core/content_audit.dart';
+import 'core/connection_history_service.dart';
 import 'core/connection_history_store.dart';
 import 'core/control_injection_controller.dart';
 import 'core/native_fallback.dart';
@@ -35,11 +39,15 @@ import 'remote/control_event.dart';
 import 'remote/screen_media_controller.dart';
 import 'account/account_controller.dart';
 import 'ui/account_profile.dart';
+import 'ui/backend_route_fallback_page.dart';
 import 'ui/echo_layout.dart';
 import 'ui/echo_ui.dart';
 import 'ui/echo_symbol_icons.dart';
+import 'ui/feedback_history_page.dart';
 import 'ui/feedback_pages.dart';
+import 'ui/official_announcements_page.dart';
 import 'ui/remote_share_panel.dart';
+import 'ui/system_notifications_page.dart';
 import 'ui/share_history_page.dart';
 import 'ui/update_announcement_dialog.dart';
 import 'widgets/echo_glass_navigation_bar.dart';
@@ -85,6 +93,7 @@ void main() {
         debugPrint('FlutterError: ${details.exception}');
       };
 
+      await AppPreferences.instance.initialize();
       await PlatformCompatibility.instance.ensureInitialized();
       await BackGestureSettings.instance.initialize();
       await MiuixGlassRendering.load();
@@ -213,10 +222,47 @@ Future<bool> _ensureAccount(BuildContext context) async {
 class RemoteControlApp extends StatelessWidget {
   const RemoteControlApp({super.key});
 
+  String _normalizeRouteName(String? raw) {
+    final value = (raw ?? '').trim();
+    if (value.isEmpty) return '/';
+    final uri = Uri.tryParse(value);
+    var path = uri?.path ?? value;
+    if (path.isEmpty) path = '/';
+    if (!path.startsWith('/')) path = '/$path';
+    while (path.length > 1 && path.endsWith('/')) {
+      path = path.substring(0, path.length - 1);
+    }
+    return path;
+  }
+
+  Route<dynamic>? _onGenerateRoute(RouteSettings settings) {
+    final path = _normalizeRouteName(settings.name);
+    final WidgetBuilder? builder = switch (path) {
+      '/notifications' || '/system-notifications' =>
+        (_) => const SystemNotificationsPage(),
+      '/feedback/records' || '/feedback-history' =>
+        (_) => const FeedbackHistoryPage(),
+      '/feedback' => (_) => const FeedbackHubPage(),
+      '/official-announcements' || '/announcements' =>
+        (_) => const OfficialAnnouncementsPage(),
+      '/recent-updates' || '/app/updates' =>
+        (_) => const RecentUpdatesPage(),
+      '/settings' => (_) => const _SettingsPage(),
+      '/connection-records' || '/share-history' =>
+        (_) => const ShareHistoryPage(),
+      _ => null,
+    };
+    return MaterialPageRoute<void>(
+      settings: settings,
+      builder: builder ?? (_) => BackendRouteFallbackPage(path: path),
+    );
+  }
+
   ThemeData _materialTheme(
     MiuixThemeData miuixTheme,
     bool predictiveBackEnabled,
   ) {
+    final compatibility = PlatformCompatibility.instance.legacyUi;
     return ThemeData(
       useMaterial3: true,
       fontFamily: 'MiSans',
@@ -227,18 +273,24 @@ class RemoteControlApp extends StatelessWidget {
         seedColor: miuixTheme.colors.primary,
         brightness: miuixTheme.brightness,
       ),
-      pageTransitionsTheme: PageTransitionsTheme(
-        builders: {
-          TargetPlatform.android: predictiveBackEnabled
-              ? const EchoPredictiveBackPageTransitionsBuilder()
-              : const EchoHyperOsPageTransitionsBuilder(),
-          TargetPlatform.iOS: const EchoHyperOsPageTransitionsBuilder(),
-          TargetPlatform.macOS: const EchoHyperOsPageTransitionsBuilder(),
-          TargetPlatform.fuchsia: const EchoHyperOsPageTransitionsBuilder(),
-          TargetPlatform.linux: const EchoHyperOsPageTransitionsBuilder(),
-          TargetPlatform.windows: const EchoHyperOsPageTransitionsBuilder(),
-        },
-      ),
+      // 低 Android 兼容模式使用 Android 原生页面转场；正常模式保留 EchoTone
+      // 自定义转场和预测性返回。
+      pageTransitionsTheme: compatibility
+          ? null
+          : PageTransitionsTheme(
+              builders: {
+                TargetPlatform.android: predictiveBackEnabled
+                    ? const EchoPredictiveBackPageTransitionsBuilder()
+                    : const EchoHyperOsPageTransitionsBuilder(),
+                TargetPlatform.iOS: const EchoHyperOsPageTransitionsBuilder(),
+                TargetPlatform.macOS: const EchoHyperOsPageTransitionsBuilder(),
+                TargetPlatform.fuchsia:
+                    const EchoHyperOsPageTransitionsBuilder(),
+                TargetPlatform.linux: const EchoHyperOsPageTransitionsBuilder(),
+                TargetPlatform.windows:
+                    const EchoHyperOsPageTransitionsBuilder(),
+              },
+            ),
     );
   }
 
@@ -250,8 +302,13 @@ class RemoteControlApp extends StatelessWidget {
         listenable: BackGestureSettings.instance,
         builder: (context, _) {
           final predictiveBackEnabled = BackGestureSettings.instance.isEnabled;
+          final baseMediaQuery = AdaptiveLayout.mediaQuery(context);
           return MediaQuery(
-            data: AdaptiveLayout.mediaQuery(context),
+            data: baseMediaQuery.copyWith(
+              disableAnimations:
+                  baseMediaQuery.disableAnimations ||
+                  PlatformCompatibility.instance.legacyUi,
+            ),
             child: MaterialApp(
               navigatorKey: NativeFallback.navigatorKey,
               navigatorObservers: [
@@ -271,6 +328,7 @@ class RemoteControlApp extends StatelessWidget {
               title: 'EchoTone',
               debugShowCheckedModeBanner: false,
               scrollBehavior: const EchoAdaptiveScrollBehavior(),
+              onGenerateRoute: _onGenerateRoute,
               theme: _materialTheme(
                 MiuixThemeData.light(),
                 predictiveBackEnabled,
@@ -363,6 +421,7 @@ class _HomePageState extends State<HomePage>
   }
 
   Timer? _permissionRefreshTimer;
+  Timer? _updateAutoCheckTimer;
   bool _permissionCheckInFlight = false;
   bool _projectionOpen = false;
   Size? _remoteScreenSize;
@@ -437,7 +496,7 @@ class _HomePageState extends State<HomePage>
     };
     _shareSession.onPeerConnected = (peer, {required incoming}) {
       unawaited(
-        ConnectionHistoryStore.instance.record(
+        ConnectionHistoryService.instance.record(
           peerName: peer.displayName,
           host: peer.host,
           port: peer.port,
@@ -479,7 +538,15 @@ class _HomePageState extends State<HomePage>
       if (!mounted) return;
       setState(() {});
     }));
-    unawaited(AccountController.instance.init());
+    unawaited(_initializeStartupServices());
+    _updateAutoCheckTimer = Timer(
+      const Duration(seconds: 10),
+      () => unawaited(_autoCheckForUpdate()),
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      NotificationController.onOpenRoute = _handleSystemRoute;
+      unawaited(NotificationController.instance.installRouteHandler());
+    });
     unawaited(
         NotificationController.instance.getInitialOpenShare().then((openShare) {
       if (!mounted || !openShare) return;
@@ -1350,6 +1417,30 @@ class _HomePageState extends State<HomePage>
     if (mounted) setState(() => _secondaryRouteActive = false);
   }
 
+  Future<void> _initializeStartupServices() async {
+    await BackendContentCenter.instance.initialize();
+    await ConnectionHistoryService.instance.initialize();
+    await AccountController.instance.init();
+  }
+
+  Future<void> _autoCheckForUpdate() async {
+    final release = await UpdateChecker.check();
+    if (!mounted || release == null) return;
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    if (!mounted) return;
+    await showUpdateAvailableDialog(context, release);
+  }
+
+  void _handleSystemRoute(String rawPath) {
+    final value = rawPath.trim();
+    if (value.isEmpty) return;
+    final path = value.startsWith('/') ? value : '/$value';
+    final navigator = NativeFallback.navigatorKey.currentState;
+    if (navigator != null) {
+      unawaited(navigator.pushNamed(path));
+    }
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
@@ -1359,6 +1450,7 @@ class _HomePageState extends State<HomePage>
     _topBarBehavior.state.dispose();
     _uiRefreshTimer?.cancel();
     _permissionRefreshTimer?.cancel();
+    _updateAutoCheckTimer?.cancel();
     _screenReconnectTimer?.cancel();
     _hostControlDisconnectTimer?.cancel();
     _ble.dispose();
@@ -1370,6 +1462,7 @@ class _HomePageState extends State<HomePage>
     _codeController.dispose();
     _manualControlController.dispose();
     _navBackdrop.dispose();
+    BackendContentCenter.instance.shutdown();
     super.dispose();
   }
 
@@ -1436,6 +1529,8 @@ class _HomePageState extends State<HomePage>
       builder: (context, constraints) {
         final useRail = AdaptiveLayout.useSideNavigation(context, constraints);
         final legacyUi = PlatformCompatibility.instance.legacyUi;
+        final useClassicNav =
+            legacyUi || !AppPreferences.instance.floatingNavigationEnabled;
         final navTheme = MiuixTheme.of(context);
 
         final Widget legacyNavigation = NavigationBar(
@@ -1559,7 +1654,7 @@ class _HomePageState extends State<HomePage>
                   ),
           ),
           snackbarHost: NativeFallback.buildSnackbarHost(),
-          bottomBar: useRail ? null : (legacyUi ? legacyNavigation : null),
+          bottomBar: useRail ? null : (useClassicNav ? legacyNavigation : null),
           content: (padding) {
             Widget buildBody(BoxConstraints bodyConstraints) {
               return ColoredBox(
@@ -1567,7 +1662,7 @@ class _HomePageState extends State<HomePage>
                 child: EchoResponsiveBody(
                   scaffoldPadding: padding,
                   constraints: bodyConstraints,
-                  extendBehindBottomBar: !useRail && !legacyUi,
+                  extendBehindBottomBar: !useRail && !useClassicNav,
                   child: Listener(
                     behavior: HitTestBehavior.translucent,
                     onPointerUp: (_) => _settleTopBar(),
@@ -1733,7 +1828,7 @@ class _HomePageState extends State<HomePage>
                     ],
                   );
 
-            if (!useRail && legacyUi) {
+            if (!useRail && useClassicNav) {
               return buildBody(constraints);
             }
 
@@ -1994,6 +2089,16 @@ class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
     }
 
     _entryMotionFallback?.cancel();
+    if (PlatformCompatibility.instance.legacyUi) {
+      controller.stop();
+      controller.value = active ? 1 : 0;
+      setState(() {
+        _opening = active;
+        _entryButtonVisible = active;
+        _entryAnimating = false;
+      });
+      return;
+    }
     setState(() {
       _opening = active;
       _entryAnimating = true;
@@ -3038,14 +3143,14 @@ class _ShareWorkspacePageState extends State<_ShareWorkspacePage> {
             scaffoldPadding: padding,
             constraints: constraints,
             child: EchoTabSection(
-              tabs: const ['局域网', '远程', '消息'],
+              tabs: const ['局域网', '好友', '消息'],
               selectedIndex: _sectionIndex,
               onSelected: (index) => setState(() => _sectionIndex = index),
               child: EchoLazyIndexedStack(
                 index: _sectionIndex,
                 children: [
                   _PeerPanel(session: widget.session),
-                  const RemoteSharePanel(),
+                  const FriendsRemoteTab(),
                   _MessagePanel(
                     session: widget.session,
                     snackbarHostState: _snackbarHostState,
@@ -3506,8 +3611,13 @@ class _PairingCard extends StatefulWidget {
 class _PairingCardState extends State<_PairingCard>
     with SingleTickerProviderStateMixin {
   // 只调整配对方式切换动画；登录方式切换保持 account_profile.dart 原速率。
-  static const _switchIconDuration = Duration(milliseconds: 320);
-  static const _switchContentDuration = Duration(milliseconds: 650);
+  // 低 Android 兼容模式下关闭切换动画。
+  Duration get _switchIconDuration => PlatformCompatibility.instance.legacyUi
+      ? Duration.zero
+      : const Duration(milliseconds: 320);
+  Duration get _switchContentDuration => PlatformCompatibility.instance.legacyUi
+      ? Duration.zero
+      : const Duration(milliseconds: 650);
   late final AnimationController _switchIconController;
   late final CurvedAnimation _switchRotation;
   Timer? _switchTimer;
@@ -4391,15 +4501,27 @@ class _ProfileTabState extends State<ProfileTab> {
   final ScrollController _scrollController = ScrollController();
   EchoAccountProfile? _profile;
   bool _loading = false;
+  bool _agreementChecking = false;
 
   @override
   void initState() {
     super.initState();
     AccountController.instance.addListener(_onAccountChanged);
+    BackendContentCenter.instance.addListener(_onContentChanged);
     _profile = AccountController.instance.user == null
         ? null
         : EchoAccountProfile.fromUser(AccountController.instance.user!);
-    unawaited(_checkForUpdate());
+    if (widget.active) {
+      unawaited(_checkAgreementOnEnter());
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant ProfileTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active && !oldWidget.active) {
+      unawaited(_checkAgreementOnEnter());
+    }
   }
 
   void _onAccountChanged() {
@@ -4409,19 +4531,60 @@ class _ProfileTabState extends State<ProfileTab> {
         _profile = user == null ? null : EchoAccountProfile.fromUser(user));
   }
 
-  Future<void> _checkForUpdate() async {
-    final release = await UpdateChecker.check();
-    if (!mounted || release == null) return;
-    await Future<void>.delayed(const Duration(milliseconds: 350));
-    if (!mounted) return;
-    await showUpdateAvailableDialog(context, release);
+  void _onContentChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
     AccountController.instance.removeListener(_onAccountChanged);
+    BackendContentCenter.instance.removeListener(_onContentChanged);
     _scrollController.dispose();
     super.dispose();
+  }
+
+  Future<void> _checkAgreementOnEnter() async {
+    if (_agreementChecking) return;
+    final account = AccountController.instance;
+    if (!account.isLoggedIn || account.localSession) return;
+    final user = account.user;
+    if (user == null) return;
+    final accountKey = user.id.isNotEmpty ? user.id : user.username;
+    if (accountKey.isEmpty) return;
+    _agreementChecking = true;
+    try {
+      final document = await BackendServices.fetchAgreement();
+      if (!mounted || document == null || document.version.isEmpty) return;
+      final accepted =
+          AppPreferences.instance.acceptedAgreementVersion(accountKey);
+      if (accepted == document.version) return;
+      final agreed = await showEchoConfirmDialog(
+        context,
+        title: '注册协议更新',
+        message: '《EchoTone用户注册协议》内容有更新，是否同意？\n\n如不同意，将退出当前账号。',
+        confirmText: '同意',
+        cancelText: '不同意',
+        icon: Icons.description_outlined,
+      );
+      if (!mounted) return;
+      if (agreed == true) {
+        await AppPreferences.instance.acceptAgreement(
+          accountKey,
+          document.version,
+        );
+        try {
+          await BackendServices.acceptAgreement(document.version);
+        } catch (_) {
+          // 本地已记录同意，服务端确认失败不阻塞用户继续使用。
+        }
+      } else {
+        await account.logout();
+      }
+    } catch (_) {
+      // 协议接口不可用时不打扰用户，保留现有登录状态。
+    } finally {
+      _agreementChecking = false;
+    }
   }
 
   Future<bool> _openLogin() async {
@@ -4439,6 +4602,7 @@ class _ProfileTabState extends State<ProfileTab> {
       _profile = result;
       _loading = false;
     });
+    unawaited(_checkAgreementOnEnter());
     return true;
   }
 
@@ -4456,11 +4620,11 @@ class _ProfileTabState extends State<ProfileTab> {
     }
   }
 
-  void _openFriends() {
+  void _openSystemNotifications() {
     Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
-        settings: const RouteSettings(name: 'FriendsPage'),
-        builder: (context) => const FriendsPage(),
+        settings: const RouteSettings(name: 'SystemNotificationsPage'),
+        builder: (context) => const SystemNotificationsPage(),
       ),
     );
   }
@@ -4486,7 +4650,9 @@ class _ProfileTabState extends State<ProfileTab> {
   Future<void> _showRewardDialog() {
     return showDialog<void>(
       context: context,
-      animationStyle: AnimationStyle.noAnimation,
+      animationStyle: PlatformCompatibility.instance.legacyUi
+          ? null
+          : AnimationStyle.noAnimation,
       routeSettings: const RouteSettings(name: 'RewardDialog'),
       builder: (dialogContext) {
         return EchoDialogScaffold(
@@ -4689,8 +4855,8 @@ class _ProfileTabState extends State<ProfileTab> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       MiuixArrowPreference(
-                        title: '分享记录',
-                        summary: '查看分享连接记录',
+                        title: '连接记录',
+                        summary: '查看连接记录',
                         startAction: EchoIcon(
                           icon: Icons.history_outlined,
                           vectorOverride: EchoSymbolIcons.browsingHistory,
@@ -4700,14 +4866,18 @@ class _ProfileTabState extends State<ProfileTab> {
                         onClick: _openShareHistory,
                       ),
                       MiuixArrowPreference(
-                        title: '好友',
+                        title: '系统通知',
+                        summary: '查看系统通知与提醒',
                         startAction: EchoIcon(
-                          icon: Icons.group_outlined,
-                          vectorOverride: EchoSymbolIcons.community,
+                          icon: Icons.notifications_outlined,
                           size: EchoUiSpec.iconSizeCard,
                           selected: true,
                         ),
-                        onClick: _profile == null ? null : _openFriends,
+                        endActions: [
+                          if (BackendContentCenter.instance.unreadNotifications > 0)
+                            const MiuixBadge(),
+                        ],
+                        onClick: _openSystemNotifications,
                       ),
                       MiuixArrowPreference(
                         title: '设置',
@@ -4743,7 +4913,9 @@ class _SettingsPageState extends State<_SettingsPage> {
   @override
   void initState() {
     super.initState();
-    unawaited(_backGestureSettings.refreshNavigationMode());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_backGestureSettings.refreshNavigationMode());
+    });
   }
 
   Future<void> _checkForUpdate() async {
@@ -4780,6 +4952,7 @@ class _SettingsPageState extends State<_SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final compatibility = PlatformCompatibility.instance.legacyUi;
     return MiuixScaffold(
       topBar: EchoSmallTopAppBar(
         title: '设置',
@@ -4803,15 +4976,29 @@ class _SettingsPageState extends State<_SettingsPage> {
             BoxConstraints.tight(MediaQuery.sizeOf(context)),
           ),
           child: ListenableBuilder(
-            listenable: _backGestureSettings,
+            listenable: Listenable.merge(<Listenable>[
+              _backGestureSettings,
+              AppPreferences.instance,
+              ConnectionHistoryService.instance,
+              BackendContentCenter.instance,
+            ]),
             builder: (context, _) {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (_backGestureSettings.showSwitch) ...[
-                    _buildPredictiveBackCard(context),
+                  _buildLowAndroidCompatibilityCard(context),
+                  _buildLowAndroidCompatibilityNote(context),
+                  const SizedBox(height: EchoUiSpec.cardGap),
+                  if (!compatibility) ...[
+                    _buildFloatingNavigationCard(context),
                     const SizedBox(height: EchoUiSpec.cardGap),
+                    if (_backGestureSettings.showSwitch) ...[
+                      _buildPredictiveBackCard(context),
+                      const SizedBox(height: EchoUiSpec.cardGap),
+                    ],
                   ],
+                  _buildConnectionRecordRetentionCard(context),
+                  const SizedBox(height: EchoUiSpec.cardGap),
                   _buildFeedbackCard(context),
                   const SizedBox(height: EchoUiSpec.cardGap),
                   _buildAnnouncementCard(context),
@@ -4822,6 +5009,163 @@ class _SettingsPageState extends State<_SettingsPage> {
             },
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildSwitchCard({
+    required String title,
+    String? subtitle,
+    required bool value,
+    required ValueChanged<bool>? onChanged,
+  }) {
+    return EchoCard(
+      onPressed: onChanged == null ? null : () => onChanged(!value),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: EchoText(
+                  title,
+                  fontSize: 16,
+                  fontWeight: EchoUiSpec.fontWeightTitle,
+                ),
+              ),
+              MiuixSwitch(value: value, onChanged: onChanged),
+            ],
+          ),
+          if (subtitle != null && subtitle.isNotEmpty) ...[
+            const SizedBox(height: EchoUiSpec.spaceSm),
+            EchoText(
+              subtitle,
+              color: MiuixTheme.of(context).colors.onSurfaceVariantSummary,
+              fontSize: EchoUiSpec.fontSizeCaption,
+              height: EchoUiSpec.lineHeightBody,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLowAndroidCompatibilityCard(BuildContext context) {
+    final forced = PlatformCompatibility.instance.compatibilityForced;
+    final value =
+        forced || AppPreferences.instance.lowAndroidCompatibilityMode;
+    return _buildSwitchCard(
+      title: '低Android版本兼容模式',
+      subtitle: '*该调整需在软件重启后生效。',
+      value: value,
+      onChanged: forced
+          ? null
+          : (next) => unawaited(_toggleLowAndroidCompatibility(next)),
+    );
+  }
+
+  Widget _buildLowAndroidCompatibilityNote(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        EchoUiSpec.spaceMd,
+        EchoUiSpec.spaceSm,
+        EchoUiSpec.spaceMd,
+        0,
+      ),
+      child: EchoText(
+        'Android 9及以下版本强制启用，如您在使用过程中遇到卡顿及显示等问题，也可尝试开启。',
+        color: MiuixTheme.of(context).colors.onSurfaceVariantSummary,
+        fontSize: EchoUiSpec.fontSizeFootnote,
+        height: EchoUiSpec.lineHeightBody,
+      ),
+    );
+  }
+
+  Future<void> _toggleLowAndroidCompatibility(bool value) async {
+    if (PlatformCompatibility.instance.compatibilityForced) return;
+    final confirmed = await showEchoConfirmDialog(
+      context,
+      title: '需要重新启动',
+      message: value
+          ? '开启低Android版本兼容模式后需要重新启动软件才能生效。'
+          : '关闭低Android版本兼容模式后需要重新启动软件才能生效。',
+      confirmText: '确定',
+      cancelText: '取消',
+    );
+    if (confirmed != true || !mounted) return;
+    await AppPreferences.instance.setLowAndroidCompatibilityMode(value);
+    if (!mounted) return;
+    final restarted = await AppRestart.restart();
+    if (!restarted && mounted) {
+      await showEchoAlertDialog(
+        context,
+        title: '无法自动重启',
+        message: '设置已保存，请手动关闭并重新打开软件使兼容模式生效。',
+        actionText: '知道了',
+        icon: Icons.restart_alt_outlined,
+      );
+    }
+  }
+
+  Widget _buildFloatingNavigationCard(BuildContext context) {
+    return _buildSwitchCard(
+      title: '悬浮导航栏',
+      subtitle: '*该调整需在软件重启后生效。',
+      value: AppPreferences.instance.floatingNavigationEnabled,
+      onChanged: (value) =>
+          unawaited(AppPreferences.instance.setFloatingNavigationEnabled(value)),
+    );
+  }
+
+  Widget _buildConnectionRecordRetentionCard(BuildContext context) {
+    final service = ConnectionHistoryService.instance;
+    return _buildSwitchCard(
+      title: '保留局域网连接记录',
+      subtitle: service.available ? null : '本地账号或未登录时默认关闭，登录后端账号后可用。',
+      value: service.enabled,
+      onChanged: service.available
+          ? (value) => unawaited(_toggleConnectionRecordRetention(value))
+          : null,
+    );
+  }
+
+  Future<void> _toggleConnectionRecordRetention(bool value) async {
+    final saved = await ConnectionHistoryService.instance.setEnabled(value);
+    if (!saved && mounted) {
+      await showEchoAlertDialog(
+        context,
+        title: '设置失败',
+        message: '暂时无法保存连接记录留存设置，请检查网络后重试。',
+        actionText: '知道了',
+        icon: Icons.cloud_off_outlined,
+      );
+    }
+  }
+
+  void _openFeedbackHistory() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        settings: const RouteSettings(name: 'FeedbackHistoryPage'),
+        builder: (_) => const FeedbackHistoryPage(),
+      ),
+    );
+  }
+
+  void _openOfficialAnnouncements() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        settings: const RouteSettings(name: 'OfficialAnnouncementsPage'),
+        builder: (_) => const OfficialAnnouncementsPage(),
+      ),
+    );
+  }
+
+  void _openRecentUpdates() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        settings: const RouteSettings(name: 'RecentUpdatesPage'),
+        builder: (_) => const RecentUpdatesPage(),
       ),
     );
   }
@@ -4852,6 +5196,7 @@ class _SettingsPageState extends State<_SettingsPage> {
   }
 
   Widget _buildFeedbackCard(BuildContext context) {
+    final unread = BackendContentCenter.instance.unreadFeedback;
     return EchoCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -4887,6 +5232,28 @@ class _SettingsPageState extends State<_SettingsPage> {
               ),
             ),
           ),
+          const SizedBox(height: EchoUiSpec.spaceMd),
+          SizedBox(
+            width: double.infinity,
+            child: EchoButton(
+              onPressed: _openFeedbackHistory,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const EchoIcon(
+                    icon: Icons.history_outlined,
+                    size: EchoUiSpec.iconSizeButton,
+                  ),
+                  const SizedBox(width: EchoUiSpec.spaceSm),
+                  const EchoText('查看反馈记录'),
+                  if (unread > 0) ...[
+                    const SizedBox(width: 6),
+                    const MiuixBadge(),
+                  ],
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -4894,35 +5261,15 @@ class _SettingsPageState extends State<_SettingsPage> {
 
   Widget _buildAnnouncementCard(BuildContext context) {
     return EchoCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const EchoCardHeader(
-            icon: Icons.campaign_outlined,
-            title: '更新公告',
-            subtitle: '查看本次版本的更新说明。',
-          ),
-          const SizedBox(height: EchoUiSpec.spaceLg),
-          SizedBox(
-            width: double.infinity,
-            child: EchoButton(
-              onPressed: () =>
-                  showUpdateAnnouncement(context, enforceReading: false),
-              colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  EchoIcon(
-                    icon: Icons.campaign_outlined,
-                    size: EchoUiSpec.iconSizeButton,
-                  ),
-                  SizedBox(width: EchoUiSpec.spaceSm),
-                  EchoText('查看公告内容'),
-                ],
-              ),
-            ),
-          ),
-        ],
+      onPressed: _openOfficialAnnouncements,
+      child: const EchoCardHeader(
+        icon: Icons.campaign_outlined,
+        title: '官方公告',
+        subtitle: '查看最新官方公告',
+        trailing: EchoIcon(
+          icon: Icons.chevron_right,
+          size: EchoUiSpec.iconSizeButton,
+        ),
       ),
     );
   }
@@ -4959,6 +5306,24 @@ class _SettingsPageState extends State<_SettingsPage> {
                     ),
                   const SizedBox(width: EchoUiSpec.spaceSm),
                   EchoText(_checkingUpdate ? '检测中…' : '检测版本升级'),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: EchoUiSpec.spaceMd),
+          SizedBox(
+            width: double.infinity,
+            child: EchoButton(
+              onPressed: _openRecentUpdates,
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  EchoIcon(
+                    icon: Icons.history_outlined,
+                    size: EchoUiSpec.iconSizeButton,
+                  ),
+                  SizedBox(width: EchoUiSpec.spaceSm),
+                  EchoText('查看近期更新'),
                 ],
               ),
             ),

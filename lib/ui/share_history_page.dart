@@ -41,7 +41,7 @@ class _ShareHistoryPageState extends State<ShareHistoryPage> {
   Widget build(BuildContext context) {
     return MiuixScaffold(
       topBar: EchoSmallTopAppBar(
-        title: '分享记录',
+        title: '连接记录',
         navigationIcon: IconButton(
           tooltip: '返回',
           onPressed: () => Navigator.of(context).maybePop(),
@@ -66,7 +66,7 @@ class _ShareHistoryPageState extends State<ShareHistoryPage> {
               if (snapshot.hasError) {
                 return const _HistoryMessage(
                   icon: Icons.error_outline,
-                  title: '暂时无法读取分享记录',
+                  title: '暂时无法读取连接记录',
                   subtitle: '请稍后下拉刷新或重新进入本页。',
                 );
               }
@@ -82,8 +82,8 @@ class _ShareHistoryPageState extends State<ShareHistoryPage> {
                     EchoCard(
                       child: EchoEmptyState(
                         icon: Icons.history_outlined,
-                        title: '暂无分享连接记录',
-                        subtitle: '与局域网设备或好友建立分享连接后，记录会显示在这里。',
+                        title: '暂无连接记录',
+                        subtitle: '与局域网设备或好友建立连接后，记录会显示在这里。',
                       ),
                     ),
                   ],
