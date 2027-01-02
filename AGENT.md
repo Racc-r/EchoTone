@@ -1067,6 +1067,28 @@ Debug 私有 Release 处理：
 - 提交：公开 `418f71c`（修复） / `b8a561f`（版本） / `3e5d8fb`（账号门槛确认记录）；私有 `c19f5d8` / `0b47272` / `7e688b2`。
 - 待验收：仍需真机验证长距离拖动、不同分屏/旋转场景、连续点击和 Windows 端主控输入是否恢复跟手；如仍异常，需要同时提供主控端与被控端日志及远端画面尺寸。
 
+### 9.30 2027-01-03 Windows 连接二级页、控制配对切换与底栏 Compose 重写（原版本重打包）
+
+- 用户要求本轮全部做完后一起重新打包、不升版本：Release 仍为 `BETA-0.2.0.2-270103.0.1` / versionCode 202；Debug 保持 `BETA-0.2.0.0-1.0.1` / 200，本轮未构建 Debug。
+- 分享页 Windows 连接入口与二级页：
+  - 局域网卡片的「本机」下方新增 `Windows设备连接` 入口；未连接时蓝色底白色电脑图标，连接后为蓝色电脑图标 + 右下角手机徽标，标题改为 `您已连接至Windows设备`。
+  - 新增 `WindowsConnectPage` 二级页，顶部标题 `Windows设备连接`，导航 `局域网连接` / `手动连接`；局域网 tab 只列 Windows 设备，空态文案在局域网空态原文后追加 `若无法发现Windows设备则需切换至手动连接，完成连接后请退出至上一页面进行分享。`。
+  - 手动连接 tab 卡片标题 `手动连接Windows设备`，副标题 `若无法发现Windows设备，请填写对应设备的「IP:端口」进行连接。`，连接按钮文字 `连接设备`，输入提示为分享默认端口 47831；原 `Windows设备需要先……` 提示删除。连接成功后在表单下方显示已连接样式设备卡。
+  - 分享页原手动连接卡片移除；所有 Windows 发现/手动连接统一在二级页完成。局域网 tab 与上级局域网卡片都会显示 `已手动连接，详情请查看手动连接页。` 的已连接样式卡片。
+- 控制页 `验证码配对` 卡片：
+  - 标题下方新增与登录方式切换同款图标按钮和文字 `可切换手动配对` / `可切换验证码配对`；图标旋转、内容 AnimatedSwitcher 使用同款 500ms/250ms 与缓动时序。
+  - 切换后标题 `验证码配对` ↔ `手动配对`，字段区在验证码输入与手动连接区之间切换；手动区显示 `手动连接Windows设备` 和输入提示 `默认控制端口47821`；删除旧“可选……”整段文案。
+  - 副标题追加 `若无法发现Windows设备，请切换为手动配对，填写对应设备的「IP:端口」进行连接。`；发现失败提示同步改为手动配对说明。
+  - 用户消息中写的端口 `47281` 按笔误处理，沿用协议现有默认端口：控制 47821、分享 47831；如 Windows 端实际变更需同时改协议。
+- 底栏（当前应用使用的三入口实色底栏）按 compose-miuix-ui/miuix v0.9.5-rc08 的 `GlassNavigationBar.kt`、`NavigationDragTarget.kt`、`GlassMotion.kt`、`GlassNavigationIndicator.kt`、`GlassPress.kt` 重写：
+  - 移除上一轮跟手阶段直接同步位置，恢复两条 `navDragFollow` 临界阻尼弹簧；拖动槽宽在按下时冻结，跨项使用前后缘不同弹簧，松手保留速度回弹。
+  - 动画目标与 Compose 一样做相等检查，目标不变不重启弹簧；指示器按压填色改用 `navPressEnter` / `navPressExit` 弹簧，项目按压缩放和 150ms 按压淡出/文字着色按 Compose 时序。
+  - 项目改为 Compose 同款 Tab 语义、Focus 和 Enter/NumPadEnter/空格松开激活；移除 `isAction`（Compose 无此字段）和 `GlassInteractive` 焦点边框。
+  - 项目图标基准 25、水平内边距 5；拖动阈值优先读取平台 `DeviceGestureSettings.touchSlop`（Android 缺省回退 8dp），与 Compose `viewConfiguration.touchSlop` 对齐；底部图标 25、选中蓝色、MiSans 400、实色白底等既有偏好保留；当前应用未使用 `trailingAction`，无新公告/新 Release。
+- 测试：`flutter test -j 1` 93/93 通过；新增回归覆盖 Windows 连接二级页、控制页配对方式切换和底栏长按来回拖动后松手选中断续；`flutter analyze` 34 条既有 info/warning、无 error；`git diff --check` 通过。
+- 构建：Release APK 构建成功（47.1 秒）；`/sdcard/Download/DSH-Go/EchoTone-BETA-0.2.0.2-270103.0.1.apk`，38,466,134 字节，SHA-256 `29bec69ecb2e04c0a322f26171ebdd2bb7e94d34ebab25cc6af007f53f5e3853`；`aapt2 dump badging` 确认 versionCode 202 / versionName `BETA-0.2.0.2-270103.0.1`，v2 签名校验通过；构建后已还原 `jniLibs`。该文件覆盖此前同版本旧 APK。
+- 提交：公开 `6405394` / 私有 `76ab672`（代码）；本记录随文档提交一并推送。
+- 待验收：真机复核 Windows 连接二级页、手动/验证码配对切换动画，以及底栏长按跟手、快速甩动回弹和帧率。因恢复跟手弹簧、移除直接同步，上一轮性能优化效果需真机重测；底栏不传 `trailingAction`，该项现有可选功能本轮未改。
 ## 10. 测试与验收清单
 
 ### 10.1 提交前检查
