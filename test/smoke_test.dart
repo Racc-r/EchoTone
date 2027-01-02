@@ -190,6 +190,22 @@ void main() {
     }
   });
 
+  testWidgets('局域网权限说明弹窗文案与按钮正确', (tester) async {
+    await tester.pumpWidget(const RemoteControlApp());
+    // 首次进入/自动请求路径不应弹说明弹窗。
+    expect(find.text('局域网权限说明'), findsNothing);
+    final context = tester.element(find.byType(Navigator).first);
+    unawaited(showLanPermissionExplanationDialog(context));
+    await tester.pump();
+
+    expect(find.text('局域网权限说明'), findsOneWidget);
+    expect(find.text(lanPermissionExplanationMessage), findsOneWidget);
+    expect(find.text('取消'), findsOneWidget);
+    expect(find.text('开始授权'), findsOneWidget);
+
+    await tester.tap(find.text('取消'));
+    await tester.pump();
+  });
 
   testWidgets('底栏长按来回拖动和松手选中断续正常', (tester) async {
     tester.view.physicalSize = const Size(400, 800);
@@ -225,6 +241,19 @@ void main() {
     await tester.pumpWidget(const RemoteControlApp());
     expect(find.text('验证码配对'), findsOneWidget);
     expect(find.text('可切换手动配对'), findsOneWidget);
+    expect(
+      find.textContaining('需获取网络及定位权限才可使用'),
+      findsNothing,
+    );
+    double toggleRight(String label) => tester
+        .getRect(
+          find.ancestor(
+            of: find.text(label),
+            matching: find.byType(EchoButton),
+          ),
+        )
+        .right;
+    final toggleRightBefore = toggleRight('可切换手动配对');
 
     await tester.tap(find.text('可切换手动配对'));
     await tester.pump();
@@ -232,7 +261,11 @@ void main() {
 
     expect(find.text('手动配对'), findsOneWidget);
     expect(find.text('可切换验证码配对'), findsOneWidget);
-    expect(find.text('手动连接Windows设备'), findsOneWidget);
+    expect(
+      (toggleRight('可切换验证码配对') - toggleRightBefore).abs(),
+      lessThan(0.5),
+    );
+    expect(find.text('手动连接Windows设备'), findsNothing);
     expect(
       find.byWidgetPredicate(
         (widget) =>

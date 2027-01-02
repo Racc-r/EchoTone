@@ -951,6 +951,22 @@ Future<bool?> showEchoConfirmDialog(
   );
 }
 
+/// 局域网权限说明正文：旧配对卡副标题中的权限说明移到这里。
+const String lanPermissionExplanationMessage =
+    '局域网连接\n需获取网络及定位权限才可使用：网络与定位均用于发现同一 Wi-Fi 或近距离配对设备。';
+
+/// 使用中检测到缺少局域网权限时，先展示说明弹窗，再进入系统授权。
+Future<bool> showLanPermissionExplanationDialog(BuildContext context) async {
+  return await showEchoConfirmDialog(
+        context,
+        title: '局域网权限说明',
+        message: lanPermissionExplanationMessage,
+        confirmText: '开始授权',
+        cancelText: '取消',
+      ) ??
+      false;
+}
+
 /// MIUIX 风格单按钮提示弹窗。
 Future<T?> showEchoAlertDialog<T>(
   BuildContext context, {

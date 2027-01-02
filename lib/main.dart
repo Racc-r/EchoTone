@@ -46,6 +46,21 @@ import 'widgets/echo_glass_navigation_bar.dart';
 import 'widgets/echo_page_transitions.dart';
 import 'widgets/echo_top_bar_scroll_physics.dart';
 
+/// 用户主动使用功能时，若缺少局域网权限，先弹说明再进入系统授权。
+Future<bool> _confirmLanPermissionReason(
+  BuildContext context,
+  PermissionGuard permissions,
+) async {
+  try {
+    if (await permissions.checkDiscovery()) return true;
+  } catch (_) {
+    // 权限状态查询失败时沿用原流程，让后续系统授权入口自行处理。
+    return true;
+  }
+  if (!context.mounted) return false;
+  return showLanPermissionExplanationDialog(context);
+}
+
 void main() {
   final report = BugReportController.instance;
 
@@ -540,6 +555,7 @@ class _HomePageState extends State<HomePage>
   }
 
   Future<void> _ensureDiscovery() async {
+    if (!await _confirmLanPermissionReason(context, _permissions)) return;
     bool ready = false;
     try {
       ready = await _permissions.ensureDiscovery();
@@ -2052,6 +2068,8 @@ class _ShareTabState extends State<ShareTab> with TickerProviderStateMixin {
   Future<void> _startShare() async {
     if (_shareActionBusy || _entryAnimating) return;
     if (!await _ensureAccount(context) || !mounted) return;
+    if (!await _confirmLanPermissionReason(context, _permissions)) return;
+    if (!mounted) return;
     final discoveryReady = await _permissions.ensureDiscovery();
     if (!discoveryReady || !mounted) {
       if (mounted) {
@@ -2510,7 +2528,7 @@ class _WindowsConnectEntryCard extends StatelessWidget {
             height: EchoUiSpec.leadingBoxSize,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: connected ? colors.surfaceContainerHigh : primary,
+              color: colors.surfaceContainerHigh,
               borderRadius: BorderRadius.circular(EchoUiSpec.chipCornerRadius),
             ),
             child: Stack(
@@ -3561,14 +3579,10 @@ class _PairingCardState extends State<_PairingCard>
   Widget build(BuildContext context) {
     final colors = MiuixTheme.of(context).colors;
     final manualMode = widget.manualMode;
-    final titleKey = ValueKey(manualMode
-        ? 'pairing-title-manual'
-        : 'pairing-title-code');
     final fieldKey = ValueKey(manualMode
         ? 'pairing-field-manual'
         : 'pairing-field-code');
     const subtitle =
-        '需获取网络及定位权限才可使用：网络与定位均用于发现同一 Wi-Fi 或近距离配对设备。'
         '若无法发现Windows设备，请切换为手动配对，填写对应设备的「IP:端口」进行连接。';
     return EchoCard(
       child: Column(
@@ -3600,26 +3614,16 @@ class _PairingCardState extends State<_PairingCard>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 4,
-                      runSpacing: 2,
+                    Row(
                       children: [
-                        AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 500),
-                          transitionBuilder: (child, animation) =>
-                              _modeTransition(
-                            child,
-                            animation,
-                            currentKey: titleKey,
-                          ),
+                        Expanded(
                           child: EchoText(
                             manualMode ? '手动配对' : '验证码配对',
-                            key: titleKey,
                             fontSize: EchoUiSpec.fontSizeBody,
                             fontWeight: EchoUiSpec.fontWeightTitle,
                           ),
                         ),
+                        const SizedBox(width: 4),
                         EchoButton(
                           onPressed: _switching ? null : _toggleMode,
                           compact: true,
@@ -3674,31 +3678,20 @@ class _PairingCardState extends State<_PairingCard>
               currentKey: fieldKey,
             ),
             child: manualMode
-                ? Column(
+                ? MiuixTextField(
                     key: fieldKey,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const EchoText(
-                        '手动连接Windows设备',
-                        fontSize: EchoUiSpec.fontSizeBody,
-                        fontWeight: EchoUiSpec.fontWeightTitle,
-                      ),
-                      const SizedBox(height: EchoUiSpec.spaceSm),
-                      MiuixTextField(
-                        controller: widget.manualAddressController,
-                        keyboardType: TextInputType.url,
-                        label:
-                            '默认控制端口${ControlSession.servicePort}',
-                        useLabelAsPlaceholder: true,
-                        leadingIcon: const Padding(
-                          padding: EdgeInsets.only(left: 12, right: 10),
-                          child: EchoIcon(icon: Icons.computer),
-                        ),
-                        singleLine: true,
-                        enabled: !widget.connected,
-                        onSubmitted: (_) => widget.onConnect(),
-                      ),
-                    ],
+                    controller: widget.manualAddressController,
+                    keyboardType: TextInputType.url,
+                    label:
+                        '默认控制端口${ControlSession.servicePort}',
+                    useLabelAsPlaceholder: true,
+                    leadingIcon: const Padding(
+                      padding: EdgeInsets.only(left: 12, right: 10),
+                      child: EchoIcon(icon: Icons.computer),
+                    ),
+                    singleLine: true,
+                    enabled: !widget.connected,
+                    onSubmitted: (_) => widget.onConnect(),
                   )
                 : MiuixTextField(
                     key: fieldKey,
