@@ -45,6 +45,7 @@ class ControlSession extends ChangeNotifier {
   Timer? _heartbeatTimer;
   DateTime _lastInboundAt = DateTime.now();
   bool _peerHeartbeat = false;
+  int _connectionGeneration = 0;
 
   void Function(ControlEvent event)? onControlEvent;
 
@@ -123,6 +124,10 @@ class ControlSession extends ChangeNotifier {
     if (endpoint.isSelfEndpoint(_localEndpoint)) {
       throw StateError('不能连接自己：本机端点不能作为控制对端');
     }
+    // 手动重新连接前先取消上一次自动重连，避免旧定时器/旧异步重连
+    // 在新的握手过程中再次插入 Socket。
+    _cancelReconnect();
+    final generation = ++_connectionGeneration;
     _clientSide = true;
     _reconnectEndpoint = endpoint;
     _reconnectAttempts = 0;
@@ -136,6 +141,12 @@ class ControlSession extends ChangeNotifier {
           endpoint.port,
           timeout: reconnectConnectTimeout,
         );
+    if (_disposed || generation != _connectionGeneration) {
+      try {
+        await socket.close();
+      } catch (_) {}
+      throw StateError('连接已取消');
+    }
     configureLanSocket(socket);
     _attachSocket(socket, endpoint);
     _connected = true;
@@ -163,6 +174,7 @@ class ControlSession extends ChangeNotifier {
   }
 
   Future<void> stop() async {
+    _connectionGeneration++;
     _cancelReconnect();
     _cancelHeartbeat();
     final completer = _acceptedCompleter;
@@ -300,6 +312,7 @@ class ControlSession extends ChangeNotifier {
 
   void _handleExplicitRejection(String reason) {
     if (_disposed) return;
+    _connectionGeneration++;
     BugReportController.instance.log('控制通道被对端拒绝：$reason');
     _rejectionReason = reason;
     _connected = false;
@@ -361,12 +374,19 @@ class ControlSession extends ChangeNotifier {
 
   Future<void> _reconnect(LanEndpoint endpoint) async {
     if (_disposed) return;
+    final generation = _connectionGeneration;
     try {
       final socket = await connectLanSocket(
         endpoint.host,
         endpoint.port,
         timeout: reconnectConnectTimeout,
       );
+      if (_disposed || generation != _connectionGeneration || _connected) {
+        try {
+          await socket.close();
+        } catch (_) {}
+        return;
+      }
       _attachSocket(socket, endpoint);
       _connected = true;
       _reconnectAttempts = 0;
@@ -447,6 +467,7 @@ class ControlSession extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _connectionGeneration++;
     _cancelReconnect();
     _cancelHeartbeat();
     final completer = _acceptedCompleter;

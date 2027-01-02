@@ -34,6 +34,17 @@ void main() {
     expect(pair.activeCode, result.code);
   });
 
+  test('连接结束后在有效期内保留可用于重连的旧验证码', () {
+    var now = DateTime(2026, 12, 3, 12, 0);
+    final pair = PairController(clock: () => now);
+    final result = pair.startHost();
+    final code = result.code!;
+    pair.markConnectionClosed();
+    expect(pair.reconnectCode, code);
+    now = now.add(PairController.validWindow + const Duration(seconds: 1));
+    expect(pair.reconnectCode, isNull);
+  });
+
   test('本机失效状态不会导致对端验证码被误判过期', () {
     final pair = PairController();
     pair.startHost();

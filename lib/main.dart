@@ -307,6 +307,7 @@ class _HomePageState extends State<HomePage>
       MiuixExitUntilCollapsedScrollBehavior();
   Timer? _uiRefreshTimer;
   bool _pairCodeExpired = false;
+  String? _lastDisplayedHostCode;
   bool _discoveryReady = false;
   bool _notificationReady = false;
   String _status = '';
@@ -314,6 +315,7 @@ class _HomePageState extends State<HomePage>
   bool _hostConnectionEnded = false;
   bool _remoteConnected = false;
   bool _connectingRemote = false;
+  bool _disconnectingRemote = false;
   bool _isControlHost = false;
   bool _hostLanStarting = false;
   String? _trustedControlHost;
@@ -484,12 +486,19 @@ class _HomePageState extends State<HomePage>
     });
     _uiRefreshTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       final expired = _pair.codeExpired;
-      if (mounted && expired != _pairCodeExpired) {
+      final displayedHostCode = _displayedHostCode;
+      if (mounted &&
+          (expired != _pairCodeExpired ||
+              displayedHostCode != _lastDisplayedHostCode)) {
         _pairCodeExpired = expired;
+        _lastDisplayedHostCode = displayedHostCode;
         setState(() {});
       }
     });
   }
+
+  String? get _displayedHostCode =>
+      _pair.activeCode ?? (_hostConnectionEnded ? _pair.reconnectCode : null);
 
   Future<void> _checkInitialPermissions() => _refreshPermissions();
 
@@ -820,7 +829,7 @@ class _HomePageState extends State<HomePage>
   }
 
   Future<void> _connectRemote() async {
-    if (_connectingRemote) return;
+    if (_connectingRemote || _disconnectingRemote) return;
     _connectingRemote = true;
     try {
       await _connectRemoteInternal();
@@ -1038,32 +1047,40 @@ class _HomePageState extends State<HomePage>
   }
 
   Future<void> _disconnectRemote() async {
-    _screenReconnectTimer?.cancel();
-    _screenReconnectTimer = null;
-    _screenReconnectAttempts = 0;
-    _hostControlDisconnectTimer?.cancel();
-    _hostControlDisconnectTimer = null;
-    _projectionOpen = false;
-    _remoteScreenSize = null;
-    await _discovered?.close();
-    _lan.clearOutgoingAttempt();
-    await _controlSession.sendConnectionEnded();
-    await _controlSession.stop();
-    _shareSession.autoReconnect = false;
-    await _shareSession.disconnect();
-    _shareSession.autoAcceptIncoming = false;
-    _shareSession.trustedIncomingHost = null;
-    await _screenMedia.releaseDecoder();
-    _session.reset();
-    _discovered = null;
-    _lastDiscoveredKey = null;
-    if (mounted) {
-      setState(() {
-        _remoteConnected = false;
-        _hostConnected = false;
-        _isControlHost = false;
-        _status = '主控连接已结束';
-      });
+    if (_disconnectingRemote) return;
+    _disconnectingRemote = true;
+    try {
+      _screenReconnectTimer?.cancel();
+      _screenReconnectTimer = null;
+      _screenReconnectAttempts = 0;
+      _hostControlDisconnectTimer?.cancel();
+      _hostControlDisconnectTimer = null;
+      _projectionOpen = false;
+      _remoteScreenSize = null;
+      // 先通知对端再关闭控制通道，避免对端把用户主动断开误判为弱网断开。
+      await _controlSession.sendConnectionEnded();
+      await _controlSession.stop();
+      await _discovered?.close();
+      _lan.clearOutgoingAttempt();
+      _shareSession.autoReconnect = false;
+      await _shareSession.disconnect();
+      _shareSession.autoAcceptIncoming = false;
+      _shareSession.trustedIncomingHost = null;
+      await _screenMedia.releaseDecoder();
+      _session.reset();
+      // 保留最近一次发现结果，用户可立即重连；后续广播会刷新端点信息。
+    } catch (error, stackTrace) {
+      BugReportController.instance.log('断开控制连接清理失败：$error\n$stackTrace');
+    } finally {
+      _disconnectingRemote = false;
+      if (mounted) {
+        setState(() {
+          _remoteConnected = false;
+          _hostConnected = false;
+          _isControlHost = false;
+          _status = '主控连接已结束';
+        });
+      }
     }
   }
 
@@ -1499,8 +1516,8 @@ class _HomePageState extends State<HomePage>
                               ),
                               host: HostTab(
                                 permissionsReady: _discoveryReady,
-                                pairingCode: _pair.activeCode,
-                                codeExpired: _pair.codeExpired,
+                                pairingCode: _displayedHostCode,
+                                codeExpired: _displayedHostCode == null,
                                 connected: _hostConnected,
                                 connectionEnded: _hostConnectionEnded,
                                 starting: _hostLanStarting,
@@ -3494,7 +3511,9 @@ class _HostTabState extends State<HostTab> with WidgetsBindingObserver {
               ] else if (widget.connectionEnded) ...[
                 const SizedBox(height: EchoUiSpec.spaceSm),
                 EchoText(
-                  '连接已结束，验证码已自动失效；2 分钟后可重新生成',
+                  widget.pairingCode != null
+                      ? '连接已结束，可继续使用当前验证码重新连接；2 分钟后可重新生成'
+                      : '连接已结束，验证码已自动失效；2 分钟后可重新生成',
                   color: colors.primary,
                   fontSize: EchoUiSpec.fontSizeCaption,
                 ),

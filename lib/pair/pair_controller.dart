@@ -34,6 +34,15 @@ class PairController {
     return _code;
   }
 
+  /// 连接结束后仍可用于重新连接的验证码：只要生成后还在 10 分钟有效期内，
+  /// 即使已被标记为不可再次生成，也允许旧主控端用原验证码重连。
+  String? get reconnectCode {
+    final generatedAt = _generatedAt;
+    if (_code == null || !_codeRevealed || generatedAt == null) return null;
+    if (_now.difference(generatedAt) > validWindow) return null;
+    return _code;
+  }
+
   bool get codeExpired =>
       _invalidated ||
       (_generatedAt != null && _now.difference(_generatedAt!) > validWindow);
@@ -94,8 +103,7 @@ class PairController {
   void markConnectionClosed() {
     _invalidated = true;
     _invalidatedAt = _now;
-    _code = null;
-    _codeRevealed = false;
+    // 保留旧验证码用于重连展示；是否还能生成新码由失效时间单独控制。
     unawaited(_persistState());
   }
 
