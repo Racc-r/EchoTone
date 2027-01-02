@@ -1051,7 +1051,7 @@ Debug 私有 Release 处理：
 - 分享信任：手机作为被控端时，控制通道断开立即清除 `autoAcceptIncoming` 和 `trustedIncomingHost`，只有再次完成控制确认才恢复同 IP 的分享信任；原 user_end 清理逻辑保留。
 - 投屏兼容：保留现有 Windows 高分辨率帧、重复 `screen_capture_state`、关键帧请求和 codecConfig 处理；手机主控端连接 Windows 后，若自动采集未开启，投屏等待提示会要求在 Windows 上点击开始共享屏幕。
 - 验证：`flutter test -j 1` 90/90 通过；`flutter analyze` 39 条既有 info/warning、无 error；`git diff --check` 无空白错误。新增/更新测试覆盖 Windows 显示名与空身份字段、空验证码、手动地址解析、清旧 peer code、控制页 Windows 手动入口与电脑图标。
-- 待确认：账号登录门槛 `_ensureAccount` 保持原样；适配文档将其标为“需产品确认是否允许未登录局域网连接”。Windows 真机上的控制确认后分享、2880×1800@30 解码/操控仍需联调验证。
+- 产品确认（2027-01-03）：账号登录门槛 `_ensureAccount` 保持原样，不放开未登录局域网连接。Windows 真机上的控制确认后分享、2880×1800@30 解码/操控仍需联调验证。
 
 ## 10. 测试与验收清单
 
