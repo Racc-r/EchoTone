@@ -3621,9 +3621,7 @@ class _PairingCardState extends State<_PairingCard>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Wrap(
+                    Wrap(
                         crossAxisAlignment: WrapCrossAlignment.center,
                         spacing: 4,
                         runSpacing: 2,
@@ -3666,7 +3664,6 @@ class _PairingCardState extends State<_PairingCard>
                             ),
                           ),
                         ],
-                      ),
                     ),
                     const SizedBox(height: EchoUiSpec.spaceXs),
                     EchoText(
