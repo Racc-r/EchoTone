@@ -1139,6 +1139,26 @@ Debug 私有 Release 处理：
 - 构建：原版本号 `BETA-0.2.0.2-270103.0.1` / versionCode 202 重打成功（54.9 秒）；`/sdcard/Download/DSH-Go/EchoTone-BETA-0.2.0.2-270103.0.1.apk`，38,466,134 字节，SHA-256 `c034c4a3535ec4dcbe5370d6dd538841845ec8c425c23695768d1b1fc48458ea`；v2 签名校验通过；构建后还原 `jniLibs`。
 - 提交：公开 `1712d4f` / 私有 `21e9fc3`（代码）；本记录与两仓 AGENT.md 随文档提交推送。
 - 未改版本号、公告或 GitHub Release；账号门槛保持原样。
+### 9.35 2027-01-03 BETA-0.2.1.0 前端大迭代（反馈记录、系统通知、连接记录、兼容模式、动画）
+
+- 用户要求：新增反馈记录/处理进度/官方回复与红点/系统通知提醒；软件内系统通知入口替换“我的-好友”，好友移到分享页原“远程”标签位置、远程内容排在其下；注册协议、官方公告、近期更新、连接记录支持后端化；新增悬浮导航栏、低 Android 兼容模式、连接记录留存三个设置；顶部标签胶囊/内容横滑动画与页面超界回弹；最后升级到 `BETA-0.2.1.0-270103.0.1` 打包并给后端接入技术文档。
+- 版本：Release `versionCode=210` / `versionName=BETA-0.2.1.0-270103.0.1`；`lib/core/app_version.dart` 兜底值同步。Debug 配置仍为 200 / `BETA-0.2.0.0-1.0.1`，本轮未重建。用户未提供 0.2.1.0 公告，未改公告/README/未创建 GitHub Release。
+- 反馈记录：新增 `ui/feedback_history_page.dart`；设置问题反馈卡片在“前往反馈问题”下方加“查看反馈记录”及未读红点；展示反馈状态、进度附注、独立官方回复与单条未读红点；状态 `ignored`/旧标签“已忽略”统一显示“暂不处理”。
+- 后端内容层：新增 `core/backend_content.dart`（反馈列表/已读、通知列表/已读、官方公告、近期更新、协议版本/同意、连接记录留存与记录同步方法、未读轮询中心）和 `core/connection_history_service.dart`。接口契约与后台字段见 `docs/后端接入技术文档-BETA-0.2.1.0.md`。
+- 系统通知：新增 `ui/system_notifications_page.dart`；“我的”页“好友”行替换为带未读红点的“系统通知”，好友卡片移到分享页原“远程”标签（标签改名为“好友”，内容依次好友卡、远程卡）。反馈进展/回复由后端按文档生成系统通知；前端 30 秒轮询（仅后端账号登录在前台时）使用 `pushTitle`/`pushBody`（未配置回退 title/body）发 Android 本地系统通知，原生 `echotone_system_notifications` 渠道、Android 13+ 权限请求和点击 `open_route` 回传；`NotificationController` 新增路由处理。应用被杀后的真实远程推送仍需推送 SDK/token，文档明确此边界。
+- 官方公告/近期更新：新增 `ui/official_announcements_page.dart`；设置“更新公告”卡改成无按钮的“官方公告”整卡入口（副标题“查看最新官方公告”），一条公告一张卡；版本检测按钮下新增“查看近期更新”二级页取 `/app/update-notes?limit=3`。后端未接入时两页使用内置旧公告兜底并标注。
+- 自动版本检测：移除 `ProfileTab.initState` 的立即检测；首页启动后 10 秒执行一次自动检测，手动检测保持。
+- 注册协议：`AgreementPage` 拉取后端协议章节/全文/标题/版本并保留内置兜底；头部可在设置“我的”页激活/登录时比较协议版本，弹窗询问，同意则本地记录并调用后端同意接口，不同意自动退出账号。
+- 连接记录：设置“保留局域网连接记录”随账号；无账号/本地账号默认关闭，后端账号默认开启并读取服务端开关；服务器记录登录后恢复、按 `id` 合并并补传本地记录；退出或关闭留存清空本地；只展示 `lan`/`friend` 既有类型，其他类型仅后台；上传含 `deviceModel`/`platform`。前端“分享记录”全改“连接记录”。
+- 设置：新增顶部“低Android版本兼容模式”（Android 9 及以下强制启用，开关禁用；注释固定文案；手动改变弹窗确认并调用原生 `restartApp`），其下新增“悬浮导航栏”（单独卡片、副标题固定）；两者都带“需重启生效”。移除旧的按 SDK < 35 自动关闭悬浮底栏逻辑；兼容模式下隐藏悬浮栏/预测性返回设置、关闭预测性返回。设置“反馈、官方公告、版本检测”卡片保留。新增 `AppPreferences` 持久化，原 `PlatformCompatibility.legacyUi` 改为只由新兼容模式/SDK<=28 决定。
+- 兼容模式动画降级：页面转场改用 Material 默认；登录/配对切换动画时长 0；进入设备与消息按钮跳过展开/收缩；弹窗去掉自绘缩放动画并使用默认转场；顶部标签/内容切换动画为零时长；底部页签切换通过全局 `MediaQuery.disableAnimations` 跳过；滚动回弹退回 Clamping。
+- 动画：新增 `EchoAnimatedTabRow`（选中胶囊用 `AnimatedPositioned` 平滑移动，支持禁用动画）并替换全部顶部标签；`EchoLazyIndexedStack` 加入按 tab 方向的 10px 横向滑入+淡入；`EchoFitContentScrollPhysics`/`EchoTopBarScrollPhysics` 改为 `BouncingScrollPhysics` 回弹，空列表仍不接受 user offset；兼容模式在对应类内部退回 Clamping。
+- 原生：`MainActivity.kt` 新增系统通知渠道/展示/权限请求与补发、`consumeOpenRoute`/`onOpenRoute`、`restartApp`；`onRequestPermissionsResult` 与原有本地网络权限合并。
+- 测试：`flutter test -j 1` **99/99 通过**；新增 `test/backend_content_test.dart`（状态映射/通知路径/协议解析）与 `test/settings_features_test.dart`（新设置入口）；更新 `test/smoke_test.dart` 的连接记录文案；修复设置页打开时 `BackGestureSettings.refreshNavigationMode` 在 build 期间 notify 的 setState-during-build。`flutter analyze` 无 error（47 issues，含既有无用字段/旧底栏 import 与新版 Flutter material deprecation info）；`git diff --check` 通过。
+- 构建：Release APK 构建成功（修复重复权限回调后重跑 76.3 秒）；`/sdcard/Download/DSH-Go/EchoTone-BETA-0.2.1.0-270103.0.1.apk`，38,597,514 字节，SHA-256 `515bc57830a99e9b678ed7df3de5fae17464694f8d0033957ad19a04a246112f`；`aapt2` 确认 versionCode 210 / versionName `BETA-0.2.1.0-270103.0.1`，v2 签名校验通过；构建后已还原 `jniLibs`。
+- 文档：`/sdcard/Download/DSH-Go/EchoTone-BETA-0.2.1.0-后端接入技术文档.md` 已交付；仓库内为本文件同内容的 `docs/后端接入技术文档-BETA-0.2.1.0.md`。
+- 提交：代码公开 `1ef4b0f` / 私有 `dea61c6`；后端文档公开 `bf78a59` / 私有 `cfe6a23`；本 AGENT/交接记录随后以文档提交推送。
+- 注意：应用内系统通知轮询、本地系统通知和点击路由已完成；后台的真实推送通道（FCM/厂商推送）及前端 SDK/token 上报尚未接入，用户点系统通知的场景需按文档后续联调。
 ## 10. 测试与验收清单
 
 ### 10.1 提交前检查
