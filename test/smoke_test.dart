@@ -279,7 +279,7 @@ void main() {
     );
     await tester.tap(find.text('可切换手动配对'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump(const Duration(milliseconds: 800));
 
     expect(find.text('手动配对'), findsOneWidget);
     expect(find.text('可切换验证码配对'), findsOneWidget);

@@ -3474,7 +3474,8 @@ class MasterTab extends StatelessWidget {
 }
 
 
-/// 控制页配对卡片：验证码/手动配对模式切换，复用登录方式切换的图标旋转与内容动画。
+/// 控制页配对卡片：验证码/手动配对模式切换；参考登录方式切换的动画形式，
+/// 但本卡片单独使用稍慢的切换速率，不影响登录方式切换。
 class _PairingCard extends StatefulWidget {
   final bool connected;
   final bool connecting;
@@ -3504,6 +3505,9 @@ class _PairingCard extends StatefulWidget {
 
 class _PairingCardState extends State<_PairingCard>
     with SingleTickerProviderStateMixin {
+  // 只调整配对方式切换动画；登录方式切换保持 account_profile.dart 原速率。
+  static const _switchIconDuration = Duration(milliseconds: 320);
+  static const _switchContentDuration = Duration(milliseconds: 650);
   late final AnimationController _switchIconController;
   late final CurvedAnimation _switchRotation;
   Timer? _switchTimer;
@@ -3515,7 +3519,7 @@ class _PairingCardState extends State<_PairingCard>
     super.initState();
     _switchIconController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 250),
+      duration: _switchIconDuration,
     );
     _switchRotation = CurvedAnimation(
       parent: _switchIconController,
@@ -3540,7 +3544,7 @@ class _PairingCardState extends State<_PairingCard>
     });
     _switchIconController.forward(from: 0);
     _switchTimer?.cancel();
-    _switchTimer = Timer(const Duration(milliseconds: 500), () {
+    _switchTimer = Timer(_switchContentDuration, () {
       if (mounted) setState(() => _switching = false);
     });
     widget.onManualModeChanged(nextManual);
@@ -3675,9 +3679,9 @@ class _PairingCardState extends State<_PairingCard>
               ),
             ],
           ),
-          const SizedBox(height: EchoUiSpec.spaceLg),
+          const SizedBox(height: EchoUiSpec.spaceMd),
           AnimatedSwitcher(
-            duration: const Duration(milliseconds: 500),
+            duration: _switchContentDuration,
             transitionBuilder: (child, animation) => _modeTransition(
               child,
               animation,
@@ -3712,7 +3716,7 @@ class _PairingCardState extends State<_PairingCard>
                     onSubmitted: (_) => widget.onConnect(),
                   ),
           ),
-          const SizedBox(height: EchoUiSpec.spaceLg),
+          const SizedBox(height: EchoUiSpec.spaceMd),
           SizedBox(
             width: double.infinity,
             child: EchoButton(
@@ -3749,7 +3753,7 @@ class _PairingCardState extends State<_PairingCard>
             ),
           ),
           if (widget.visibleStatus.isNotEmpty) ...[
-            const SizedBox(height: EchoUiSpec.spaceMd),
+            const SizedBox(height: EchoUiSpec.spaceSm),
             EchoText(
               widget.visibleStatus,
               color: colors.onSurfaceVariantSummary,
