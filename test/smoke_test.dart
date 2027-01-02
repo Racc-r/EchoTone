@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:remote_control_app/core/platform_compatibility.dart';
+import 'package:remote_control_app/core/native_fallback.dart';
 import 'package:remote_control_app/main.dart';
+import 'package:remote_control_app/network/share_session.dart';
 import 'package:remote_control_app/ui/echo_layout.dart';
 import 'package:remote_control_app/ui/echo_ui.dart';
 import 'package:remote_control_app/widgets/echo_glass_navigation_bar.dart';
@@ -126,6 +130,55 @@ void main() {
     expect(find.text('控制设备'), findsOneWidget);
   });
 
+  testWidgets('Windows设备连接二级页可切换局域网连接与手动连接', (tester) async {
+    await tester.pumpWidget(const RemoteControlApp());
+    final session = ShareSession();
+    final navigator = NativeFallback.navigatorKey.currentState;
+    expect(navigator, isNotNull);
+    unawaited(
+      navigator!.push(
+        MaterialPageRoute<void>(
+          settings: const RouteSettings(name: 'WindowsConnectPageTest'),
+          builder: (_) => WindowsConnectPage(session: session),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+
+    expect(find.text('Windows设备连接'), findsOneWidget);
+    expect(find.text('局域网连接'), findsOneWidget);
+    expect(find.text('手动连接'), findsOneWidget);
+    expect(find.text('等待发现局域网设备…'), findsOneWidget);
+    expect(
+      find.textContaining('若无法发现Windows设备则需切换至手动连接'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('手动连接'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('手动连接Windows设备'), findsOneWidget);
+    expect(
+      find.textContaining('若无法发现Windows设备，请填写对应设备的「IP:端口」进行连接。'),
+      findsOneWidget,
+    );
+    expect(find.text('连接设备'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is MiuixTextField && widget.label == '默认分享端口47831',
+      ),
+      findsOneWidget,
+    );
+
+    navigator.pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    session.dispose();
+  });
+
   testWidgets('页面文本均关闭下划线装饰', (tester) async {
     await tester.pumpWidget(const RemoteControlApp());
 
@@ -137,14 +190,56 @@ void main() {
     }
   });
 
-  testWidgets('控制页提供 Windows设备手动连接入口和电脑图标', (tester) async {
+
+  testWidgets('底栏长按来回拖动和松手选中断续正常', (tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
     await tester.pumpWidget(const RemoteControlApp());
-    final fields = tester
-        .widgetList<MiuixTextField>(find.byType(MiuixTextField))
-        .map((field) => field.label)
-        .toList();
-    expect(fields, contains('手动连接 Windows设备（IP[:端口]）'));
-    expect(fields, contains('输入对端 6 位验证码'));
+    final barFinder = find.byType(EchoGlassNavigationBar);
+    expect(barFinder, findsOneWidget);
+    Finder itemLabel(String label) => find.descendant(
+      of: barFinder,
+      matching: find.text(label),
+    );
+    final start = tester.getCenter(itemLabel('控制'));
+    final profile = tester.getCenter(itemLabel('我的'));
+    final share = tester.getCenter(itemLabel('分享'));
+
+    final gesture = await tester.startGesture(start);
+    await tester.pump(const Duration(milliseconds: 16));
+    await gesture.moveTo(Offset(profile.dx, start.dy));
+    await tester.pump(const Duration(milliseconds: 16));
+    await gesture.moveTo(Offset(share.dx, start.dy));
+    await tester.pump(const Duration(milliseconds: 120));
+    await gesture.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 700));
+
+    expect(tester.widget<EchoGlassNavigationBar>(barFinder).selectedIndex, 1);
+  });
+
+  testWidgets('控制页可在验证码配对与手动配对之间切换', (tester) async {
+    await tester.pumpWidget(const RemoteControlApp());
+    expect(find.text('验证码配对'), findsOneWidget);
+    expect(find.text('可切换手动配对'), findsOneWidget);
+
+    await tester.tap(find.text('可切换手动配对'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+
+    expect(find.text('手动配对'), findsOneWidget);
+    expect(find.text('可切换验证码配对'), findsOneWidget);
+    expect(find.text('手动连接Windows设备'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is MiuixTextField && widget.label == '默认控制端口47821',
+      ),
+      findsOneWidget,
+    );
     expect(find.byIcon(Icons.computer), findsWidgets);
   });
 }

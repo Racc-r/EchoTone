@@ -108,11 +108,33 @@ void main() {
     expect(noPort, isNotNull);
     expect(noPort!.host, '192.168.1.20');
     expect(noPort.port, 47821);
+    expect(noPort.isManual, isFalse);
     expect(noPort.displayName, 'Windows设备');
     expect(noPort.isWindows, isTrue);
     expect(withPort, isNotNull);
     expect(withPort!.host, '192.168.1.21');
     expect(withPort.port, 47831);
+  });
+
+  test('手动地址可标记来源并在复制时保留，发现端点默认非手动', () {
+    final manual = LanEndpoint.parseManualAddress(
+      '192.168.1.30:47831',
+      defaultPort: 47831,
+      model: LanEndpoint.windowsModel,
+      isManual: true,
+    );
+
+    expect(manual, isNotNull);
+    expect(manual!.isManual, isTrue);
+    expect(manual.copyWith(isManual: true).isManual, isTrue);
+    expect(
+      LanEndpoint.fromMap(<String, dynamic>{
+        'host': '192.168.1.30',
+        'port': 47831,
+        'model': 'Windows PC',
+      }).isManual,
+      isFalse,
+    );
   });
 
   test('手动地址拒绝非法端口、IPv6、域名和 0.0.0.0', () {

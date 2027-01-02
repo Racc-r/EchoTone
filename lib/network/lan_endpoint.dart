@@ -21,6 +21,7 @@ class LanEndpoint {
     this.androidId,
     this.imei,
     this.isLocal = false,
+    this.isManual = false,
     this.hosts = const <String>[],
   });
 
@@ -34,6 +35,8 @@ class LanEndpoint {
   final String? androidId;
   final String? imei;
   final bool isLocal;
+  /// 是否由用户手动输入 IP[:端口] 创建；只用于本机状态展示，不随协议发送。
+  final bool isManual;
   final List<String> hosts;
   Socket? _socket;
   String? connectedHost;
@@ -75,7 +78,7 @@ class LanEndpoint {
     return result;
   }
 
-  LanEndpoint copyWith({String? host, List<String>? hosts}) {
+  LanEndpoint copyWith({String? host, List<String>? hosts, bool? isManual}) {
     final updatedHost = host ?? this.host;
     final effectiveHosts = hosts ?? this.hosts;
     return LanEndpoint(
@@ -89,6 +92,7 @@ class LanEndpoint {
       androidId: androidId,
       imei: imei,
       isLocal: isLocal,
+      isManual: isManual ?? this.isManual,
       hosts: <String>[
         updatedHost,
         ...effectiveHosts.where((address) => address != updatedHost),
@@ -110,6 +114,7 @@ class LanEndpoint {
     String input, {
     required int defaultPort,
     String? model,
+    bool isManual = false,
   }) {
     final text = input.trim();
     if (text.isEmpty) return null;
@@ -126,7 +131,12 @@ class LanEndpoint {
         ? int.tryParse(parts[1].trim())
         : defaultPort;
     if (port == null || port <= 0 || port > 65535) return null;
-    return LanEndpoint(host: host, port: port, model: model);
+    return LanEndpoint(
+      host: host,
+      port: port,
+      model: model,
+      isManual: isManual,
+    );
   }
 
   bool isSelfEndpoint(LanEndpoint? other) {

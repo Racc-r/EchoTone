@@ -147,6 +147,18 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
   bool get isConnected => _peerSocket != null;
   bool get isAuthenticated => _authenticated;
   String? get connectedHost => _safeRemoteAddress(_peerSocket);
+
+  /// 当前已连接的对端端点；优先使用发现列表中的最新字段。
+  LanEndpoint? get connectedPeer {
+    final host = connectedHost;
+    if (host == null) return null;
+    for (final peer in peers) {
+      if (peer.host == host) return peer;
+    }
+    final retry = _retryTarget;
+    if (retry != null && retry.host == host) return retry;
+    return null;
+  }
   bool get isReconnecting => _retryTimer != null;
   bool get isHosting => _listener != null;
   bool get isActive => isHosting || isConnected;
@@ -415,7 +427,11 @@ class ShareSession extends ChangeNotifier with WidgetsBindingObserver {
     final key = _peerKey(endpoint);
     final index = peers.indexWhere((peer) => _samePeerIdentity(peer, endpoint));
     if (index >= 0) {
-      peers[index] = endpoint;
+      // 发现报文更新同一端点时保留“手动连接”来源标记；否则连接后的
+      // 手动连接状态卡片会因后续广播而消失。
+      peers[index] = peers[index].isManual
+          ? endpoint.copyWith(isManual: true)
+          : endpoint;
     } else {
       peers.add(endpoint);
     }

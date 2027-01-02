@@ -1,14 +1,16 @@
 // Miuix Flutter 移植版 - GlassNavigationBar
-// 源自 compose-miuix-ui/miuix 的 GlassNavigationBar.kt、NavigationDragTarget.kt。
+// 底栏动画与触控按 compose-miuix-ui/miuix v0.9.5-rc08 的
+// GlassNavigationBar.kt、NavigationDragTarget.kt、GlassMotion.kt、
+// GlassNavigationIndicator.kt、GlassPress.kt 逐项对齐。
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/physics.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_miuix/src/theme/miuix/blur/miuix_backdrop.dart';
-import 'package:flutter_miuix/src/theme/miuix/foundation/miuix_content_color.dart';
 import 'package:flutter_miuix/src/theme/miuix/glass/miuix_glass_decoration.dart';
 import 'package:flutter_miuix/src/theme/miuix/glass/miuix_glass_material.dart';
 import 'package:flutter_miuix/src/theme/miuix/glass/miuix_glass_motion.dart';
@@ -16,9 +18,7 @@ import 'package:flutter_miuix/src/theme/miuix/glass/miuix_glass_navigation_geome
 import 'package:flutter_miuix/src/theme/miuix/glass/miuix_glass_shape.dart';
 import 'package:flutter_miuix/src/theme/miuix/glass/miuix_glass_style.dart';
 import 'package:flutter_miuix/src/theme/miuix/glass/internal/animation.dart';
-import 'package:flutter_miuix/src/theme/miuix/glass/internal/interactive.dart';
 import 'package:flutter_miuix/src/theme/miuix/theme/miuix_theme.dart';
-import 'package:flutter_miuix/src/theme/miuix/components/miuix_glass.dart';
 
 /// 对应 Kotlin GlassNavigationItem。
 @immutable
@@ -27,11 +27,9 @@ class EchoGlassNavigationItem {
     required this.icon,
     this.label,
     this.contentDescription,
-    this.isAction = false,
   });
   final Widget icon;
   final String? label, contentDescription;
-  final bool isAction;
 }
 
 /// 对应 Kotlin GlassNavigationBarDefaults。
@@ -39,7 +37,7 @@ class EchoGlassNavigationBarDefaults {
   EchoGlassNavigationBarDefaults._();
   static const height = 54.0,
       actionSpacing = 12.0,
-      iconSize = 28.0,
+      iconSize = 25.0,
       labelSize = 11.0,
       largeLabelSize = 16.0,
       contentPaddingVertical = 6.0,
@@ -110,32 +108,48 @@ class _EchoGlassNavigationBarState extends State<EchoGlassNavigationBar>
     vsync: this,
     value: 1.0,
   );
+  late final _indicatorFill = AnimationController.unbounded(
+    vsync: this,
+    value: 0.0,
+  );
   final _key = GlobalKey();
   final _controllers = <AnimationController>[];
   @override
   void initState() {
     super.initState();
-    _controllers.addAll([_show, _left, _right, _pressScale]);
+    _controllers.addAll([
+      _show,
+      _left,
+      _right,
+      _pressScale,
+      _indicatorFill,
+    ]);
   }
 
   Timer? _timer;
   int? _pointer;
-  int? _actionIndex;
   final _pressedIndex = ValueNotifier<int>(-1);
-  int get _pressed => _pressedIndex.value;
   set _pressed(int value) => _pressedIndex.value = value;
   double _width = 0;
   double _dragDownX = 0;
   double _dragLastX = 0;
   double _dragSelectionX = 0;
   double _dragPickedLeft = 0;
+  double _dragSlotWidth = 0;
   int _dragCurrent = 0;
   double? _dragGrabOffset;
   double _devicePixelRatio = 1.0;
+  double _touchSlop = kTouchSlop;
+  double? _leftTarget;
+  double? _rightTarget;
   late final _indicatorAnimation = Listenable.merge([_left, _right]);
   bool _positioned = false;
+  bool _dragging = false;
   bool get _disabledMotion =>
       MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+  bool get _interactionEnabled =>
+      widget.visible &&
+      _show.value > MiuixGlassMotion.navHideScale;
   int get _index => widget.items.isEmpty
       ? 0
       : widget.selectedIndex.clamp(0, widget.items.length - 1);
@@ -143,12 +157,18 @@ class _EchoGlassNavigationBarState extends State<EchoGlassNavigationBar>
       (_width - 16).clamp(0.0, double.infinity) /
       math.max(1, widget.items.length);
   bool get _rtl => Directionality.of(context) == TextDirection.rtl;
-  double leftOf(int index) =>
-      8 + (_rtl ? widget.items.length - 1 - index : index) * _slot - 5;
-  void _select(int index) {
-    if (!widget.items[index].isAction) {
-      _move(leftOf(index), leftOf(index) + _slot + 10);
-    }
+  double _leftFor(int index, double slot) =>
+      8 + (_rtl ? widget.items.length - 1 - index : index) * slot - 5;
+  double leftOf(int index) => _leftFor(index, _slot);
+  int _itemAt(double x, double slot) {
+    final raw = ((x - 8) / math.max(slot, .01)).floor().clamp(
+      0,
+      widget.items.length - 1,
+    );
+    return _rtl ? widget.items.length - 1 - raw : raw;
+  }
+  void _activate(int index) {
+    if (!_interactionEnabled) return;
     widget.onSelect(index);
   }
 
@@ -162,12 +182,24 @@ class _EchoGlassNavigationBarState extends State<EchoGlassNavigationBar>
     );
   }
 
+  void _snapIndicator(double left, double right) {
+    _leftTarget = left;
+    _rightTarget = right;
+    _left.value = left;
+    _right.value = right;
+  }
+
   void _animateIndicator(
     double left,
     double right,
     SpringDescription leftSpring,
     SpringDescription rightSpring,
   ) {
+    // 与 Compose Animatable 的 targetValue 检查一致：目标未变时不重启弹簧，
+    // 保留当前速度和回弹。
+    if (_leftTarget == left && _rightTarget == right) return;
+    _leftTarget = left;
+    _rightTarget = right;
     animateGlassTo(
       _left,
       left,
@@ -186,12 +218,18 @@ class _EchoGlassNavigationBarState extends State<EchoGlassNavigationBar>
     _move(leftOf(_index), leftOf(_index) + _slot + 10);
   }
 
-  void _animatePressScale(bool pressed) {
+  void _animatePressed(bool pressed) {
     final height = math.max(1.0, widget.height - 6);
     animateGlassTo(
       _pressScale,
       pressed ? MiuixGlassMotion.pressScale(height) : 1.0,
       pressed ? MiuixGlassMotion.pressDown : MiuixGlassMotion.pressUp,
+      disableAnimations: _disabledMotion,
+    );
+    animateGlassTo(
+      _indicatorFill,
+      pressed ? 1.0 : 0.0,
+      pressed ? MiuixGlassMotion.navPressEnter : MiuixGlassMotion.navPressExit,
       disableAnimations: _disabledMotion,
     );
   }
@@ -219,20 +257,22 @@ class _EchoGlassNavigationBarState extends State<EchoGlassNavigationBar>
       }
       if (!widget.visible) {
         _pointer = null;
-        _actionIndex = null;
+        _dragging = false;
         _pressed = -1;
         _dragGrabOffset = null;
-        _animatePressScale(false);
+        _animatePressed(false);
         _positioned = false;
       }
     }
     if (oldWidget.items.length != widget.items.length) {
       _positioned = false;
       _pointer = null;
-      _actionIndex = null;
+      _dragging = false;
       _pressed = -1;
       _dragGrabOffset = null;
-      _animatePressScale(false);
+      _leftTarget = null;
+      _rightTarget = null;
+      _animatePressed(false);
     }
     if (oldWidget.selectedIndex != widget.selectedIndex &&
         _pointer == null &&
@@ -245,7 +285,6 @@ class _EchoGlassNavigationBarState extends State<EchoGlassNavigationBar>
   void dispose() {
     _timer?.cancel();
     _pointer = null;
-    _actionIndex = null;
     _pressedIndex.dispose();
     for (final controller in _controllers) {
       controller.dispose();
@@ -257,19 +296,17 @@ class _EchoGlassNavigationBarState extends State<EchoGlassNavigationBar>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
+    _touchSlop =
+        MediaQuery.maybeGestureSettingsOf(context)?.touchSlop ??
+        (Theme.of(context).platform == TargetPlatform.android
+            ? 8.0
+            : kTouchSlop);
   }
 
   double _x(Offset global) =>
       (_key.currentContext!.findRenderObject() as RenderBox)
           .globalToLocal(global)
           .dx;
-  int _item(double x) {
-    final raw = ((x - 8) / math.max(_slot, .01)).floor().clamp(
-      0,
-      widget.items.length - 1,
-    );
-    return _rtl ? widget.items.length - 1 - raw : raw;
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -298,9 +335,9 @@ class _EchoGlassNavigationBarState extends State<EchoGlassNavigationBar>
             return SizedBox(width: hiddenWidth, height: widget.height);
           }
           return IgnorePointer(
-            ignoring: !widget.visible,
+            ignoring: !_interactionEnabled,
             child: ExcludeSemantics(
-              excluding: !widget.visible,
+              excluding: !_interactionEnabled,
               child: Opacity(
                 opacity: progress,
                 child: Transform.scale(
@@ -336,10 +373,12 @@ class _EchoGlassNavigationBarState extends State<EchoGlassNavigationBar>
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted || widget.items.isEmpty) return;
           if (!_positioned) {
-            _left.value = leftOf(_index);
-            _right.value = leftOf(_index) + _slot + 10;
+            _snapIndicator(
+              leftOf(_index),
+              leftOf(_index) + _slot + 10,
+            );
             _positioned = true;
-          } else {
+          } else if (!_dragging && _pointer == null) {
             _move(leftOf(_index), leftOf(_index) + _slot + 10);
           }
         });
@@ -349,37 +388,36 @@ class _EchoGlassNavigationBarState extends State<EchoGlassNavigationBar>
         child: Listener(
           key: _key,
           onPointerDown: (event) {
-            if (!widget.visible || _pointer != null) return;
+            if (!_interactionEnabled || _pointer != null) return;
+            final width = _width;
+            if (width <= 16) return;
             _pointer = event.pointer;
             final x = _x(event.position);
-            final index = _item(x);
+            _dragSlotWidth = _slot;
+            final index = _itemAt(x, _dragSlotWidth);
             _pressed = index;
             _dragDownX = x;
             _dragLastX = x;
             _dragSelectionX = x;
-            _dragPickedLeft = leftOf(index);
+            _dragPickedLeft = _leftFor(index, _dragSlotWidth);
             _dragCurrent = index;
             _dragGrabOffset = null;
-            _actionIndex = widget.items[_pressed].isAction ? _pressed : null;
-            if (_actionIndex == null) {
-              _animatePressScale(true);
-              _move(leftOf(index), leftOf(index) + _slot + 10);
-            }
+            _dragging = true;
+            _animatePressed(true);
+            _move(
+              _dragPickedLeft,
+              _dragPickedLeft + _dragSlotWidth + 10,
+            );
           },
           onPointerMove: (event) {
             if (_pointer != event.pointer) return;
             final x = _x(event.position);
-            if (_actionIndex != null) {
-              final target = _item(x);
-              _pressed = target == _actionIndex ? target : -1;
-              return;
-            }
             final delta = x - _dragLastX;
             _dragLastX = x;
             _dragSelectionX += delta;
             if (_dragGrabOffset == null) {
-              if ((_dragSelectionX - _dragDownX).abs() < kTouchSlop) {
-                _pressed = _item(_dragSelectionX);
+              if ((_dragSelectionX - _dragDownX).abs() < _touchSlop) {
+                _pressed = _itemAt(_dragSelectionX, _dragSlotWidth);
                 return;
               }
               _dragGrabOffset = _dragDownX - _dragPickedLeft;
@@ -389,7 +427,7 @@ class _EchoGlassNavigationBarState extends State<EchoGlassNavigationBar>
             final chipLeft = (x - _dragGrabOffset!)
                 .clamp(0.0, maxLeft)
                 .toDouble();
-            final next = _item(_dragSelectionX);
+            final next = _itemAt(_dragSelectionX, _dragSlotWidth);
             final target = miuixGlassNavigationDragTarget(
               left: chipLeft,
               width: chipWidth,
@@ -398,19 +436,19 @@ class _EchoGlassNavigationBarState extends State<EchoGlassNavigationBar>
               changedItem: next != _dragCurrent,
               devicePixelRatio: _devicePixelRatio,
             );
-            if (target.following) {
-              // 跟手阶段直接同步胶囊位置，避免每个指针事件都重建两条弹簧
-              // 造成帧耗时；跨条目/松手仍使用弹簧动画。
-              _left.value = target.left;
-              _right.value = target.right;
-            } else {
-              _animateIndicator(
-                target.left,
-                target.right,
-                MiuixGlassMotion.edgeSpring(!target.movingRight),
-                MiuixGlassMotion.edgeSpring(target.movingRight),
-              );
-            }
+            // Compose v0.9.5-rc08 在同一个目标项内跟手时两条边都走
+            // navDragFollow 临界阻尼弹簧；跨项才切到前/后边不同阻尼的
+            // navIndicator/navIndicatorTrail，并保留当前速度。
+            _animateIndicator(
+              target.left,
+              target.right,
+              target.following
+                  ? MiuixGlassMotion.navDragFollow
+                  : MiuixGlassMotion.edgeSpring(!target.movingRight),
+              target.following
+                  ? MiuixGlassMotion.navDragFollow
+                  : MiuixGlassMotion.edgeSpring(target.movingRight),
+            );
             _dragCurrent = next;
             _pressed = next;
           },
@@ -419,35 +457,24 @@ class _EchoGlassNavigationBarState extends State<EchoGlassNavigationBar>
             final x = _x(e.position);
             _dragSelectionX += x - _dragLastX;
             _dragLastX = x;
-            final target = _item(_dragSelectionX);
-            final actionGesture = _actionIndex != null;
-            final actionIndex = _actionIndex;
+            final target = _itemAt(_dragSelectionX, _dragSlotWidth);
             _pointer = null;
-            _actionIndex = null;
+            _dragging = false;
             _pressed = -1;
             _dragGrabOffset = null;
-            _animatePressScale(false);
-            if (actionGesture) {
-              _settleIndicator();
-              if (actionIndex != null &&
-                  target == actionIndex &&
-                  target != _index) {
-                widget.onSelect(target);
-              }
-              return;
-            }
+            _animatePressed(false);
+            // Compose 在抬起时先提交最终选中项，随后由动画状态把胶囊回弹
+            // 到该项的标准宽度；保留当前速度实现甩动回弹。
+            widget.onSelect(target);
             _move(leftOf(target), leftOf(target) + _slot + 10);
-            if (target != _index) {
-              widget.onSelect(target);
-            }
           },
           onPointerCancel: (e) {
             if (_pointer != e.pointer) return;
             _pointer = null;
-            _actionIndex = null;
+            _dragging = false;
             _pressed = -1;
             _dragGrabOffset = null;
-            _animatePressScale(false);
+            _animatePressed(false);
             _settleIndicator();
           },
           child: DecoratedBox(
@@ -474,12 +501,12 @@ class _EchoGlassNavigationBarState extends State<EchoGlassNavigationBar>
             child: ValueListenableBuilder<int>(
               valueListenable: _pressedIndex,
               builder: (context, pressedIndex, _) {
-                final color =
-                    pressedIndex >= 0 && !widget.items[pressedIndex].isAction
-                    ? (widget.indicatorPressedColor ??
-                          neutral.withValues(alpha: dark ? .26 : .16))
-                    : (widget.indicatorColor ??
-                          neutral.withValues(alpha: dark ? .12 : .06));
+                final restColor =
+                    widget.indicatorColor ??
+                    neutral.withValues(alpha: dark ? .12 : .06);
+                final pressedColor =
+                    widget.indicatorPressedColor ??
+                    neutral.withValues(alpha: dark ? .26 : .16);
                 return RepaintBoundary(
                   child: IntrinsicHeight(
                     child: Stack(
@@ -491,15 +518,9 @@ class _EchoGlassNavigationBarState extends State<EchoGlassNavigationBar>
                                 animation: Listenable.merge([
                                   _indicatorAnimation,
                                   _pressScale,
+                                  _indicatorFill,
                                 ]),
-                                child: AnimatedContainer(
-                                  duration: MiuixGlassMotion.navContentDuration,
-                                  decoration: ShapeDecoration(
-                                    shape: const StadiumBorder(),
-                                    color: color,
-                                  ),
-                                ),
-                                builder: (context, child) {
+                                builder: (context, _) {
                                   final bounds =
                                       miuixGlassNavigationIndicatorBounds(
                                         _left.value,
@@ -507,6 +528,12 @@ class _EchoGlassNavigationBarState extends State<EchoGlassNavigationBar>
                                         width,
                                         3,
                                       );
+                                  final fill = _indicatorFill.value.clamp(
+                                    0.0,
+                                    1.0,
+                                  );
+                                  final color =
+                                      Color.lerp(restColor, pressedColor, fill)!;
                                   return Positioned(
                                     left: bounds.dx,
                                     right: math.max(0, width - bounds.dy),
@@ -514,7 +541,12 @@ class _EchoGlassNavigationBarState extends State<EchoGlassNavigationBar>
                                     bottom: 3,
                                     child: Transform.scale(
                                       scale: _pressScale.value,
-                                      child: child!,
+                                      child: DecoratedBox(
+                                        decoration: ShapeDecoration(
+                                          shape: const StadiumBorder(),
+                                          color: color,
+                                        ),
+                                      ),
                                     ),
                                   );
                                 },
@@ -531,91 +563,21 @@ class _EchoGlassNavigationBarState extends State<EchoGlassNavigationBar>
                               children: [
                                 for (var i = 0; i < widget.items.length; i++)
                                   Expanded(
-                                    child: GlassInteractive(
-                                      selected:
-                                          !widget.items[i].isAction &&
-                                          i == _index,
-                                      label: widget.items[i].contentDescription,
-                                      pointerInput: false,
-                                      onTap: () {
-                                        if (_pointer == null &&
-                                            widget.visible &&
-                                            (widget.items[i].isAction ||
-                                                i != _index)) {
-                                          _select(i);
-                                        }
-                                      },
-                                      builder: (context, pressed, focused) {
-                                        final tint =
-                                            (!widget.items[i].isAction &&
-                                                    i == _index
-                                                ? widget.selectedColor
-                                                : widget.unselectedColor) ??
-                                            theme.colors.onBackground;
-                                        return DecoratedBox(
-                                          decoration: ShapeDecoration(
-                                            shape: StadiumBorder(
-                                              side: focused
-                                                  ? BorderSide(
-                                                      color:
-                                                          theme.colors.primary,
-                                                      width: 2,
-                                                    )
-                                                  : BorderSide.none,
-                                            ),
-                                          ),
-                                          child: Padding(
-                                            padding: const EdgeInsets.symmetric(
-                                              vertical: 6,
-                                              horizontal: 3,
-                                            ),
-                                            child: Opacity(
-                                              opacity: pressedIndex == i
-                                                  ? .6
-                                                  : 1,
-                                              child: Column(
-                                                mainAxisSize: MainAxisSize.min,
-                                                mainAxisAlignment:
-                                                    MainAxisAlignment.center,
-                                                children: [
-                                                  SizedBox.square(
-                                                    dimension: 28,
-                                                    child: MiuixContentColor(
-                                                      color: tint,
-                                                      child: IconTheme.merge(
-                                                        data: IconThemeData(
-                                                          color: tint,
-                                                          size: 28,
-                                                        ),
-                                                        child: widget
-                                                            .items[i]
-                                                            .icon,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  if (widget.items[i].label !=
-                                                      null)
-                                                    Text(
-                                                      widget.items[i].label!,
-                                                      maxLines: 2,
-                                                      textAlign:
-                                                          TextAlign.center,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                      textScaler:
-                                                          TextScaler.noScaling,
-                                                      style: TextStyle(
-                                                        fontSize: fontSize,
-                                                        color: tint,
-                                                        height: 1.2,
-                                                      ),
-                                                    ),
-                                                ],
-                                              ),
-                                            ),
-                                          ),
-                                        );
-                                      },
+                                    child: _EchoGlassNavigationItemView(
+                                      key: ValueKey('echo-nav-item-$i'),
+                                      item: widget.items[i],
+                                      position: i,
+                                      selected: i == _index,
+                                      pressed: pressedIndex == i,
+                                      interactionEnabled: _interactionEnabled,
+                                      tint:
+                                          (i == _index
+                                              ? widget.selectedColor
+                                              : widget.unselectedColor) ??
+                                          theme.colors.onBackground,
+                                      labelFontSize: fontSize,
+                                      height: widget.height,
+                                      onSelect: _activate,
                                     ),
                                   ),
                               ],
@@ -656,6 +618,124 @@ class _EchoGlassNavigationBarState extends State<EchoGlassNavigationBar>
           SizedBox(width: widget.actionSpacing),
           widget.trailingAction!,
         ],
+      ),
+    );
+  }
+}
+
+/// 单个导航项：按 Compose GlassNavigationBarItemContent 使用 Tab 语义、
+/// 松开 Enter/空格激活、150ms 文字着色/按压淡出，并在按压/选中时驱动图标透明度。
+class _EchoGlassNavigationItemView extends StatelessWidget {
+  const _EchoGlassNavigationItemView({
+    super.key,
+    required this.item,
+    required this.position,
+    required this.selected,
+    required this.pressed,
+    required this.interactionEnabled,
+    required this.tint,
+    required this.labelFontSize,
+    required this.height,
+    required this.onSelect,
+  });
+
+  final EchoGlassNavigationItem item;
+  final int position;
+  final bool selected;
+  final bool pressed;
+  final bool interactionEnabled;
+  final Color tint;
+  final double labelFontSize;
+  final double height;
+  final ValueChanged<int> onSelect;
+
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    final key = event.logicalKey;
+    final activationKey =
+        key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter ||
+        key == LogicalKeyboardKey.space;
+    if (!activationKey) return KeyEventResult.ignored;
+    if (event is KeyUpEvent && interactionEnabled) onSelect(position);
+    return KeyEventResult.handled;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final label = item.label;
+    final content = ConstrainedBox(
+      constraints: BoxConstraints(minHeight: height),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: EchoGlassNavigationBarDefaults.indicatorOverhang,
+          vertical: EchoGlassNavigationBarDefaults.contentPaddingVertical,
+        ),
+        child: Center(
+          child: AnimatedOpacity(
+            opacity: pressed
+                ? EchoGlassNavigationBarDefaults.pressedAlpha
+                : 1,
+            duration: MiuixGlassMotion.navContentDuration,
+            curve: MiuixGlassMotion.navContentCurve,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                SizedBox.square(
+                  dimension: EchoGlassNavigationBarDefaults.iconSize,
+                  child: IconTheme.merge(
+                    data: IconThemeData(
+                      color: tint,
+                      size: EchoGlassNavigationBarDefaults.iconSize,
+                    ),
+                    child: item.icon,
+                  ),
+                ),
+                if (label != null)
+                  TweenAnimationBuilder<Color?>(
+                    tween: ColorTween(end: tint),
+                    duration: MiuixGlassMotion.navContentDuration,
+                    curve: MiuixGlassMotion.navContentCurve,
+                    builder: (context, color, child) => Text(
+                      label,
+                      maxLines: 2,
+                      textAlign: TextAlign.center,
+                      overflow: TextOverflow.ellipsis,
+                      textScaler: TextScaler.noScaling,
+                      style: TextStyle(
+                        fontSize: labelFontSize,
+                        color: color ?? tint,
+                        height: 1.2,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final child = MouseRegion(
+      cursor: interactionEnabled
+          ? SystemMouseCursors.click
+          : SystemMouseCursors.basic,
+      child: content,
+    );
+    if (!interactionEnabled) return ExcludeSemantics(child: child);
+    return Semantics(
+      container: true,
+      explicitChildNodes: false,
+      label: item.contentDescription ?? label,
+      selected: selected,
+      inMutuallyExclusiveGroup: true,
+      role: SemanticsRole.tab,
+      enabled: true,
+      onTap: () => onSelect(position),
+      child: Focus(
+        canRequestFocus: true,
+        onKeyEvent: _handleKeyEvent,
+        child: child,
       ),
     );
   }

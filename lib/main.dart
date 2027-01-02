@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -324,6 +325,7 @@ class _HomePageState extends State<HomePage>
   String? _lastDiscoveredKey;
   int _bottomIndex = 0;
   int _roleIndex = 0;
+  bool _manualPairingMode = false;
   // 玻璃导航默认开启；是否真正采样由切页动画和旧系统降级决定。
   bool _glassBackdropActive = true;
   bool _tabTransitioning = false;
@@ -855,7 +857,7 @@ class _HomePageState extends State<HomePage>
     late final LanEndpoint endpoint;
     var localCodeVerified = false;
 
-    if (manualInput.isNotEmpty) {
+    if (_manualPairingMode) {
       final manualEndpoint = LanEndpoint.parseManualAddress(
         manualInput,
         defaultPort: ControlSession.servicePort,
@@ -892,7 +894,7 @@ class _HomePageState extends State<HomePage>
             _status = '局域网发现监听未启动，请重新进入主控页或检查本地网络权限';
           } else {
             _status = '尚未发现局域网内的被控端设备；请确认被控端已启动且与本机在同一可互通 Wi-Fi，'
-                '或在上方填写 Windows设备 IP[:端口] 手动连接';
+                '或切换为手动配对后填写 Windows设备 IP[:端口] 手动连接';
           }
         });
         return;
@@ -1471,7 +1473,6 @@ class _HomePageState extends State<HomePage>
                       vectorOverride: EchoSymbolIcons.screenMirroring,
                       size: EchoUiSpec.iconSizeNav,
                       selected: _bottomIndex == 0,
-                      label: '控制',
                     ),
                   ),
                   label: '控制',
@@ -1485,7 +1486,6 @@ class _HomePageState extends State<HomePage>
                       vectorOverride: EchoSymbolIcons.share,
                       size: EchoUiSpec.iconSizeNav,
                       selected: _bottomIndex == 1,
-                      label: '分享',
                     ),
                   ),
                   label: '分享',
@@ -1499,7 +1499,6 @@ class _HomePageState extends State<HomePage>
                       vectorOverride: EchoSymbolIcons.contactsCircle,
                       size: EchoUiSpec.iconSizeNav,
                       selected: _bottomIndex == 2,
-                      label: '我的',
                     ),
                   ),
                   label: '我的',
@@ -1577,6 +1576,11 @@ class _HomePageState extends State<HomePage>
                                 status: _status,
                                 codeController: _codeController,
                                 manualAddressController: _manualControlController,
+                                manualPairingMode: _manualPairingMode,
+                                onManualPairingModeChanged: (manual) {
+                                  if (_manualPairingMode == manual) return;
+                                  setState(() => _manualPairingMode = manual);
+                                },
                                 connected: _remoteConnected &&
                                     _controlSession.isConnected,
                                 connecting: _connectingRemote,
@@ -2285,11 +2289,6 @@ class _PeerPanel extends StatefulWidget {
 }
 
 class _PeerPanelState extends State<_PeerPanel> {
-  final TextEditingController _manualAddressController = TextEditingController();
-  LanEndpoint? _manualPeer;
-  bool _manualConnecting = false;
-  String? _manualError;
-
   @override
   void initState() {
     super.initState();
@@ -2298,7 +2297,6 @@ class _PeerPanelState extends State<_PeerPanel> {
 
   @override
   void dispose() {
-    _manualAddressController.dispose();
     widget.session.removeListener(_refresh);
     super.dispose();
   }
@@ -2316,102 +2314,6 @@ class _PeerPanelState extends State<_PeerPanel> {
       cancelText: '取消',
     );
     return result ?? false;
-  }
-
-  Future<void> _connectManual() async {
-    if (_manualConnecting) return;
-    final input = _manualAddressController.text.trim();
-    if (input.isEmpty) {
-      setState(() => _manualError = '请输入 Windows设备 IP[:端口]');
-      return;
-    }
-    final peer = LanEndpoint.parseManualAddress(
-      input,
-      defaultPort: ShareSession.servicePort,
-      model: LanEndpoint.windowsModel,
-    );
-    if (peer == null) {
-      setState(() {
-        _manualError = '地址格式不正确，请输入 IPv4[:端口]，例如 192.168.1.20:47831';
-      });
-      return;
-    }
-    if (widget.session.isSelfPeer(peer)) {
-      setState(() => _manualError = '不能连接本机端点');
-      return;
-    }
-    setState(() {
-      _manualError = null;
-      _manualPeer = peer;
-      _manualConnecting = true;
-    });
-    try {
-      await _connect(peer);
-    } finally {
-      if (mounted) setState(() => _manualConnecting = false);
-    }
-  }
-
-  Widget _buildManualConnectCard(BuildContext context) {
-    final colors = MiuixTheme.of(context).colors;
-    return EchoCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const EchoCardHeader(
-            icon: Icons.computer,
-            title: '手动连接 Windows设备',
-            subtitle: '发现不到设备时输入 IPv4[:端口]，分享默认端口 47831',
-          ),
-          const SizedBox(height: EchoUiSpec.spaceMd),
-          MiuixTextField(
-            controller: _manualAddressController,
-            keyboardType: TextInputType.url,
-            label: 'Windows设备地址（IP[:端口]）',
-            leadingIcon: const Padding(
-              padding: EdgeInsets.only(left: 12, right: 10),
-              child: EchoIcon(icon: Icons.computer),
-            ),
-            singleLine: true,
-            enabled: !_manualConnecting,
-            onSubmitted: (_) => _connectManual(),
-          ),
-          if (_manualError != null) ...[
-            const SizedBox(height: EchoUiSpec.spaceSm),
-            EchoText(
-              _manualError!,
-              color: Theme.of(context).colorScheme.error,
-              fontSize: EchoUiSpec.fontSizeCaption,
-            ),
-          ],
-          const SizedBox(height: EchoUiSpec.spaceSm),
-          EchoText(
-            'Windows设备需要先在控制页完成连接并被允许，才能建立分享。',
-            color: colors.onSurfaceVariantSummary,
-            fontSize: EchoUiSpec.fontSizeCaption,
-          ),
-          const SizedBox(height: EchoUiSpec.spaceMd),
-          SizedBox(
-            width: double.infinity,
-            child: EchoButton(
-              onPressed: _manualConnecting ? null : _connectManual,
-              colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const EchoIcon(
-                    icon: Icons.computer,
-                    size: EchoUiSpec.iconSizeButton,
-                  ),
-                  const SizedBox(width: EchoUiSpec.spaceSm),
-                  EchoText(_manualConnecting ? '正在连接…' : '连接 Windows设备'),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
   }
 
   Future<void> _connect(LanEndpoint peer) async {
@@ -2442,54 +2344,62 @@ class _PeerPanelState extends State<_PeerPanel> {
     }
   }
 
+  Future<void> _openWindowsConnectPage() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        settings: const RouteSettings(name: 'WindowsConnectPage'),
+        builder: (_) => WindowsConnectPage(session: widget.session),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final discoveredPeers = widget.session.peers
-        .where((peer) => !widget.session.isSelfEndpoint(peer))
-        .toList();
-    final manualPeer = _manualPeer;
-    final peers = <LanEndpoint>[
-      if (manualPeer != null &&
-          !discoveredPeers.any((peer) =>
-              peer.host == manualPeer.host && peer.port == manualPeer.port))
-        manualPeer,
-      ...discoveredPeers,
-    ];
     final localEndpoint = widget.session.localEndpoint;
     final hasLocal = localEndpoint != null;
-    final itemCount =
-        1 + (hasLocal ? 1 : 0) + (peers.isEmpty ? 1 : peers.length);
+    final phonePeers = widget.session.peers
+        .where((peer) =>
+            !widget.session.isSelfEndpoint(peer) && !peer.isWindows)
+        .toList();
     final connected = widget.session.isConnected;
-
-    return ListView.builder(
-      padding: const EdgeInsets.only(bottom: EchoUiSpec.spaceLg),
-      itemCount: itemCount,
-      itemBuilder: (context, index) {
-        if (index == 0) {
-          return _buildManualConnectCard(context);
-        }
-        var cursor = 1;
-        if (hasLocal) {
-          if (index == cursor) {
-            return _LocalPeerCard(
-              key: const ValueKey('local-endpoint'),
-              endpoint: localEndpoint,
-            );
-          }
-          cursor++;
-        }
-        if (peers.isEmpty) {
-          return const EchoEmptyState(
-            key: ValueKey('peers-empty'),
-            icon: Icons.phone_iphone,
-            title: '等待发现局域网设备…',
-            subtitle: '同一 Wi-Fi 下开启分享的设备会出现在这里',
-          );
-        }
-        final peer = peers[index - cursor];
-        final isConnectedPeer =
-            connected && widget.session.connectedHost == peer.host;
-        return Padding(
+    final connectedPeer = connected ? widget.session.connectedPeer : null;
+    final manualConnectedPeer =
+        connectedPeer?.isManual == true ? connectedPeer : null;
+    final windowsConnected = connectedPeer?.isWindows == true;
+    final children = <Widget>[];
+    if (hasLocal) {
+      children.add(
+        _LocalPeerCard(
+          key: const ValueKey('local-endpoint'),
+          endpoint: localEndpoint,
+        ),
+      );
+    }
+    children.add(
+      _WindowsConnectEntryCard(
+        connected: windowsConnected,
+        onTap: _openWindowsConnectPage,
+      ),
+    );
+    if (manualConnectedPeer != null) {
+      children.add(
+        Padding(
+          padding: const EdgeInsets.only(bottom: EchoUiSpec.cardGap),
+          child: _PeerCard(
+            peer: manualConnectedPeer,
+            connected: true,
+            onConnect: () {},
+            displayTitle: '已手动连接，详情请查看手动连接页。',
+            titleMaxLines: 2,
+          ),
+        ),
+      );
+    }
+    for (final peer in phonePeers) {
+      final isConnectedPeer =
+          connected && widget.session.connectedHost == peer.host;
+      children.add(
+        Padding(
           key: ValueKey('${peer.host}:${peer.port}'),
           padding: const EdgeInsets.only(bottom: EchoUiSpec.cardGap),
           child: _PeerCard(
@@ -2497,8 +2407,22 @@ class _PeerPanelState extends State<_PeerPanel> {
             connected: isConnectedPeer,
             onConnect: () => _connect(peer),
           ),
-        );
-      },
+        ),
+      );
+    }
+    if (phonePeers.isEmpty && !windowsConnected) {
+      children.add(
+        const EchoEmptyState(
+          key: ValueKey('peers-empty'),
+          icon: Icons.phone_iphone,
+          title: '等待发现局域网设备…',
+          subtitle: '同一 Wi-Fi 下开启分享的设备会出现在这里',
+        ),
+      );
+    }
+    return ListView(
+      padding: const EdgeInsets.only(bottom: EchoUiSpec.spaceLg),
+      children: children,
     );
   }
 }
@@ -2557,22 +2481,107 @@ class _LocalPeerCard extends StatelessWidget {
   }
 }
 
+/// 分享局域网里的 Windows 设备连接入口：显示未连接/已连接两种图标状态。
+class _WindowsConnectEntryCard extends StatelessWidget {
+  const _WindowsConnectEntryCard({
+    required this.connected,
+    required this.onTap,
+  });
+
+  final bool connected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = MiuixTheme.of(context).colors;
+    final primary = colors.primary;
+    return EchoCard(
+      key: const ValueKey('windows-connect-entry'),
+      margin: EchoUiSpec.cardMargin.copyWith(bottom: EchoUiSpec.cardGap),
+      padding: const EdgeInsets.symmetric(
+        horizontal: EchoUiSpec.spaceMd,
+        vertical: EchoUiSpec.spaceSm,
+      ),
+      onPressed: EchoHaptic.tapGuard(onTap),
+      child: Row(
+        children: [
+          Container(
+            width: EchoUiSpec.leadingBoxSize,
+            height: EchoUiSpec.leadingBoxSize,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: connected ? colors.surfaceContainerHigh : primary,
+              borderRadius: BorderRadius.circular(EchoUiSpec.chipCornerRadius),
+            ),
+            child: Stack(
+              clipBehavior: Clip.none,
+              alignment: Alignment.center,
+              children: [
+                Icon(
+                  Icons.computer,
+                  size: EchoUiSpec.iconSizeCard,
+                  color: connected ? primary : Colors.white,
+                ),
+                if (connected)
+                  Positioned(
+                    right: -3,
+                    bottom: -3,
+                    child: Container(
+                      padding: const EdgeInsets.all(1),
+                      decoration: BoxDecoration(
+                        color: colors.surface,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.phone_iphone,
+                        size: 11,
+                        color: primary,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: EchoUiSpec.spaceMd),
+          Expanded(
+            child: EchoText(
+              connected ? '您已连接至Windows设备' : 'Windows设备连接',
+              fontSize: EchoUiSpec.fontSizeBody,
+              fontWeight: EchoUiSpec.fontWeightTitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(width: EchoUiSpec.spaceMd),
+          const EchoIcon(
+            icon: Icons.chevron_right,
+            size: EchoUiSpec.iconSizeCard,
+          ),
+        ],
+      ),
+    );
+  }
+}
 /// 远端设备卡片：设备标识、连接方式标签、状态与连接操作分层展示。
 class _PeerCard extends StatelessWidget {
   const _PeerCard({
     required this.peer,
     required this.connected,
     required this.onConnect,
+    this.displayTitle,
+    this.titleMaxLines = 1,
   });
 
   final LanEndpoint peer;
   final bool connected;
   final VoidCallback onConnect;
+  final String? displayTitle;
+  final int titleMaxLines;
 
   @override
   Widget build(BuildContext context) {
     final colors = MiuixTheme.of(context).colors;
-    final title = '${peer.displayName}（${peer.host}）';
+    final title = displayTitle ?? '${peer.displayName}（${peer.host}）';
     const subtitle = '';
 
     return EchoCard(
@@ -2607,7 +2616,7 @@ class _PeerCard extends StatelessWidget {
                   title,
                   fontSize: EchoUiSpec.fontSizeBody,
                   fontWeight: EchoUiSpec.fontWeightTitle,
-                  maxLines: 1,
+                  maxLines: titleMaxLines,
                   overflow: TextOverflow.ellipsis,
                 ),
                 if (subtitle.isNotEmpty) ...[
@@ -3030,6 +3039,295 @@ class _ShareWorkspacePageState extends State<_ShareWorkspacePage> {
   }
 }
 
+class WindowsConnectPage extends StatefulWidget {
+  final ShareSession session;
+
+  const WindowsConnectPage({super.key, required this.session});
+
+  @override
+  State<WindowsConnectPage> createState() => WindowsConnectPageState();
+}
+
+class WindowsConnectPageState extends State<WindowsConnectPage> {
+  int _sectionIndex = 0;
+  final TextEditingController _manualAddressController = TextEditingController();
+  bool _manualConnecting = false;
+  String? _manualError;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.session.addListener(_refresh);
+  }
+
+  @override
+  void dispose() {
+    widget.session.removeListener(_refresh);
+    _manualAddressController.dispose();
+    super.dispose();
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _connectLanPeer(LanEndpoint peer) async {
+    if (widget.session.isSelfPeer(peer)) {
+      await showEchoAlertDialog(
+        context,
+        title: '不能连接自己',
+        message: '本机端点不能作为分享对端；请连接同一局域网内的其他设备。',
+        actionText: '关闭',
+      );
+      return;
+    }
+    final confirmed = await showEchoConfirmDialog(
+      context,
+      title: '确认连接',
+      message: '将连接 ${peer.displayName}（${peer.host}），是否继续？',
+      confirmText: '连接',
+      cancelText: '取消',
+    );
+    if (!mounted || !(confirmed ?? false)) return;
+    try {
+      await widget.session.connect(peer);
+      if (mounted) setState(() {});
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {});
+      await showEchoAlertDialog(
+        context,
+        title: '无法连接',
+        message: error.toString(),
+        actionText: '关闭',
+      );
+    }
+  }
+
+  Future<void> _connectManualWindows() async {
+    if (_manualConnecting) return;
+    final input = _manualAddressController.text.trim();
+    if (input.isEmpty) {
+      setState(() => _manualError = '请输入 Windows设备 IP[:端口]');
+      return;
+    }
+    final peer = LanEndpoint.parseManualAddress(
+      input,
+      defaultPort: ShareSession.servicePort,
+      model: LanEndpoint.windowsModel,
+      isManual: true,
+    );
+    if (peer == null) {
+      setState(() {
+        _manualError = '地址格式不正确，请输入 IPv4[:端口]，例如 192.168.1.20:47831';
+      });
+      return;
+    }
+    if (widget.session.isSelfPeer(peer)) {
+      setState(() => _manualError = '不能连接本机端点');
+      return;
+    }
+    setState(() {
+      _manualError = null;
+      _manualConnecting = true;
+    });
+    try {
+      final confirmed = await showEchoConfirmDialog(
+        context,
+        title: '确认连接',
+        message: '将连接 ${peer.displayName}（${peer.host}），是否继续？',
+        confirmText: '连接',
+        cancelText: '取消',
+      );
+      if (!mounted || !(confirmed ?? false)) return;
+      await widget.session.connect(peer);
+      if (mounted) setState(() {});
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {});
+      await showEchoAlertDialog(
+        context,
+        title: '无法连接',
+        message: error.toString(),
+        actionText: '关闭',
+      );
+    } finally {
+      if (mounted) setState(() => _manualConnecting = false);
+    }
+  }
+
+  Widget _buildLanConnectTab(BuildContext context) {
+    final session = widget.session;
+    final connectedPeer = session.isConnected ? session.connectedPeer : null;
+    final manualPeer =
+        connectedPeer?.isManual == true ? connectedPeer : null;
+    final windowsPeers = session.peers
+        .where((peer) =>
+            !session.isSelfEndpoint(peer) && peer.isWindows)
+        .where((peer) => manualPeer == null || peer.host != manualPeer.host)
+        .toList();
+    final hasCards = manualPeer != null || windowsPeers.isNotEmpty;
+
+    final children = <Widget>[];
+    if (manualPeer != null) {
+      children.add(
+        Padding(
+          padding: const EdgeInsets.only(bottom: EchoUiSpec.cardGap),
+          child: _PeerCard(
+            peer: manualPeer,
+            connected: true,
+            onConnect: () {},
+            displayTitle: '已手动连接，详情请查看手动连接页。',
+            titleMaxLines: 2,
+          ),
+        ),
+      );
+    }
+    for (final peer in windowsPeers) {
+      final isConnected =
+          session.isConnected && session.connectedHost == peer.host;
+      children.add(
+        Padding(
+          key: ValueKey('windows-lan-peer-${peer.host}:${peer.port}'),
+          padding: const EdgeInsets.only(bottom: EchoUiSpec.cardGap),
+          child: _PeerCard(
+            peer: peer,
+            connected: isConnected,
+            onConnect: () => _connectLanPeer(peer),
+          ),
+        ),
+      );
+    }
+    if (!hasCards) {
+      children.add(
+        const EchoEmptyState(
+          key: ValueKey('windows-lan-empty'),
+          icon: Icons.computer,
+          title: '等待发现局域网设备…',
+          subtitle: '同一 Wi-Fi 下开启分享的设备会出现在这里\n'
+              '若无法发现Windows设备则需切换至手动连接，完成连接后请退出至上一页面进行分享。',
+        ),
+      );
+    }
+    return ListView(
+      padding: const EdgeInsets.only(bottom: EchoUiSpec.spaceLg),
+      children: children,
+    );
+  }
+
+  Widget _buildManualConnectTab(BuildContext context) {
+    final session = widget.session;
+    final connectedPeer = session.isConnected ? session.connectedPeer : null;
+    final manualConnectedPeer =
+        connectedPeer != null && connectedPeer.isManual
+            ? connectedPeer
+            : null;
+    return ListView(
+      padding: const EdgeInsets.only(bottom: EchoUiSpec.spaceLg),
+      children: [
+        EchoCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const EchoCardHeader(
+                icon: Icons.computer,
+                title: '手动连接Windows设备',
+                subtitle: '若无法发现Windows设备，请填写对应设备的「IP:端口」进行连接。',
+              ),
+              const SizedBox(height: EchoUiSpec.spaceMd),
+              MiuixTextField(
+                controller: _manualAddressController,
+                keyboardType: TextInputType.url,
+                label: '默认分享端口${ShareSession.servicePort}',
+                useLabelAsPlaceholder: true,
+                leadingIcon: const Padding(
+                  padding: EdgeInsets.only(left: 12, right: 10),
+                  child: EchoIcon(icon: Icons.computer),
+                ),
+                singleLine: true,
+                enabled: !_manualConnecting,
+                onSubmitted: (_) => _connectManualWindows(),
+              ),
+              if (_manualError != null) ...[
+                const SizedBox(height: EchoUiSpec.spaceSm),
+                EchoText(
+                  _manualError!,
+                  color: Theme.of(context).colorScheme.error,
+                  fontSize: EchoUiSpec.fontSizeCaption,
+                ),
+              ],
+              const SizedBox(height: EchoUiSpec.spaceLg),
+              SizedBox(
+                width: double.infinity,
+                child: EchoButton(
+                  onPressed: _manualConnecting ? null : _connectManualWindows,
+                  colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const EchoIcon(
+                        icon: Icons.computer,
+                        size: EchoUiSpec.iconSizeButton,
+                      ),
+                      const SizedBox(width: EchoUiSpec.spaceSm),
+                      EchoText(_manualConnecting ? '正在连接…' : '连接设备'),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (manualConnectedPeer != null)
+          Padding(
+            padding: const EdgeInsets.only(top: EchoUiSpec.cardGap),
+            child: _PeerCard(
+              peer: manualConnectedPeer,
+              connected: true,
+              onConnect: () {},
+            ),
+          ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return MiuixScaffold(
+          topBar: EchoSmallTopAppBar(
+            title: 'Windows设备连接',
+            navigationIcon: IconButton(
+              tooltip: '返回',
+              onPressed: () => Navigator.of(context).maybePop(),
+              icon: const EchoIcon(
+                icon: Icons.chevron_left,
+                size: EchoUiSpec.iconSizeCard,
+              ),
+            ),
+          ),
+          content: (padding) => EchoResponsiveBody(
+            scaffoldPadding: padding,
+            constraints: constraints,
+            child: EchoTabSection(
+              tabs: const ['局域网连接', '手动连接'],
+              selectedIndex: _sectionIndex,
+              onSelected: (index) => setState(() => _sectionIndex = index),
+              child: EchoLazyIndexedStack(
+                index: _sectionIndex,
+                children: [
+                  _buildLanConnectTab(context),
+                  _buildManualConnectTab(context),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
 class MasterTab extends StatelessWidget {
   final bool permissionsReady;
   final bool connected;
@@ -3039,6 +3337,8 @@ class MasterTab extends StatelessWidget {
   final String status;
   final TextEditingController codeController;
   final TextEditingController manualAddressController;
+  final bool manualPairingMode;
+  final ValueChanged<bool> onManualPairingModeChanged;
   final VoidCallback onConnect;
   final VoidCallback onDisconnect;
   final VoidCallback onOpenSettings;
@@ -3056,6 +3356,8 @@ class MasterTab extends StatelessWidget {
     required this.status,
     required this.codeController,
     required this.manualAddressController,
+    required this.manualPairingMode,
+    required this.onManualPairingModeChanged,
     required this.onConnect,
     required this.onDisconnect,
     required this.onOpenSettings,
@@ -3066,100 +3368,22 @@ class MasterTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = MiuixTheme.of(context).colors;
     // 屏幕采集状态只用于内部日志和按钮态，不在主控页展示提示。
     final visibleStatus = status.contains('屏幕采集') ? '' : status;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        EchoCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const EchoCardHeader(
-                icon: Icons.security_outlined,
-                title: '验证码配对',
-                subtitle: '需获取网络及定位权限才可使用：网络与定位均用于发现同一 Wi-Fi 或近距离配对设备。',
-              ),
-              const SizedBox(height: EchoUiSpec.spaceLg),
-              MiuixTextField(
-                controller: codeController,
-                keyboardType: TextInputType.number,
-                label: '输入对端 6 位验证码',
-                leadingIcon: const Padding(
-                  padding: EdgeInsets.only(left: 12, right: 10),
-                  child: EchoIcon(icon: Icons.dialpad_outlined),
-                ),
-                singleLine: true,
-                onSubmitted: (_) => onConnect(),
-              ),
-              const SizedBox(height: EchoUiSpec.spaceMd),
-              MiuixTextField(
-                controller: manualAddressController,
-                keyboardType: TextInputType.url,
-                label: '手动连接 Windows设备（IP[:端口]）',
-                leadingIcon: const Padding(
-                  padding: EdgeInsets.only(left: 12, right: 10),
-                  child: EchoIcon(icon: Icons.computer),
-                ),
-                singleLine: true,
-                enabled: !connected,
-                onSubmitted: (_) => onConnect(),
-              ),
-              const SizedBox(height: EchoUiSpec.spaceSm),
-              EchoText(
-                '可选。发现不到 Windows设备时可以填这里；控制默认端口 47821，'
-                '手动地址不校验本地验证码，由 Windows 端确认允许。',
-                color: colors.onSurfaceVariantSummary,
-                fontSize: EchoUiSpec.fontSizeCaption,
-              ),
-              const SizedBox(height: EchoUiSpec.spaceLg),
-              SizedBox(
-                width: double.infinity,
-                child: EchoButton(
-                  onPressed: connected
-                      ? onDisconnect
-                      : (connecting ? null : onConnect),
-                  colors: connected
-                      ? null
-                      : MiuixButtonDefaults.buttonColorsPrimary(context),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (connecting && !connected)
-                        const SizedBox(
-                          width: EchoUiSpec.iconSizeButton,
-                          height: EchoUiSpec.iconSizeButton,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      else
-                        EchoIcon(
-                          icon: connected
-                              ? Icons.link_off_outlined
-                              : Icons.link_outlined,
-                          size: EchoUiSpec.iconSizeButton,
-                        ),
-                      const SizedBox(width: EchoUiSpec.spaceSm),
-                      EchoText(connected
-                          ? '结束连接'
-                          : connecting
-                              ? '正在连接…'
-                              : '作为主控端，连接对端'),
-                    ],
-                  ),
-                ),
-              ),
-              if (visibleStatus.isNotEmpty) ...[
-                const SizedBox(height: EchoUiSpec.spaceMd),
-                EchoText(
-                  visibleStatus,
-                  color: colors.onSurfaceVariantSummary,
-                  fontSize: EchoUiSpec.fontSizeCaption,
-                ),
-              ],
-            ],
-          ),
+        _PairingCard(
+          connected: connected,
+          connecting: connecting,
+          manualMode: manualPairingMode,
+          onManualModeChanged: onManualPairingModeChanged,
+          codeController: codeController,
+          manualAddressController: manualAddressController,
+          visibleStatus: visibleStatus,
+          onConnect: onConnect,
+          onDisconnect: onDisconnect,
         ),
         const SizedBox(height: EchoUiSpec.cardGap),
         EchoCard(
@@ -3228,6 +3452,316 @@ class MasterTab extends StatelessWidget {
   }
 }
 
+
+/// 控制页配对卡片：验证码/手动配对模式切换，复用登录方式切换的图标旋转与内容动画。
+class _PairingCard extends StatefulWidget {
+  final bool connected;
+  final bool connecting;
+  final bool manualMode;
+  final ValueChanged<bool> onManualModeChanged;
+  final TextEditingController codeController;
+  final TextEditingController manualAddressController;
+  final String visibleStatus;
+  final VoidCallback onConnect;
+  final VoidCallback onDisconnect;
+
+  const _PairingCard({
+    required this.connected,
+    required this.connecting,
+    required this.manualMode,
+    required this.onManualModeChanged,
+    required this.codeController,
+    required this.manualAddressController,
+    required this.visibleStatus,
+    required this.onConnect,
+    required this.onDisconnect,
+  });
+
+  @override
+  State<_PairingCard> createState() => _PairingCardState();
+}
+
+class _PairingCardState extends State<_PairingCard>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _switchIconController;
+  late final CurvedAnimation _switchRotation;
+  Timer? _switchTimer;
+  bool _switching = false;
+  bool _switchToManual = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _switchIconController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 250),
+    );
+    _switchRotation = CurvedAnimation(
+      parent: _switchIconController,
+      curve: Curves.easeInOutCubic,
+    );
+  }
+
+  @override
+  void dispose() {
+    _switchTimer?.cancel();
+    _switchRotation.dispose();
+    _switchIconController.dispose();
+    super.dispose();
+  }
+
+  void _toggleMode() {
+    if (_switching) return;
+    final nextManual = !widget.manualMode;
+    setState(() {
+      _switchToManual = nextManual;
+      _switching = true;
+    });
+    _switchIconController.forward(from: 0);
+    _switchTimer?.cancel();
+    _switchTimer = Timer(const Duration(milliseconds: 500), () {
+      if (mounted) setState(() => _switching = false);
+    });
+    widget.onManualModeChanged(nextManual);
+  }
+
+  Widget _modeTransition(
+    Widget child,
+    Animation<double> animation, {
+    required Key currentKey,
+  }) {
+    final entering = child.key == currentKey;
+    if (entering) {
+      final enter = CurvedAnimation(
+        parent: animation,
+        curve: const Interval(0.45, 1.0, curve: Curves.easeOut),
+      );
+      return FadeTransition(
+        opacity: enter,
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 1.15, end: 1.0).animate(enter),
+          child: child,
+        ),
+      );
+    }
+    final exit = CurvedAnimation(
+      parent: animation,
+      curve: Curves.easeIn,
+    );
+    return AnimatedBuilder(
+      animation: exit,
+      builder: (context, _) => Transform.translate(
+        offset: Offset(0, -84 * (1 - exit.value)),
+        child: FadeTransition(opacity: exit, child: child),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = MiuixTheme.of(context).colors;
+    final manualMode = widget.manualMode;
+    final titleKey = ValueKey(manualMode
+        ? 'pairing-title-manual'
+        : 'pairing-title-code');
+    final fieldKey = ValueKey(manualMode
+        ? 'pairing-field-manual'
+        : 'pairing-field-code');
+    const subtitle =
+        '需获取网络及定位权限才可使用：网络与定位均用于发现同一 Wi-Fi 或近距离配对设备。'
+        '若无法发现Windows设备，请切换为手动配对，填写对应设备的「IP:端口」进行连接。';
+    return EchoCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Container(
+                width: EchoUiSpec.leadingBoxSize,
+                height: EchoUiSpec.leadingBoxSize,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: colors.surfaceContainerHigh,
+                  borderRadius: BorderRadius.circular(
+                    EchoUiSpec.chipCornerRadius,
+                  ),
+                ),
+                child: EchoIcon(
+                  icon: Icons.security_outlined,
+                  vectorOverride: EchoSymbolIcons.lock,
+                  size: EchoUiSpec.iconSizeCard,
+                  selected: true,
+                ),
+              ),
+              const SizedBox(width: EchoUiSpec.spaceMd),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 4,
+                      runSpacing: 2,
+                      children: [
+                        AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 500),
+                          transitionBuilder: (child, animation) =>
+                              _modeTransition(
+                            child,
+                            animation,
+                            currentKey: titleKey,
+                          ),
+                          child: EchoText(
+                            manualMode ? '手动配对' : '验证码配对',
+                            key: titleKey,
+                            fontSize: EchoUiSpec.fontSizeBody,
+                            fontWeight: EchoUiSpec.fontWeightTitle,
+                          ),
+                        ),
+                        EchoButton(
+                          onPressed: _switching ? null : _toggleMode,
+                          compact: true,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              AnimatedBuilder(
+                                animation: _switchIconController,
+                                builder: (context, child) {
+                                  final direction =
+                                      _switchToManual ? 1.0 : -1.0;
+                                  return Transform.rotate(
+                                    angle: direction *
+                                        _switchRotation.value *
+                                        math.pi,
+                                    child: child,
+                                  );
+                                },
+                                child: const EchoIcon(
+                                  icon: Icons.swap_horiz_outlined,
+                                  size: EchoUiSpec.iconSizeButton,
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              EchoText(
+                                manualMode ? '可切换验证码配对' : '可切换手动配对',
+                                color: colors.onSurfaceVariantSummary,
+                                fontSize: EchoUiSpec.fontSizeCaption,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: EchoUiSpec.spaceXs),
+                    EchoText(
+                      subtitle,
+                      color: colors.onSurfaceVariantSummary,
+                      fontSize: EchoUiSpec.fontSizeFootnote,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: EchoUiSpec.spaceLg),
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 500),
+            transitionBuilder: (child, animation) => _modeTransition(
+              child,
+              animation,
+              currentKey: fieldKey,
+            ),
+            child: manualMode
+                ? Column(
+                    key: fieldKey,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const EchoText(
+                        '手动连接Windows设备',
+                        fontSize: EchoUiSpec.fontSizeBody,
+                        fontWeight: EchoUiSpec.fontWeightTitle,
+                      ),
+                      const SizedBox(height: EchoUiSpec.spaceSm),
+                      MiuixTextField(
+                        controller: widget.manualAddressController,
+                        keyboardType: TextInputType.url,
+                        label:
+                            '默认控制端口${ControlSession.servicePort}',
+                        useLabelAsPlaceholder: true,
+                        leadingIcon: const Padding(
+                          padding: EdgeInsets.only(left: 12, right: 10),
+                          child: EchoIcon(icon: Icons.computer),
+                        ),
+                        singleLine: true,
+                        enabled: !widget.connected,
+                        onSubmitted: (_) => widget.onConnect(),
+                      ),
+                    ],
+                  )
+                : MiuixTextField(
+                    key: fieldKey,
+                    controller: widget.codeController,
+                    keyboardType: TextInputType.number,
+                    label: '输入对端 6 位验证码',
+                    leadingIcon: const Padding(
+                      padding: EdgeInsets.only(left: 12, right: 10),
+                      child: EchoIcon(icon: Icons.dialpad_outlined),
+                    ),
+                    singleLine: true,
+                    onSubmitted: (_) => widget.onConnect(),
+                  ),
+          ),
+          const SizedBox(height: EchoUiSpec.spaceLg),
+          SizedBox(
+            width: double.infinity,
+            child: EchoButton(
+              onPressed: widget.connected
+                  ? widget.onDisconnect
+                  : (widget.connecting ? null : widget.onConnect),
+              colors: widget.connected
+                  ? null
+                  : MiuixButtonDefaults.buttonColorsPrimary(context),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (widget.connecting && !widget.connected)
+                    const SizedBox(
+                      width: EchoUiSpec.iconSizeButton,
+                      height: EchoUiSpec.iconSizeButton,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  else
+                    EchoIcon(
+                      icon: widget.connected
+                          ? Icons.link_off_outlined
+                          : Icons.link_outlined,
+                      size: EchoUiSpec.iconSizeButton,
+                    ),
+                  const SizedBox(width: EchoUiSpec.spaceSm),
+                  EchoText(widget.connected
+                      ? '结束连接'
+                      : widget.connecting
+                          ? '正在连接…'
+                          : '作为主控端，连接对端'),
+                ],
+              ),
+            ),
+          ),
+          if (widget.visibleStatus.isNotEmpty) ...[
+            const SizedBox(height: EchoUiSpec.spaceMd),
+            EchoText(
+              widget.visibleStatus,
+              color: colors.onSurfaceVariantSummary,
+              fontSize: EchoUiSpec.fontSizeCaption,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
 class _ControlPreview extends StatelessWidget {
   final ScreenMediaController media;
   final VoidCallback onExpand;
