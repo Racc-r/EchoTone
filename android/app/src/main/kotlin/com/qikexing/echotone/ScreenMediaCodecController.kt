@@ -23,6 +23,7 @@ import java.util.concurrent.TimeUnit
 class ScreenMediaCodecController(private val context: Context) {
     interface FrameCallback {
         fun onFrame(frame: EncodedFrame)
+        fun onEncoderError(message: String) {}
     }
 
     interface CaptureCallback {
@@ -32,6 +33,7 @@ class ScreenMediaCodecController(private val context: Context) {
     interface DecoderCallback {
         fun onDecoderInputDropped(droppedCount: Int)
         fun onDecoderOutputFormatChanged(width: Int, height: Int) {}
+        fun onDecoderError(message: String) {}
     }
 
     data class EncodedFrame(
@@ -47,7 +49,7 @@ class ScreenMediaCodecController(private val context: Context) {
     var decoderCallback: DecoderCallback? = null
 
     private var encoder: MediaCodec? = null
-    private var decoder: MediaCodec? = null
+    @Volatile private var decoder: MediaCodec? = null
     private val encoderCodecConfigs = mutableListOf<ByteArray>()
     private var virtualDisplay: VirtualDisplay? = null
     private var decoderSurface: Surface? = null
@@ -71,7 +73,10 @@ class ScreenMediaCodecController(private val context: Context) {
     // 后续 P 帧仍引用已丢失的参考帧，会出现宏块损坏、黑块和闪烁；因此清空 P 帧并
     // 等待下一个 IDR，codec config 始终保留。
     private val pendingDecoderInputs = ArrayDeque<DecoderInput>()
-    private var awaitingKeyFrame = false
+    @Volatile private var awaitingKeyFrame = false
+    @Volatile private var decoderOutputCount = 0L
+    @Volatile private var decoderLastOutputAtMs = 0L
+    @Volatile private var decoderLastError: String? = null
 
     private class DecoderInput(
         val bytes: ByteArray,
@@ -80,6 +85,14 @@ class ScreenMediaCodecController(private val context: Context) {
     private var droppedDecoderInputs = 0
     private var lastDecoderDropCallbackMs = 0L
     private val maxPendingDecoderInputs = 8
+
+    fun decoderHealth(): Map<String, Any?> = mapOf(
+        "active" to (decoder != null),
+        "outputCount" to decoderOutputCount,
+        "lastOutputAtMs" to decoderLastOutputAtMs,
+        "awaitingKeyFrame" to awaitingKeyFrame,
+        "error" to decoderLastError,
+    )
 
     fun requestSyncFrame() {
         val handler = encoderHandler ?: return
@@ -362,6 +375,9 @@ class ScreenMediaCodecController(private val context: Context) {
                 awaitingKeyFrame = true
                 droppedDecoderInputs = 0
                 lastDecoderDropCallbackMs = 0L
+                decoderOutputCount = 0L
+                decoderLastOutputAtMs = 0L
+                decoderLastError = null
 
                 decoderThread = HandlerThread("echotone-decoder").apply { start() }
                 decoderHandler = Handler(decoderThread!!.looper)
@@ -381,6 +397,7 @@ class ScreenMediaCodecController(private val context: Context) {
     fun decodeFrame(bytes: ByteArray, codecConfig: Boolean = false) {
         val handler = decoderHandler ?: return
         handler.post {
+            try {
             val codec = decoder ?: return@post
 
             // SPS/PPS 不是参考帧，积压清理时也要保留；新解码器重建后可立即重放。
@@ -414,7 +431,21 @@ class ScreenMediaCodecController(private val context: Context) {
 
             pendingDecoderInputs.addLast(DecoderInput(bytes, false))
             pumpDecoderInputs(codec)
+            } catch (error: Throwable) {
+                reportDecoderError(error)
+            }
         }
+    }
+
+    private fun reportDecoderError(error: Throwable) {
+        val message = error.message?.takeIf { it.isNotBlank() } ?: error.toString()
+        decoderLastError = message
+        decoderCallback?.onDecoderError(message)
+    }
+
+    private fun reportEncoderError(error: Throwable) {
+        val message = error.message?.takeIf { it.isNotBlank() } ?: error.toString()
+        frameCallback?.onEncoderError(message)
     }
 
     /**
@@ -533,6 +564,9 @@ class ScreenMediaCodecController(private val context: Context) {
         pendingDecoderInputs.clear()
         awaitingKeyFrame = false
         droppedDecoderInputs = 0
+        decoderOutputCount = 0L
+        decoderLastOutputAtMs = 0L
+        decoderLastError = null
 
         runCatching { decoderSurface?.release() }
         decoderSurface = null
@@ -540,43 +574,51 @@ class ScreenMediaCodecController(private val context: Context) {
 
     private fun drainEncoder() {
         val codec = encoder ?: return
-        val info = MediaCodec.BufferInfo()
-        val index = codec.dequeueOutputBuffer(info, 1_000)
-
-        when {
-            index == MediaCodec.INFO_TRY_AGAIN_LATER -> {
-                encoderHandler?.postDelayed({ drainEncoder() }, 10)
-            }
-            index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                runCatching { codec.outputFormat }.getOrNull()
-                    ?.let { format -> extractCodecConfigs(format) }
-                    ?.forEach { emitCodecConfig(it) }
-                encoderHandler?.post { drainEncoder() }
-            }
-            index >= 0 -> {
-                val outputBuffer = codec.getOutputBuffer(index)
-                if (outputBuffer != null) {
-                    val bytes = ByteArray(outputBuffer.remaining())
-                    outputBuffer.get(bytes)
-                    val isCodecConfig =
-                        info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
-                    if (isCodecConfig) {
-                        emitCodecConfig(bytes)
-                    } else {
-                        frameCallback?.onFrame(
-                            EncodedFrame(
-                                bytes,
-                                frameWidth,
-                                frameHeight,
-                                frameSequence++,
-                                codecConfig = false,
-                            ),
-                        )
-                    }
+        try {
+            val info = MediaCodec.BufferInfo()
+            val index = codec.dequeueOutputBuffer(info, 1_000)
+            when {
+                index == MediaCodec.INFO_TRY_AGAIN_LATER -> {
+                    encoderHandler?.postDelayed({ drainEncoder() }, 10)
                 }
-                codec.releaseOutputBuffer(index, false)
-                encoderHandler?.post { drainEncoder() }
+                index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                    runCatching { codec.outputFormat }.getOrNull()
+                        ?.let { format -> extractCodecConfigs(format) }
+                        ?.forEach { emitCodecConfig(it) }
+                    encoderHandler?.post { drainEncoder() }
+                }
+                index >= 0 -> {
+                    val outputBuffer = codec.getOutputBuffer(index)
+                    if (outputBuffer != null) {
+                        val bytes = ByteArray(outputBuffer.remaining())
+                        outputBuffer.get(bytes)
+                        val isCodecConfig =
+                            info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
+                        if (isCodecConfig) {
+                            emitCodecConfig(bytes)
+                        } else {
+                            frameCallback?.onFrame(
+                                EncodedFrame(
+                                    bytes,
+                                    frameWidth,
+                                    frameHeight,
+                                    frameSequence++,
+                                    codecConfig = false,
+                                ),
+                            )
+                        }
+                    }
+                    codec.releaseOutputBuffer(index, false)
+                    encoderHandler?.post { drainEncoder() }
+                }
+                else -> {
+                    // INFO_OUTPUT_BUFFERS_CHANGED 或厂商额外负值：继续排空，
+                    // 否则编码线程会在这里静默停住，平板端投屏从此无新帧。
+                    encoderHandler?.post { drainEncoder() }
+                }
             }
+        } catch (error: Throwable) {
+            reportEncoderError(error)
         }
     }
 
@@ -607,41 +649,51 @@ class ScreenMediaCodecController(private val context: Context) {
 
     private fun drainDecoder() {
         val codec = decoder ?: return
-        pumpDecoderInputs(codec)
-        val info = MediaCodec.BufferInfo()
-        val index = codec.dequeueOutputBuffer(info, 1_000)
-
-        when {
-            index == MediaCodec.INFO_TRY_AGAIN_LATER -> {
-                decoderHandler?.postDelayed({ drainDecoder() }, 2)
-            }
-            index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                runCatching { codec.outputFormat }.getOrNull()?.let { format ->
-                    val outputWidth = if (format.containsKey(MediaFormat.KEY_WIDTH)) {
-                        format.getInteger(MediaFormat.KEY_WIDTH)
-                    } else {
-                        0
-                    }
-                    val outputHeight = if (format.containsKey(MediaFormat.KEY_HEIGHT)) {
-                        format.getInteger(MediaFormat.KEY_HEIGHT)
-                    } else {
-                        0
-                    }
-                    if (outputWidth > 0 && outputHeight > 0) {
-                        decoderCallback?.onDecoderOutputFormatChanged(
-                            outputWidth,
-                            outputHeight,
-                        )
-                    }
+        try {
+            pumpDecoderInputs(codec)
+            val info = MediaCodec.BufferInfo()
+            val index = codec.dequeueOutputBuffer(info, 1_000)
+            when {
+                index == MediaCodec.INFO_TRY_AGAIN_LATER -> {
+                    decoderHandler?.postDelayed({ drainDecoder() }, 2)
                 }
-                decoderHandler?.post { drainDecoder() }
+                index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                    runCatching { codec.outputFormat }.getOrNull()?.let { format ->
+                        val outputWidth = if (format.containsKey(MediaFormat.KEY_WIDTH)) {
+                            format.getInteger(MediaFormat.KEY_WIDTH)
+                        } else {
+                            0
+                        }
+                        val outputHeight = if (format.containsKey(MediaFormat.KEY_HEIGHT)) {
+                            format.getInteger(MediaFormat.KEY_HEIGHT)
+                        } else {
+                            0
+                        }
+                        if (outputWidth > 0 && outputHeight > 0) {
+                            decoderCallback?.onDecoderOutputFormatChanged(
+                                outputWidth,
+                                outputHeight,
+                            )
+                        }
+                    }
+                    decoderHandler?.post { drainDecoder() }
+                }
+                index >= 0 -> {
+                    // 解码后的帧必须渲染到 decoderSurface；false 只会释放缓冲区，
+                    // 纹理侧会一直保持黑屏，表现为开启后闪一下但没有画面。
+                    codec.releaseOutputBuffer(index, true)
+                    decoderOutputCount += 1
+                    decoderLastOutputAtMs = System.currentTimeMillis()
+                    decoderHandler?.post { drainDecoder() }
+                }
+                else -> {
+                    // 不能漏掉 INFO_OUTPUT_BUFFERS_CHANGED 等负值，否则输出循环
+                    // 会停止：主控端画面冻结，但控制通道和触控仍正常。
+                    decoderHandler?.post { drainDecoder() }
+                }
             }
-            index >= 0 -> {
-                // 解码后的帧必须渲染到 decoderSurface；false 只会释放缓冲区，
-                // 纹理侧会一直保持黑屏，表现为开启后闪一下但没有画面。
-                codec.releaseOutputBuffer(index, true)
-                decoderHandler?.post { drainDecoder() }
-            }
+        } catch (error: Throwable) {
+            reportDecoderError(error)
         }
     }
 }

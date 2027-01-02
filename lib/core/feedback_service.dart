@@ -67,7 +67,7 @@ extension FeedbackCategoryX on FeedbackCategory {
         FeedbackCategory.popup => const <RegExp>[],
         FeedbackCategory.lag => <RegExp>[
             RegExp(
-              r'性能记录|帧总耗时|卡顿|掉帧|jank|frame|fps|FrameTiming|buildDuration|rasterDuration',
+              r'性能记录|帧总耗时|卡顿|掉帧|jank|frame|fps|FrameTiming|buildDuration|rasterDuration|投屏画面|解码器|编码器|画面冻结',
               caseSensitive: false,
             ),
           ],

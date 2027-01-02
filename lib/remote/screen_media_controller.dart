@@ -14,6 +14,10 @@ import 'screen_frame.dart';
 class ScreenMediaController extends ChangeNotifier {
   static const MethodChannel _channel =
       MethodChannel('com.qikexing.echotone/screen_media');
+  static const Duration _videoWatchdogInterval = Duration(seconds: 1);
+  static const Duration _videoFreezeTimeout = Duration(seconds: 4);
+  static const Duration _videoFreezeFreshFrameWindow = Duration(seconds: 2);
+  static const Duration _videoStatusLogInterval = Duration(seconds: 10);
 
   ShareSession? _session;
   bool _captureActive = false;
@@ -28,6 +32,17 @@ class ScreenMediaController extends ChangeNotifier {
   Future<void> _decodeChain = Future<void>.value();
   DateTime? _lastRemoteKeyframeRequest;
   DateTime? _lastLocalSyncRequest;
+  Timer? _videoWatchdogTimer;
+  DateTime? _lastRemoteVideoFrameAt;
+  DateTime? _lastVideoOutputProgressAt;
+  DateTime? _lastVideoRecoveryAt;
+  DateTime? _lastVideoStatusLogAt;
+  int _lastNativeDecoderOutputCount = 0;
+  int _videoRecoveryAttempts = 0;
+  bool _checkingVideoHealth = false;
+  bool _videoRecoveryInProgress = false;
+  bool _decoderHealthErrorLogged = false;
+  Size? _lastVideoFrameSize;
   final List<Uint8List> _codecConfigs = <Uint8List>[];
   final List<Uint8List> _remoteCodecConfigs = <Uint8List>[];
   String? _error;
@@ -45,6 +60,12 @@ class ScreenMediaController extends ChangeNotifier {
 
   ScreenMediaController() {
     _channel.setMethodCallHandler(_handleNativeCall);
+    if (Platform.isAndroid) {
+      _videoWatchdogTimer = Timer.periodic(
+        _videoWatchdogInterval,
+        (_) => unawaited(_pollVideoHealth()),
+      );
+    }
   }
 
   bool get captureActive => _captureActive;
@@ -173,6 +194,9 @@ class ScreenMediaController extends ChangeNotifier {
       _decoderActive = true;
       videoSize.value = Size(width.toDouble(), height.toDouble());
       _nativeQueue.setCaptureActive(true);
+      _lastNativeDecoderOutputCount = 0;
+      _lastVideoOutputProgressAt = DateTime.now();
+      _lastRemoteVideoFrameAt = DateTime.now();
     } catch (error) {
       _error = error.toString();
       _decoderActive = false;
@@ -208,6 +232,16 @@ class ScreenMediaController extends ChangeNotifier {
         if (_remoteCodecConfigs.length > 2) {
           _remoteCodecConfigs.removeRange(0, _remoteCodecConfigs.length - 2);
         }
+      }
+    }
+    if (_videoRecoveryInProgress) return;
+    if (!frame.codecConfig) {
+      _lastRemoteVideoFrameAt = DateTime.now();
+      if (frame.width > 0 && frame.height > 0) {
+        _lastVideoFrameSize = Size(
+          frame.width.toDouble(),
+          frame.height.toDouble(),
+        );
       }
     }
     if (!frame.codecConfig && frame.sequence >= 0) {
@@ -339,6 +373,8 @@ class ScreenMediaController extends ChangeNotifier {
     _textureId = null;
     textureIdNotifier.value = null;
     decodedFrameCount.value = 0;
+    _lastNativeDecoderOutputCount = 0;
+    _lastVideoOutputProgressAt = null;
     _nativeQueue.setCaptureActive(false);
     _nativeQueue.clearFrameQueue();
     notifyListeners();
@@ -351,7 +387,15 @@ class ScreenMediaController extends ChangeNotifier {
         : reason;
     _remoteCodecConfigs.clear();
     _lastVideoSequence = null;
+    _lastRemoteVideoFrameAt = null;
+    _lastVideoOutputProgressAt = null;
+    _lastNativeDecoderOutputCount = 0;
+    _lastVideoFrameSize = null;
+    _videoRecoveryAttempts = 0;
+    _videoRecoveryInProgress = false;
+    _lastVideoRecoveryAt = null;
     _nativeQueue.setCaptureActive(false);
+    _lastVideoStatusLogAt = null;
     _nativeQueue.clearFrameQueue();
     await releaseDecoder();
   }
@@ -363,6 +407,8 @@ class ScreenMediaController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _videoWatchdogTimer?.cancel();
+    _videoWatchdogTimer = null;
     decodedFrameCount.dispose();
     textureIdNotifier.dispose();
     videoSize.dispose();
@@ -404,6 +450,169 @@ class ScreenMediaController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<Map<String, dynamic>?> _readDecoderHealth() async {
+    try {
+      final raw =
+          await _channel.invokeMethod<Map<dynamic, dynamic>>('decoderHealth');
+      if (raw == null) return null;
+      _decoderHealthErrorLogged = false;
+      return raw.map((key, value) => MapEntry(key.toString(), value));
+    } catch (error) {
+      if (!_decoderHealthErrorLogged) {
+        _decoderHealthErrorLogged = true;
+        BugReportController.instance.log('读取投屏解码器健康状态失败：$error');
+      }
+      return null;
+    }
+  }
+
+  String _videoDiagnostics(Map<String, dynamic>? health) {
+    final now = DateTime.now();
+    String age(DateTime? time) =>
+        time == null ? 'none' : '${now.difference(time).inMilliseconds}ms';
+    return 'decodedDart=${decodedFrameCount.value}, '
+        'nativeOutput=${health?['outputCount']}, '
+        'nativeLastOutputAt=${health?['lastOutputAtMs']}, '
+        'awaitingKeyFrame=${health?['awaitingKeyFrame']}, '
+        'decoderError=${health?['error']}, '
+        'lastFrameAge=${age(_lastRemoteVideoFrameAt)}, '
+        'lastOutputAge=${age(_lastVideoOutputProgressAt)}, '
+        'frameSize=$_lastVideoFrameSize, videoSize=${videoSize.value}, '
+        'shareConnected=${_session?.isConnected}, '
+        'shareAuthenticated=${_session?.isAuthenticated}, '
+        'recoveryAttempts=$_videoRecoveryAttempts';
+  }
+
+  Future<void> _pollVideoHealth() async {
+    if (!Platform.isAndroid ||
+        _checkingVideoHealth ||
+        _videoRecoveryInProgress ||
+        !_decoderActive ||
+        !remoteCaptureActive.value) {
+      return;
+    }
+    _checkingVideoHealth = true;
+    try {
+      final health = await _readDecoderHealth();
+      if (health == null) return;
+      final now = DateTime.now();
+      final outputCount = (health['outputCount'] as num?)?.toInt() ?? 0;
+      final nativeError = health['error']?.toString();
+      if (nativeError != null && nativeError.isNotEmpty) {
+        BugReportController.instance.log(
+          '投屏画面异常：解码器错误 $nativeError；${_videoDiagnostics(health)}',
+        );
+        await _recoverFrozenVideo(forceError: true);
+        return;
+      }
+      final lastStatusLog = _lastVideoStatusLogAt;
+      if (lastStatusLog == null ||
+          now.difference(lastStatusLog) >= _videoStatusLogInterval) {
+        _lastVideoStatusLogAt = now;
+        BugReportController.instance.log('投屏画面状态：${_videoDiagnostics(health)}');
+      }
+      if (outputCount > _lastNativeDecoderOutputCount) {
+        _lastNativeDecoderOutputCount = outputCount;
+        _lastVideoOutputProgressAt = now;
+        _videoRecoveryAttempts = 0;
+        return;
+      }
+      final lastProgress = _lastVideoOutputProgressAt;
+      final lastFrame = _lastRemoteVideoFrameAt;
+      final outputStalled = lastProgress == null ||
+          now.difference(lastProgress) > _videoFreezeTimeout;
+      final framesArriving = lastFrame != null &&
+          now.difference(lastFrame) < _videoFreezeFreshFrameWindow;
+      if (outputStalled && framesArriving) {
+        final lastRecovery = _lastVideoRecoveryAt;
+        if (lastRecovery != null &&
+            now.difference(lastRecovery) < const Duration(seconds: 5)) {
+          return;
+        }
+        BugReportController.instance.log(
+          '投屏画面异常：解码输出停滞；${_videoDiagnostics(health)}',
+        );
+        await _recoverFrozenVideo();
+      }
+    } finally {
+      _checkingVideoHealth = false;
+    }
+  }
+
+  Future<void> _recoverFrozenVideo({bool forceError = false}) async {
+    if (_videoRecoveryInProgress) return;
+    if (!remoteCaptureActive.value) return;
+    final startedAt = DateTime.now();
+    if (!forceError) {
+      final lastRecovery = _lastVideoRecoveryAt;
+      if (lastRecovery != null &&
+          startedAt.difference(lastRecovery) < const Duration(seconds: 5)) {
+        return;
+      }
+    }
+    _lastVideoRecoveryAt = startedAt;
+    _videoRecoveryAttempts++;
+    _videoRecoveryInProgress = true;
+    final attempt = _videoRecoveryAttempts;
+    final size = _lastVideoFrameSize ?? videoSize.value;
+    final width = size == null ? 0 : size.width.round();
+    final height = size == null ? 0 : size.height.round();
+    final baseline = _lastNativeDecoderOutputCount;
+    _lastVideoSequence = null;
+    try {
+      BugReportController.instance.log('投屏画面恢复（第$attempt次）：请求关键帧');
+      _lastRemoteKeyframeRequest = null;
+      requestRemoteKeyFrame();
+      await markDecoderWaitingForKeyFrame();
+      if (!forceError) {
+        await Future<void>.delayed(const Duration(milliseconds: 1200));
+        if (!_decoderActive || !remoteCaptureActive.value) return;
+        final health = await _readDecoderHealth();
+        final outputCount =
+            (health?['outputCount'] as num?)?.toInt() ?? baseline;
+        if (outputCount > baseline) {
+          _lastNativeDecoderOutputCount = outputCount;
+          _lastVideoOutputProgressAt = DateTime.now();
+          BugReportController.instance.log('投屏画面恢复（第$attempt次）：关键帧恢复成功');
+          return;
+        }
+      }
+      if (width <= 0 || height <= 0) {
+        BugReportController.instance.log('投屏画面恢复（第$attempt次）：缺少视频尺寸，未重建解码器');
+        return;
+      }
+      if (_videoRecoveryAttempts > 3) {
+        BugReportController.instance.log('投屏画面恢复（第$attempt次）：重建次数已达上限，继续请求关键帧');
+        _lastRemoteKeyframeRequest = null;
+        requestRemoteKeyFrame();
+        return;
+      }
+      BugReportController.instance
+          .log('投屏画面恢复（第$attempt次）：重建解码器 ${width}x$height');
+      final rebuild = _decodeChain.then((_) async {
+        _lastVideoSequence = null;
+        await releaseDecoder();
+        if (!remoteCaptureActive.value) return;
+        await prepareDecoder(width: width, height: height);
+        if (!_decoderActive) return;
+        await _flushRemoteCodecConfigs();
+        await markDecoderWaitingForKeyFrame();
+        _lastRemoteKeyframeRequest = null;
+        requestRemoteKeyFrame();
+      });
+      _decodeChain = rebuild.catchError((Object error) {
+        BugReportController.instance.log('投屏画面恢复队列异常：$error');
+      });
+      await rebuild;
+      BugReportController.instance.log(
+          '投屏画面恢复（第$attempt次）：已重置解码器；${_videoDiagnostics(await _readDecoderHealth())}');
+    } catch (error) {
+      BugReportController.instance.log('投屏画面恢复（第$attempt次）失败：$error');
+    } finally {
+      _videoRecoveryInProgress = false;
+    }
+  }
+
   void reset() {
     _captureActive = false;
     _decoderActive = false;
@@ -414,7 +623,15 @@ class ScreenMediaController extends ChangeNotifier {
     _codecConfigs.clear();
     _remoteCodecConfigs.clear();
     _lastVideoSequence = null;
+    _lastRemoteVideoFrameAt = null;
+    _lastVideoOutputProgressAt = null;
+    _lastNativeDecoderOutputCount = 0;
+    _lastVideoFrameSize = null;
+    _videoRecoveryAttempts = 0;
+    _videoRecoveryInProgress = false;
+    _lastVideoRecoveryAt = null;
     videoSize.value = null;
+    _lastVideoStatusLogAt = null;
     remoteCaptureActive.value = false;
     captureStatus.value = null;
     decodedFrameCount.value = 0;
@@ -453,6 +670,13 @@ class ScreenMediaController extends ChangeNotifier {
           '屏幕解码器实际输出格式：${width}x$height',
         );
       }
+    } else if (call.method == 'onDecoderError') {
+      final message = call.arguments?.toString() ?? '';
+      BugReportController.instance.log('投屏解码器异常：$message');
+      unawaited(_recoverFrozenVideo(forceError: true));
+    } else if (call.method == 'onEncoderError') {
+      final message = call.arguments?.toString() ?? '';
+      BugReportController.instance.log('投屏编码器异常：$message');
     }
     return null;
   }

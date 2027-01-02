@@ -260,7 +260,8 @@ void main() {
         (message) =>
             message.type == 'file' &&
             message.id == 'file-receive-1' &&
-            message.progress == 1,
+            message.progress == 1 &&
+            message.localPath != null,
       ).toList();
       if (matches.length == 1) {
         completed = matches.single;

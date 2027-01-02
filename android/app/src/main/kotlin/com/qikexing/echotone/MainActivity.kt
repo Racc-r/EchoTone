@@ -115,6 +115,12 @@ class MainActivity : FlutterActivity() {
                     )
                 }
             }
+
+            override fun onEncoderError(message: String) {
+                runOnUiThread {
+                    screenMediaChannel?.invokeMethod("onEncoderError", message)
+                }
+            }
         }
         screenMediaCodec.captureCallback =
             object : ScreenMediaCodecController.CaptureCallback {
@@ -144,6 +150,12 @@ class MainActivity : FlutterActivity() {
                             "onDecoderOutputFormatChanged",
                             mapOf("width" to width, "height" to height),
                         )
+                    }
+                }
+
+                override fun onDecoderError(message: String) {
+                    runOnUiThread {
+                        screenMediaChannel?.invokeMethod("onDecoderError", message)
                     }
                 }
             }
@@ -425,6 +437,11 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     } catch (error: Exception) {
                         result.error("DECODE_FRAME_FAILED", error.message, null)
+                    }
+                    "decoderHealth" -> try {
+                        result.success(screenMediaCodec.decoderHealth())
+                    } catch (error: Exception) {
+                        result.error("DECODER_HEALTH_FAILED", error.message, null)
                     }
                     "requestSyncFrame" -> try {
                         screenMediaCodec.requestSyncFrame()
