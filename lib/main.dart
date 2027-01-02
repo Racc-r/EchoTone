@@ -1640,7 +1640,10 @@ class _HomePageState extends State<HomePage>
             return Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                railNavigation,
+                Padding(
+                  padding: EdgeInsets.only(top: padding.top),
+                  child: railNavigation,
+                ),
                 Expanded(
                   child: LayoutBuilder(
                     builder: (context, innerConstraints) =>
